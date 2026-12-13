@@ -37,7 +37,6 @@ const COMPLETE_EVENT_DISC = "5f72619cd42e9808";
 const PUMP_FUN_PROGRAM_BYTES = bs58.decode(PUMP_FUN_PROGRAM);
 const TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 const PUMPSWAP_PROGRAM_BYTES = bs58.decode(PUMPSWAP_PROGRAM);
-const TOKEN_2022_BYTES = bs58.decode(TOKEN_2022_PROGRAM);
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
@@ -47,10 +46,8 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 const TOTAL_SUPPLY = 1_000_000_000;
 // pump.fun "Mayhem" launches are NOT standard pump.fun coins: their mints are
 // owned by Token-2022 (classic coins use the original SPL Token program) and
-// they mint 2B, not 1B. Verified on-chain against 58yW6Pm...pump and
-// 4XDWJXnZ...pump. Pricing them with the 1B constant reported exactly HALF
-// their real market cap.
-const MAYHEM_SUPPLY = 2_000_000_000;
+// they mint more than 1B (2B on the ones checked). Pricing them with the 1B
+// constant reported HALF their real market cap, so supply is read per mint.
 
 const INITIAL_REAL_TOKEN_RAW = 793_100_000 * 1e6;
 const MIGRATION_MC_SOL = 410.9;
@@ -570,20 +567,64 @@ function supplyOf(t?: PulseToken | null): number {
 }
 
 /**
- * A Mayhem coin's mint is owned by Token-2022, so every transaction that moves
- * it invokes that program. Checking the account keys costs one byte compare and
- * needs no extra RPC call.
+ * Classify mints by reading them on-chain, in batches.
+ *
+ * An earlier version guessed from the transaction's account keys (Token-2022
+ * present => Mayhem). That was wrong: Token-2022 rides along in most
+ * transactions' address lookup tables, so it tagged ~97% of all coins and
+ * doubled every market cap. The mint account itself is the only authoritative
+ * answer, and it also carries the REAL supply, so nothing has to be assumed.
+ *
+ * Until a coin is classified its supply is undefined and supplyOf() falls back
+ * to the standard 1B, which is the correct default for standard launches.
  */
-function isMayhemTx(keys: Uint8Array[]): boolean {
-  return keys.some((k) => bytesEqual(k, TOKEN_2022_BYTES));
-}
+const classifyFailed = new Set<string>();
 
-function markMayhem(t: PulseToken | undefined | null): void {
-  if (!t || t.mayhem) return;
-  t.mayhem = true;
-  t.supply = MAYHEM_SUPPLY;
-  // Market cap was computed against 1B until now; restate it on the real supply.
-  t.marketCapSol = (t.priceSol || 0) * MAYHEM_SUPPLY;
+async function classifyMints() {
+  const todo: string[] = [];
+  for (const m of [state.newTokens, state.graduatingTokens, state.graduatedTokens]) {
+    for (const [mint, t] of m) {
+      if (t.supply === undefined && !classifyFailed.has(mint)) todo.push(mint);
+    }
+  }
+  if (!todo.length) return;
+  const rpcUrl = process.env.SOLANA_RPC_URL || "https://solana-rpc.publicnode.com";
+  const conn = new Connection(rpcUrl, "confirmed");
+  // 100 is the getMultipleAccounts ceiling; a couple of batches per tick is plenty.
+  for (const batch of [todo.slice(0, 100), todo.slice(100, 200)]) {
+    if (!batch.length) continue;
+    try {
+      const infos = await conn.getMultipleParsedAccounts(
+        batch.map((m) => new PublicKey(m)),
+        { commitment: "confirmed" }
+      );
+      infos.value.forEach((info, i) => {
+        const mint = batch[i];
+        const t = anyToken(mint);
+        if (!t) return;
+        const parsed: any = info?.data && "parsed" in (info.data as any) ? (info.data as any).parsed : null;
+        const dec = Number(parsed?.info?.decimals);
+        const rawSupply = Number(parsed?.info?.supply);
+        if (!parsed || !Number.isFinite(dec) || !Number.isFinite(rawSupply) || rawSupply <= 0) {
+          classifyFailed.add(mint); // not a mint account we understand; stop asking
+          return;
+        }
+        t.supply = rawSupply / 10 ** dec;
+        // Token-2022 ownership is NOT a Mayhem signal: pump.fun now mints every
+        // new coin under Token-2022 (checked against 10 consecutive live pairs,
+        // all of them Token-2022). What still separates them is supply. A
+        // standard pump.fun launch is exactly 1B; Mayhem launches come in at
+        // other sizes, 2B most often. HEURISTIC, not an on-chain flag: pump.fun
+        // publishes no program id, curve math or launch-type field, so if this
+        // ever mislabels a coin the rule is what needs revisiting.
+        t.mayhem = Math.abs(t.supply - TOTAL_SUPPLY) / TOTAL_SUPPLY > 0.02;
+        // Restate market cap on the real supply.
+        t.marketCapSol = (t.priceSol || 0) * t.supply;
+      });
+    } catch {
+      return; // transient RPC trouble; try again next tick
+    }
+  }
 }
 
 function newToken(mint: string, name: string, symbol: string, uri: string): PulseToken {
@@ -637,8 +678,6 @@ function handleTransaction(update: any) {
     ...(tx.meta?.loadedWritableAddresses || []),
     ...(tx.meta?.loadedReadonlyAddresses || []),
   ];
-  // Token-2022 among the keys means this is a Mayhem launch (2B supply, not 1B).
-  const mayhemTx = isMayhemTx(keys);
   const signature = tx.signature ? bs58.encode(Buffer.from(tx.signature)) : "";
   const outer = tx.transaction?.message?.instructions || [];
   const inner: any[] = [];
@@ -745,7 +784,7 @@ function handleTransaction(update: any) {
               sol_amount: solLamports / 1e9,
               token_amount: tokenRaw / 1e6,
               price_sol: priceSol,
-              mcap_sol: priceSol * (mayhemTx ? MAYHEM_SUPPLY : TOTAL_SUPPLY),
+              mcap_sol: priceSol * supplyOf(anyToken(mint)),
               real_token_reserves: realTok,
               real_sol: realSol / 1e9,
               fee_sol: feeSol,
@@ -758,7 +797,6 @@ function handleTransaction(update: any) {
           continue;
         }
         token.priceSol = priceSol;
-        if (mayhemTx) markMayhem(token);
         token.marketCapSol = priceSol * supplyOf(token);
         const mcapUsd = token.marketCapSol * state.solPrice;
         if (mcapUsd > (token.peakMcapUsd || 0)) token.peakMcapUsd = mcapUsd; // mark notable coins for retention
@@ -853,7 +891,6 @@ function handleTransaction(update: any) {
 // Price from pool reserves (uiAmount handles decimals) — IDL-independent, robust
 // to pump changing their event layout. quote=WSOL(9), base=token.
 function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot = 0, curveMints?: Set<string>, txGasSol = 0, gasCharged?: Set<string>) {
-  const mayhemTx = isMayhemTx(keys);
   const post = tx.meta.postTokenBalances || [];
   if (!post.length) return;
   const mints = [...new Set(post.map((b: any) => b.mint))].filter((m: any) => m && m !== WSOL) as string[];
@@ -994,7 +1031,6 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
       feedEvents.emit("graduated", usd(token));
     }
     token.priceSol = priceSol;
-    if (mayhemTx) markMayhem(token);
     token.marketCapSol = priceSol * supplyOf(token);
     if (!token.launchPriceSol) token.launchPriceSol = priceSol;
     token.priceChange24h = token.launchPriceSol > 0 ? ((priceSol - token.launchPriceSol) / token.launchPriceSol) * 100 : 0;
@@ -1020,7 +1056,7 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
   recordTrade({
     mint, signature, slot, ts: chDateTime(Date.now()), is_buy: isBuy ? 1 : 0,
     sol_amount: volSol, token_amount: absTok, price_sol: priceSol,
-    mcap_sol: priceSol * (mayhemTx ? MAYHEM_SUPPLY : supplyOf(token)), real_token_reserves: 0, trader,
+    mcap_sol: priceSol * supplyOf(token), real_token_reserves: 0, trader,
     fee_sol: protocolFeeSol, creator_fee_sol: creatorFeeSol,
     gas_fee_sol: gasFeeSolTrade,
   });
@@ -1621,6 +1657,9 @@ export function startPulseFeed() {
   // Cheap and idempotent, so it runs more often than the metadata sweep.
   setInterval(() => { hydrateSocialsFromCH().catch(() => {}); }, 8000);
   setInterval(() => { hydrateFeesFromCH().catch(() => {}); }, 8000);
+  // Read new mints on-chain for their real supply and whether they are Mayhem.
+  setInterval(() => { classifyMints().catch(() => {}); }, 6000);
+  setTimeout(() => { classifyMints().catch(() => {}); }, 3000);
   setTimeout(() => { hydrateFeesFromCH().catch(() => {}); }, 5000);
   setTimeout(() => { hydrateSocialsFromCH().catch(() => {}); }, 6000);
   setTimeout(() => { backfillMissingImages().catch(() => {}); }, 15000);
