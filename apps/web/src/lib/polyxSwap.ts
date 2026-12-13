@@ -29,6 +29,8 @@ export const SWAP_CLUSTER = LAUNCHPAD_CLUSTER;
 export const WSOL_MINT = NATIVE_MINT;
 
 export const MAX_CREATOR_FEE_BPS = 500;
+/** polyx_swap::LP_FEE_BPS. Every pool, not configurable; this is the LPs' pay. */
+export const LP_FEE_BPS = 25;
 
 const DISC = {
   createPool: Buffer.from([233, 146, 209, 142, 207, 104, 64, 188]),
@@ -138,28 +140,40 @@ export const getSolPool = (mint: string) => getPool(mint, WSOL_MINT.toBase58());
 export interface SwapQuote {
   amountIn: bigint;
   creatorFee: bigint;
+  lpFee: bigint;
   amountOut: bigint;
   priceImpact: number;
   feeBps: number;
 }
 
+/**
+ * Mirror of polyx_swap::math::quote. The LP fee stays in the reserves instead of
+ * being paid out, so it is withheld from what the curve prices against — that is
+ * how an LP position earns. Keep this in step with the program and with
+ * launchpad/jupiter, or the number shown is not the number filled.
+ */
 export function quoteSwap(amountIn: bigint, pool: PoolState, inputIsA: boolean): SwapQuote | null {
   if (amountIn <= BigInt(0)) return null;
   const reserveIn = inputIsA ? pool.reserveA : pool.reserveB;
   const reserveOut = inputIsA ? pool.reserveB : pool.reserveA;
   if (reserveIn <= BigInt(0) || reserveOut <= BigInt(0)) return null;
 
-  const creatorFee = (amountIn * BigInt(pool.creatorFeeBps)) / BigInt(10000);
-  const netIn = amountIn - creatorFee;
-  if (netIn <= BigInt(0)) return null;
+  const bps = BigInt(10000);
+  const creatorFee = (amountIn * BigInt(pool.creatorFeeBps)) / bps;
+  const lpFee = (amountIn * BigInt(LP_FEE_BPS)) / bps;
+  const pricedIn = amountIn - creatorFee - lpFee;
+  if (pricedIn <= BigInt(0)) return null;
 
-  const amountOut = (netIn * reserveOut) / (reserveIn + netIn);
+  const amountOut = (pricedIn * reserveOut) / (reserveIn + pricedIn);
   if (amountOut <= BigInt(0) || amountOut >= reserveOut) return null;
 
-  const spotOut = Number(netIn) * (Number(reserveOut) / Number(reserveIn));
+  const spotOut = Number(pricedIn) * (Number(reserveOut) / Number(reserveIn));
   const priceImpact = spotOut > 0 ? Math.max(0, 1 - Number(amountOut) / spotOut) : 0;
 
-  return { amountIn, creatorFee, amountOut, priceImpact, feeBps: pool.creatorFeeBps };
+  return {
+    amountIn, creatorFee, lpFee, amountOut, priceImpact,
+    feeBps: pool.creatorFeeBps + LP_FEE_BPS,
+  };
 }
 
 export function poolPrice(pool: PoolState): number {

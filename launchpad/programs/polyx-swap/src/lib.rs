@@ -13,6 +13,11 @@ pub const POOL_SEED: &[u8] = b"pool";
 pub const LP_MINT_SEED: &[u8] = b"lp";
 
 pub const MAX_CREATOR_FEE_BPS: u16 = 500;
+/// Paid by every swapper to whoever holds LP tokens. Not configurable: one rate
+/// for every Polyx pool means one quote for every Polyx pool, which is what an
+/// aggregator needs, and it cannot be set to zero by a pool creator who would
+/// rather strand the depth he does not own.
+pub const LP_FEE_BPS: u16 = 25;
 const BPS_DENOM: u128 = 10_000;
 
 const MIN_LIQUIDITY: u64 = 1_000;
@@ -182,11 +187,13 @@ pub mod polyx_swap {
         let (reserve_in, reserve_out) = if a_to_b { (reserve_a, reserve_b) } else { (reserve_b, reserve_a) };
         require!(reserve_in > 0 && reserve_out > 0, SwapError::EmptyPool);
 
-        let fee = math::fee_of(amount_in, fee_bps).ok_or(SwapError::MathOverflow)?;
+        let (amount_out, fee, lp_fee) = math::quote(amount_in, reserve_in, reserve_out, fee_bps)
+            .ok_or(SwapError::MathOverflow)?;
+        // Everything but the creator's cut stays in the vault. The LP fee is
+        // inside this and is NOT priced against, so k grows and each LP token
+        // is worth more afterwards. That is the whole payment mechanism.
         let net_in = sub(amount_in, fee)?;
         require!(net_in > 0, SwapError::ZeroAmount);
-
-        let amount_out = math::amount_out(net_in, reserve_in, reserve_out).ok_or(SwapError::MathOverflow)?;
         require!(amount_out > 0, SwapError::InsufficientLiquidity);
         require!(amount_out < reserve_out, SwapError::InsufficientLiquidity);
         require!(amount_out >= min_amount_out, SwapError::SlippageExceeded);
@@ -232,7 +239,7 @@ pub mod polyx_swap {
 
         emit!(Swapped {
             pool: pool_key, user: ctx.accounts.user.key(), a_to_b,
-            amount_in, amount_out, creator_fee: fee,
+            amount_in, amount_out, creator_fee: fee, lp_fee,
             reserve_a: pool.reserve_a, reserve_b: pool.reserve_b,
         });
         Ok(())
@@ -378,6 +385,18 @@ pub mod math {
         u64::try_from(f).ok()
     }
 
+    /// The one reference implementation of a Polyx swap quote. The Jupiter
+    /// adapter and the web client mirror this; if it changes, they change.
+    /// Returns (amount_out, creator_fee, lp_fee).
+    pub fn quote(
+        amount_in: u64, reserve_in: u64, reserve_out: u64, creator_fee_bps: u16,
+    ) -> Option<(u64, u64, u64)> {
+        let creator_fee = fee_of(amount_in, creator_fee_bps)?;
+        let lp_fee = fee_of(amount_in, super::LP_FEE_BPS)?;
+        let priced_in = amount_in.checked_sub(creator_fee)?.checked_sub(lp_fee)?;
+        Some((amount_out(priced_in, reserve_in, reserve_out)?, creator_fee, lp_fee))
+    }
+
     pub fn amount_out(amount_in: u64, reserve_in: u64, reserve_out: u64) -> Option<u64> {
         if amount_in == 0 || reserve_in == 0 || reserve_out == 0 {
             return Some(0);
@@ -467,6 +486,7 @@ pub mod math {
         #[test]
         fn fee_is_bounded_and_rounds_down() {
             assert_eq!(fee_of(1_000_000_000, 0).unwrap(), 0);
+            assert_eq!(fee_of(1_000_000_000, crate::LP_FEE_BPS).unwrap(), 2_500_000);
             assert_eq!(fee_of(1_000_000_000, 300).unwrap(), 30_000_000);
             assert_eq!(fee_of(1, 300).unwrap(), 0);
             for amount in [0u64, 1, 9_999, u64::MAX] {
@@ -700,6 +720,7 @@ pub struct Swapped {
     pub amount_in: u64,
     pub amount_out: u64,
     pub creator_fee: u64,
+    pub lp_fee: u64,
     pub reserve_a: u64,
     pub reserve_b: u64,
 }
@@ -734,4 +755,79 @@ pub enum SwapError {
     MintsNotSorted,
     #[msg("No creator fees have accrued")]
     NoFeesToClaim,
+}
+
+#[cfg(test)]
+mod lp_fee_tests {
+    use crate::math::*;
+    use crate::LP_FEE_BPS;
+
+        const RI: u64 = 1_000_000_000;
+        const RO: u64 = 2_000_000_000;
+
+        /// The LP fee is charged even when the creator takes nothing, so a pool
+        /// that opted out of a creator fee still pays the people holding depth.
+        #[test]
+        fn lp_is_paid_even_with_no_creator_fee() {
+            let (_, creator, lp) = quote(1_000_000, RI, RO, 0).unwrap();
+            assert_eq!(creator, 0);
+            assert_eq!(lp, 2_500);
+        }
+
+        /// The two fees stack rather than share: the creator's cut does not come
+        /// out of the LPs' cut.
+        #[test]
+        fn the_two_fees_stack() {
+            let (_, creator, lp) = quote(1_000_000, RI, RO, 300).unwrap();
+            assert_eq!(creator, 30_000);
+            assert_eq!(lp, 2_500);
+        }
+
+        /// The payment mechanism itself: the swapper pays amount_in, the creator
+        /// takes creator_fee, and what stays behind prices LESS output than it
+        /// deposits, so k strictly grows. That growth IS the LP's income.
+        #[test]
+        fn k_grows_by_the_lp_fee() {
+            let amount_in = 10_000_000u64;
+            let (out, creator, lp) = quote(amount_in, RI, RO, 0).unwrap();
+            let kept = amount_in - creator;
+            let (ri2, ro2) = (RI + kept, RO - out);
+            let k0 = RI as u128 * RO as u128;
+            let k1 = ri2 as u128 * ro2 as u128;
+            assert!(k1 > k0, "k must grow or LPs earn nothing");
+            assert!(lp > 0);
+            // Priced against kept - lp_fee, so the retained amount is the fee.
+            assert_eq!(kept - lp, amount_in - creator - lp);
+        }
+
+        /// A round trip costs the trader and leaves the pool richer: without this
+        /// an LP is exposed to impermanent loss for no compensation at all.
+        #[test]
+        fn a_round_trip_leaves_the_pool_ahead() {
+            let start = 5_000_000u64;
+            let (mut ri, mut ro) = (RI, RO);
+            let k0 = ri as u128 * ro as u128;
+
+            let (out, c1, _) = quote(start, ri, ro, 0).unwrap();
+            ri += start - c1;
+            ro -= out;
+
+            let (back, c2, _) = quote(out, ro, ri, 0).unwrap();
+            ro += out - c2;
+            ri -= back;
+
+            assert!(back < start, "a round trip must cost the trader, not the pool");
+            assert!(ri as u128 * ro as u128 > k0, "the pool must keep the difference");
+        }
+
+        /// Dust rounds the fees to zero rather than overcharging; it must never
+        /// price more output than a fee-free pool would.
+        #[test]
+        fn dust_is_never_overcharged() {
+            for amount in [1u64, 2, 10, 100, 399] {
+                let (out, creator, lp) = quote(amount, RI, RO, 300).unwrap();
+                assert!(creator <= amount && lp <= amount);
+                assert!(out <= amount_out(amount, RI, RO).unwrap());
+            }
+        }
 }

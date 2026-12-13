@@ -24,6 +24,7 @@ const ata = (mint: PublicKey, owner: PublicKey) =>
 const DECIMALS = 6;
 const UNIT = 10 ** DECIMALS;
 const FEE_BPS = 300;
+const LP_FEE_BPS = 25;
 const MIN_LIQUIDITY = 1_000;
 
 const bn = (n: number | string | bigint) => new anchor.BN(n.toString());
@@ -221,9 +222,13 @@ describe("polyxswap", () => {
     const before = await swap.account.pool.fetch(pool);
     const amountIn = 10_000 * UNIT;
     const expectedFee = Math.floor((amountIn * FEE_BPS) / 10_000);
+    const expectedLpFee = Math.floor((amountIn * LP_FEE_BPS) / 10_000);
+    // The creator's cut leaves; the LPs' cut stays in the vault but is withheld
+    // from what the curve prices against, which is how it becomes their income.
     const netIn = amountIn - expectedFee;
+    const pricedIn = netIn - expectedLpFee;
     const expectedOut = Math.floor(
-      (netIn * Number(before.reserveB.toString())) / (Number(before.reserveA.toString()) + netIn)
+      (pricedIn * Number(before.reserveB.toString())) / (Number(before.reserveA.toString()) + pricedIn)
     );
 
     const myBBefore = await connection.getTokenAccountBalance(myB);
@@ -251,9 +256,46 @@ describe("polyxswap", () => {
 
     const kBefore = BigInt(before.reserveA.toString()) * BigInt(before.reserveB.toString());
     const kAfter = BigInt(after.reserveA.toString()) * BigInt(after.reserveB.toString());
-    assert.isTrue(kAfter >= kBefore, "k shrank across a swap");
+    assert.isTrue(kAfter > kBefore, "k must GROW, or the LP fee was not retained");
 
     await assertVaultInvariant("after swap");
+  });
+
+  it("pays liquidity providers by growing what each LP token can redeem", async () => {
+    // An LP's only compensation for impermanent loss. lp_supply does not move on
+    // a swap, so if k/supply^2 did not rise, holding LP tokens earned nothing and
+    // no outsider would ever supply depth.
+    const before = await swap.account.pool.fetch(pool);
+    const valuePerLp = (p: any) =>
+      (BigInt(p.reserveA.toString()) * BigInt(p.reserveB.toString()) * BigInt(1e18)) /
+      (BigInt(p.lpSupply.toString()) * BigInt(p.lpSupply.toString()));
+    const vBefore = valuePerLp(before);
+    const creatorFeesBefore =
+      BigInt(before.creatorFeesA.toString()) + BigInt(before.creatorFeesB.toString());
+
+    // A round trip, so the pool ends up on roughly the same price it started.
+    const out = 2_000 * UNIT;
+    await swap.methods.swap(bn(out), bn(0), true).accounts(swapAccounts()).rpc();
+    const mid = await swap.account.pool.fetch(pool);
+    const back = Math.floor(Number(mid.reserveB.toString()) * 0.01);
+    await swap.methods.swap(bn(back), bn(0), false).accounts(swapAccounts()).rpc();
+
+    const after = await swap.account.pool.fetch(pool);
+    assert.equal(
+      after.lpSupply.toString(), before.lpSupply.toString(),
+      "a swap must not mint or burn LP tokens"
+    );
+    assert.isTrue(
+      valuePerLp(after) > vBefore,
+      "each LP token must redeem for more after volume than before it"
+    );
+
+    // And the LPs' gain is theirs, not a slice of the creator's.
+    const creatorFeesAfter =
+      BigInt(after.creatorFeesA.toString()) + BigInt(after.creatorFeesB.toString());
+    assert.isTrue(creatorFeesAfter > creatorFeesBefore, "the creator must still be paid too");
+
+    await assertVaultInvariant("after the round trip");
   });
 
   it("rejects a swap whose output would miss the minimum", async () => {

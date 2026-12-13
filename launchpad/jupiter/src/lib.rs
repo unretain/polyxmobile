@@ -12,6 +12,8 @@ pub const POLYX_SWAP_PROGRAM_ID: Pubkey = pubkey!("95FPuPeiECjEgNNPpix3gf6Q6FyBe
 pub const LABEL: &str = "PolyxSwap";
 
 pub const MAX_CREATOR_FEE_BPS: u16 = 500;
+/// Must match polyx_swap::LP_FEE_BPS or every quote this adapter serves is wrong.
+pub const LP_FEE_BPS: u16 = 25;
 const BPS_DENOM: u128 = 10_000;
 
 #[allow(dead_code)]
@@ -105,6 +107,18 @@ pub mod math {
         let den = (reserve_in as u128).checked_add(amount_in as u128)?;
         u64::try_from(num.checked_div(den)?).ok()
     }
+
+    /// Mirror of polyx_swap::math::quote. Returns (amount_out, creator_fee, lp_fee).
+    /// The LP fee is retained in the reserves rather than paid out, so it is not
+    /// priced against; that is what makes an LP position earn.
+    pub fn quote(
+        amount_in: u64, reserve_in: u64, reserve_out: u64, creator_fee_bps: u16,
+    ) -> Option<(u64, u64, u64)> {
+        let creator_fee = fee_of(amount_in, creator_fee_bps)?;
+        let lp_fee = fee_of(amount_in, super::LP_FEE_BPS)?;
+        let priced_in = amount_in.checked_sub(creator_fee)?.checked_sub(lp_fee)?;
+        Some((amount_out(priced_in, reserve_in, reserve_out)?, creator_fee, lp_fee))
+    }
 }
 
 #[derive(Clone)]
@@ -194,23 +208,21 @@ impl Amm for PolyxSwapAmm {
         }
 
         let amount_in = quote_params.amount;
-        let fee_amount =
-            math::fee_of(amount_in, self.pool.creator_fee_bps).ok_or_else(|| anyhow!("fee overflow"))?;
-        let net_in = amount_in
-            .checked_sub(fee_amount)
-            .ok_or_else(|| anyhow!("fee exceeds input"))?;
-        let out_amount =
-            math::amount_out(net_in, reserve_in, reserve_out).ok_or_else(|| anyhow!("quote overflow"))?;
+        let (out_amount, creator_fee, lp_fee) =
+            math::quote(amount_in, reserve_in, reserve_out, self.pool.creator_fee_bps)
+                .ok_or_else(|| anyhow!("quote overflow"))?;
         if out_amount == 0 || out_amount >= reserve_out {
             return Err(anyhow!("not enough liquidity for this size"));
         }
 
+        // Jupiter shows one fee to the trader, so report what the trade actually
+        // costs: the creator's cut plus the LPs' cut.
         Ok(Quote {
             in_amount: amount_in,
             out_amount,
-            fee_amount,
+            fee_amount: creator_fee + lp_fee,
             fee_mint: quote_params.input_mint,
-            fee_pct: Decimal::from(self.pool.creator_fee_bps) / Decimal::from(10_000),
+            fee_pct: Decimal::from(self.pool.creator_fee_bps + LP_FEE_BPS) / Decimal::from(10_000),
         })
     }
 
@@ -330,9 +342,10 @@ mod tests {
     fn quote_matches_the_program_arithmetic() {
         let pool = sample();
         let amount_in = 1_000_000_000u64;
-        let fee = math::fee_of(amount_in, pool.creator_fee_bps).unwrap();
-        assert_eq!(fee, 30_000_000);
-        let expected = math::amount_out(amount_in - fee, pool.reserve_b, pool.reserve_a).unwrap();
+        let (expected, creator_fee, lp_fee) =
+            math::quote(amount_in, pool.reserve_b, pool.reserve_a, pool.creator_fee_bps).unwrap();
+        assert_eq!(creator_fee, 30_000_000, "3% creator fee");
+        assert_eq!(lp_fee, 2_500_000, "0.25% to the LPs");
 
         let amm = PolyxSwapAmm {
             key: Pubkey::new_unique(),
@@ -353,8 +366,10 @@ mod tests {
 
         assert_eq!(quote.in_amount, amount_in);
         assert_eq!(quote.out_amount, expected);
-        assert_eq!(quote.fee_amount, fee);
+        assert_eq!(quote.fee_amount, creator_fee + lp_fee,
+            "the trader is quoted both fees, not just the creator's");
         assert_eq!(quote.fee_mint, pool.mint_b);
+        assert_eq!(quote.fee_pct.to_string(), "0.0325", "3% creator + 0.25% LP");
     }
 
     #[test]

@@ -44,10 +44,13 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 const TOTAL_SUPPLY = 1_000_000_000;
-// pump.fun "Mayhem" launches are NOT standard pump.fun coins: their mints are
-// owned by Token-2022 (classic coins use the original SPL Token program) and
-// they mint more than 1B (2B on the ones checked). Pricing them with the 1B
-// constant reported HALF their real market cap, so supply is read per mint.
+// pump.fun "Mayhem" launches are NOT standard pump.fun coins: they mint more
+// than 1B (2B on the ones checked). Pricing them with the 1B constant reported
+// HALF their real market cap, so supply is read per mint instead.
+//
+// The mint's OWNER tells you nothing here: pump.fun mints every new coin under
+// Token-2022, standard and Mayhem alike, and only its older coins are on the
+// original SPL Token program. See classifyMints() for why supply is the signal.
 
 const INITIAL_REAL_TOKEN_RAW = 793_100_000 * 1e6;
 const MIGRATION_MC_SOL = 410.9;
@@ -62,7 +65,7 @@ export interface PulseToken {
   address: string;
   /** Minted supply. 1B for a standard pump.fun coin, 2B for a Mayhem launch. */
   supply?: number;
-  /** True for a pump.fun Mayhem launch (Token-2022 mint, 2B supply). */
+  /** True for a pump.fun Mayhem launch: supply off the standard 1B, 2B usually. */
   mayhem?: boolean;
   symbol: string;
   name: string;

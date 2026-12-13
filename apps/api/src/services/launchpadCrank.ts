@@ -1,4 +1,5 @@
 import {
+  ComputeBudgetProgram,
   Connection,
   Keypair,
   PublicKey,
@@ -183,14 +184,45 @@ async function findGraduated(connection: Connection): Promise<Curve[]> {
     .filter((c): c is Curve => c !== null);
 }
 
-async function send(connection: Connection, payer: Keypair, ix: TransactionInstruction) {
-  const tx = new Transaction().add(ix);
+async function send(connection: Connection, payer: Keypair, ...ixs: TransactionInstruction[]) {
+  const tx = new Transaction().add(...ixs);
   tx.feePayer = payer.publicKey;
   tx.recentBlockhash = (await connection.getLatestBlockhash("confirmed")).blockhash;
   tx.sign(payer);
   const sig = await connection.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
   await connection.confirmTransaction(sig, "confirmed");
   return sig;
+}
+
+/**
+ * Graduate in a single transaction so a coin is never left `complete` with no
+ * pool to trade on. The three instructions are permissionless, so this is also
+ * what a third party would send; if it will not fit or will not land, advance()
+ * still walks the same steps one at a time and picks up wherever it stopped.
+ */
+async function graduate(connection: Connection, payer: Keypair, curve: Curve): Promise<string | null> {
+  const mint = curve.mint.toBase58();
+  const k = pairKeys(curve.mint);
+
+  const fresh = !curve.prepared && curve.realSolReserves > BigInt(0);
+  if (fresh && !(await connection.getAccountInfo(k.pool))) {
+    try {
+      const sig = await send(
+        connection,
+        payer,
+        // Creating a pool, three ATAs, an LP mint and seeding both sides does not
+        // fit the 200k default.
+        ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+        prepareMigrationIx(curve, payer.publicKey),
+        openPoolIx(curve, payer.publicKey, k),
+        seedPoolIx(curve, payer.publicKey, k)
+      );
+      return `graduated ${mint} atomically, ${Number(curve.realSolReserves) / 1e9} SOL (${sig})`;
+    } catch (e) {
+      console.warn(`[crank] ${mint} did not graduate in one transaction, stepping instead:`, (e as Error).message);
+    }
+  }
+  return advance(connection, payer, curve);
 }
 
 async function advance(connection: Connection, payer: Keypair, curve: Curve): Promise<string | null> {
@@ -240,7 +272,7 @@ async function tick() {
     const curves = await findGraduated(connection);
     for (const curve of curves) {
       try {
-        const did = await advance(connection, payer, curve);
+        const did = await graduate(connection, payer, curve);
         if (did) console.log(`[crank] ${did}`);
       } catch (e) {
         console.error(`[crank] ${curve.mint.toBase58()} failed:`, (e as Error).message);

@@ -6,6 +6,7 @@ import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
 import {
   MAX_CREATOR_FEE_BPS,
+  LP_FEE_BPS,
   SWAP_CLUSTER,
   addLiquidity,
   getLpBalance,
@@ -99,7 +100,9 @@ export default function SwapPage() {
 
   const outDecimals = solToToken ? coinDecimals : 9;
   const outAmount = quote ? Number(quote.amountOut) / 10 ** outDecimals : 0;
-  const feeAmount = quote ? Number(quote.creatorFee) / 10 ** (solToToken ? 9 : coinDecimals) : 0;
+  const feeUnit = 10 ** (solToToken ? 9 : coinDecimals);
+  const feeAmount = quote ? Number(quote.creatorFee) / feeUnit : 0;
+  const lpFeeAmount = quote ? Number(quote.lpFee) / feeUnit : 0;
 
   const run = async (fn: (mnemonic: string) => Promise<{ explorerUrl: string }>, text: string) => {
     setError("");
@@ -154,7 +157,7 @@ export default function SwapPage() {
       <div className="px-1 pt-1">
         <h1 className="text-lg md:text-2xl font-bold">PolyxSwap</h1>
         <p className={`text-xs md:text-sm ${muted}`}>
-          Our own AMM. Zero protocol fees, anyone can add liquidity
+          Our own AMM. No protocol fee, anyone can add liquidity and earn on it
         </p>
       </div>
 
@@ -215,6 +218,10 @@ export default function SwapPage() {
               <span className="font-mono">
                 {pool.creatorFeeBps / 100}%{pool.creatorFeeBps === 0 ? " (none)" : ""}
               </span>
+            </div>
+            <div className="flex justify-between">
+              <span className={muted}>Liquidity provider fee</span>
+              <span className="font-mono">{LP_FEE_BPS / 100}%</span>
             </div>
             <div className="flex justify-between">
               <span className={muted}>Protocol fee</span>
@@ -297,6 +304,12 @@ export default function SwapPage() {
                 <span className={muted}>Creator fee</span>
                 <span className="font-mono">
                   {feeAmount === 0 ? "none" : `${fmt(feeAmount, 6)} ${solToToken ? "SOL" : "tokens"}`}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span className={muted}>Liquidity provider fee</span>
+                <span className="font-mono">
+                  {lpFeeAmount === 0 ? "none" : `${fmt(lpFeeAmount, 6)} ${solToToken ? "SOL" : "tokens"}`}
                 </span>
               </div>
             </div>
@@ -422,9 +435,9 @@ export default function SwapPage() {
       )}
 
       <p className={`px-1 text-[11px] leading-relaxed ${isDark ? "text-white/30" : "text-gray-400"}`}>
-        PolyxSwap charges no protocol fee. The only fee a pool can take is the creator fee its opener set,
-        up to {MAX_CREATOR_FEE_BPS / 100}%, and it goes to that creator, not to us. Trades are signed on
-        this device.
+        PolyxSwap takes no protocol fee — we earn nothing from your trade. {LP_FEE_BPS / 100}% goes to
+        whoever supplied the liquidity you just traded against, and a pool's opener may set a creator fee
+        of up to {MAX_CREATOR_FEE_BPS / 100}% on top, which goes to them. Trades are signed on this device.
       </p>
     </div>
   );

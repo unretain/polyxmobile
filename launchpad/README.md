@@ -5,13 +5,36 @@ into a general AMM. Both implement the standard constant-product mechanism
 (`x·y=k`) from scratch; neither is derived from anyone's source. Every economic
 parameter is configurable at `initialize`.
 
-**Zero protocol fees anywhere** — no platform fee, no swap fee, nothing to us.
+**Zero protocol fee anywhere** — no platform fee, no cut of a trade, nothing to
+us, on the curve or on a pool. There is no address we could collect from.
 
-The one fee that can exist is an **optional creator fee**: whoever launches a
-coin picks 0 to 500 bps (0-5%) at `create`, it is written into the bonding curve
-and can never be changed, and every lamport of it goes to that creator — on the
-curve and on the pool after graduation. Pass 0 for a launch that charges nothing
-at all, which is the default in the app.
+Two fees exist, and neither is ours:
+
+| fee | rate | who sets it | who is paid |
+|---|---|---|---|
+| creator fee | 0–500 bps (0–5%) | the launcher, at `create`, immutable after | that creator |
+| LP fee | 25 bps (0.25%), fixed | nobody — a program constant | whoever holds LP tokens |
+
+The **creator fee** applies on the curve and on the pool after graduation. Pass 0
+for a launch that charges nothing at all, which is the app's default.
+
+The **LP fee** applies only on a pool, because only a pool has liquidity
+providers. It is not configurable: one rate for every Polyx pool means one quote
+for every Polyx pool, which is what an aggregator needs, and it cannot be zeroed
+by a pool creator who would rather strand depth he does not own. The AMM has no
+LP fee switch at all — it is `polyx_swap::LP_FEE_BPS`.
+
+### How an LP is actually paid
+
+The LP fee is **retained in the reserves, not paid out**. A swap credits
+`amount_in - creator_fee` to the reserve but prices the output against
+`amount_in - creator_fee - lp_fee`, so `k` strictly grows and every LP token
+redeems for more than it did before. `lp_supply` does not move, so the whole
+gain lands on the holders. There is no claim instruction and no extra account.
+
+`polyx_swap::math::quote` is the single reference implementation of this.
+`launchpad/jupiter` and `apps/web/src/lib/polyxSwap.ts` mirror it; if it
+changes, they change, or a quote stops matching a fill.
 
 ## Two programs, split on purpose
 
@@ -61,12 +84,21 @@ initialize                  once, by authority — sets curve params
   → seed_pool               deposit everything the curve holds; the LP goes to
                             the curve PDA, which has no instruction that can
                             move it
-  → polyx_swap::swap        trade the pool forever, no protocol fee
+  → polyx_swap::swap        trade the pool forever, no protocol fee;
+                            25 bps stays in the reserves for the LPs
   → polyx_swap::add_liquidity / remove_liquidity   anyone can deepen it
 ```
 
-Graduation is three transactions rather than one so each step is small and
-independently retryable. All three are permissionless.
+Graduation is three instructions, all permissionless, and the crank sends them
+as **one transaction** with a raised compute limit. That matters: if they land
+separately, a coin sits `complete` — buy and sell both blocked — with no pool to
+trade on, and the window lasts until whatever stopped gets retried. Atomically,
+either the coin is on the curve or it is on a pool, never in between.
+
+They stay three separate instructions so that a coin which somehow did stop
+half-way can still be finished. The crank falls back to stepping through them one
+at a time, resuming from on-chain state, if the batch will not fit or will not
+land.
 
 ### Something has to call them
 
@@ -116,9 +148,9 @@ The Anchor programs need Rust 1.86 (solana-program 1.18); the Jupiter adapter
 needs a modern stable, pinned in its own `rust-toolchain.toml`.
 
 ```sh
-cargo test --workspace --lib   # curve, AMM and fee math — 14 tests
+cargo test --workspace --lib   # curve, AMM, fee and LP-fee math — 25 tests
 anchor build && anchor test    # integration: needs Anchor + Solana CLI
-cd jupiter && cargo test       # adapter — 6 tests
+cd jupiter && cargo test       # adapter, incl. quote parity — 6 tests
 ```
 
 ## Before mainnet — non-negotiable
