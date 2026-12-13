@@ -276,7 +276,19 @@ pub mod polyx_launchpad {
         require!(ctx.accounts.bonding_curve.complete, LaunchpadError::NotGraduated);
         require!(ctx.accounts.bonding_curve.real_sol_reserves > 0, LaunchpadError::CurveComplete);
 
-        let token_amount = ctx.accounts.bonding_curve.real_token_reserves;
+        // Seed the pool with everything the curve still holds: the reserved
+        // pool allocation (token_total_supply - initial_real_token_reserves,
+        // 206.9M on the default curve) PLUS any tokens the curve did not sell.
+        //
+        // This used to read real_token_reserves, which is only the UNSOLD part
+        // of the sellable allocation. Two bugs came out of that. On a clean
+        // sellout it is exactly 0, because buy clamps tokens_out to the
+        // remaining reserve, so the require! below rejected the migration and
+        // the coin was stuck: complete blocks buy and sell, and migrate could
+        // never run, locking the raised SOL forever. On an early graduation it
+        // seeded the pool with the unsold tokens while leaving the reserve
+        // stranded in the vault, pricing the pool far below the curve exit.
+        let token_amount = ctx.accounts.curve_vault.amount;
         let sol_amount = ctx.accounts.bonding_curve.real_sol_reserves;
         require!(token_amount > 0 && sol_amount > 0, LaunchpadError::InsufficientReserves);
 
