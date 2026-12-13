@@ -1,0 +1,4 @@
+[toolchain]
+# Jupiter's interface needs a modern rustc; the Anchor programs next door
+# must stay on 1.86 for solana-program 1.18. Pinned per-crate so both build.
+channel = "stable"
