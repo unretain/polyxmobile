@@ -87,3 +87,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "metadata upload failed, try again" }, { status: 502 });
   }
 }
+
+/** GET /api/launch/ipfs, so the launch page can say up front whether it works. */
+export async function GET() {
+  return NextResponse.json({ configured: !!PINATA_JWT });
+}

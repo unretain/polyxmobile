@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Rocket, Upload, Loader2, Check, Copy, ExternalLink } from "lucide-react";
@@ -31,6 +31,11 @@ export default function LaunchPage() {
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ mint: string; explorerUrl: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  // Launching needs an IPFS key server-side; say so before the form is filled in.
+  const [configured, setConfigured] = useState(true);
+  useEffect(() => {
+    fetch("/api/launch/ipfs").then((r) => r.json()).then((j) => setConfigured(j?.configured !== false)).catch(() => {});
+  }, []);
 
   const onPickImage = (f: File | null) => {
     setImage(f);
@@ -116,6 +121,11 @@ export default function LaunchPage() {
         </p>
       </div>
 
+      {!configured && (
+        <div className="rounded-xl border border-[#FF6B4A]/30 bg-[#FF6B4A]/5 px-3.5 py-2.5 text-sm text-[#FF6B4A]">
+          Launching is not switched on yet. It needs an IPFS key (PINATA_JWT) on the server.
+        </div>
+      )}
       {phase === "done" && result ? (
         <div className={`${card} p-6 text-center space-y-4`}>
           <Check className="h-12 w-12 mx-auto text-up" />
