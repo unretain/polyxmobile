@@ -11,6 +11,13 @@
 // migrate now seeds the pool from `curve_vault.amount`: the reserved pool
 // allocation (total_supply - initial_real_token_reserves) plus anything unsold.
 //
+// Graduation is also three steps now, because the AMM is its own program:
+// prepare_migration wraps the raised SOL (PolyxSwap is token/token), open_pool
+// opens the pool naming the launch's creator as fee payee, seed_pool deposits
+// everything and sends the LP to the curve. This test walks all three and then
+// checks the thing that was impossible before: that somebody else can add
+// liquidity on top.
+//
 // Runs under `anchor test` (fresh localnet) and in Solana Playground. The global
 // config is one per program and cannot be re-parameterised, so if it already
 // exists with the production curve this test skips rather than trying to buy
@@ -19,10 +26,13 @@
 import * as anchor from "@coral-xyz/anchor";
 import { PublicKey, Keypair, SystemProgram, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import {
+  NATIVE_MINT,
+  TOKEN_PROGRAM_ID,
   TOKEN_2022_PROGRAM_ID,
   ASSOCIATED_TOKEN_PROGRAM_ID,
   getAssociatedTokenAddressSync,
   createAssociatedTokenAccountIdempotentInstruction,
+  createSyncNativeInstruction,
 } from "@solana/spl-token";
 import { assert } from "chai";
 
@@ -34,6 +44,11 @@ const program: any = pgGlobal
       anchor.setProvider(anchor.AnchorProvider.env());
       return (anchor.workspace as any).PolyxLaunchpad;
     })();
+// The AMM the launchpad graduates into. Playground only loads one program, so
+// the migration steps below need `anchor test`.
+const swap: any = pgGlobal
+  ? (globalThis as any).polyxSwap
+  : (anchor.workspace as any).PolyxSwap;
 const provider: any = pgGlobal ?? program.provider;
 const connection = pgGlobal ? pgGlobal.connection : program.provider.connection;
 const me: PublicKey = pgGlobal ? pgGlobal.wallet.publicKey : program.provider.wallet.publicKey;
@@ -68,10 +83,24 @@ describe("migrate after a clean sellout", () => {
   const mint = mintKp.publicKey;
   const curve = pda([enc("bonding_curve"), mint.toBuffer()]);
   const curveVault = ata(mint, curve);
-  const pool = pda([enc("pool"), mint.toBuffer()]);
-  const poolTokenVault = ata(mint, pool);
-  const lpMintKp = Keypair.generate();
   const myAta = ata(mint, me);
+  const curveWsol = getAssociatedTokenAddressSync(
+    NATIVE_MINT, curve, true, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID
+  );
+
+  // PolyxSwap keys the pool on the bytewise-sorted pair, under its own program.
+  const [mintA, mintB] = Buffer.compare(mint.toBuffer(), NATIVE_MINT.toBuffer()) < 0
+    ? [mint, NATIVE_MINT]
+    : [NATIVE_MINT, mint];
+  const coinIsA = () => mintA.equals(mint);
+  const programOf = (m: PublicKey) => (m.equals(NATIVE_MINT) ? TOKEN_PROGRAM_ID : TOKEN_2022_PROGRAM_ID);
+  const swapPda = (seeds: Buffer[]) => PublicKey.findProgramAddressSync(seeds, swap.programId)[0];
+  const pool = swapPda([enc("pool"), mintA.toBuffer(), mintB.toBuffer()]);
+  const lpMint = swapPda([enc("lp"), pool.toBuffer()]);
+  const vaultA = getAssociatedTokenAddressSync(mintA, pool, true, programOf(mintA), ASSOCIATED_TOKEN_PROGRAM_ID);
+  const vaultB = getAssociatedTokenAddressSync(mintB, pool, true, programOf(mintB), ASSOCIATED_TOKEN_PROGRAM_ID);
+  const lpAta = (owner: PublicKey) =>
+    getAssociatedTokenAddressSync(lpMint, owner, true, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
 
   let skip = false;
   let cfg: any;
@@ -163,46 +192,141 @@ describe("migrate after a clean sellout", () => {
     assert.isTrue(c.complete, "curve should have graduated");
   });
 
-  it("migrates, seeding the pool with the reserved allocation", async function () {
+  it("wraps the raised SOL (step 1 of graduation)", async function () {
     if (skip) return this.skip();
     const before = await program.account.bondingCurve.fetch(curve);
-    const reserved = BigInt(cfg.tokenTotalSupply.toString()) - BigInt(cfg.initialRealTokenReserves.toString());
 
-    // Before the fix this reverted with InsufficientReserves, because it read
-    // real_token_reserves (0 here) instead of what the vault actually holds.
     await program.methods
-      .migrate()
+      .prepareMigration()
       .accounts({
-        bondingCurve: curve, mint, curveVault,
-        pool, lpMint: lpMintKp.publicKey, poolTokenVault,
-        poolLpLocked: ata(lpMintKp.publicKey, pool),
+        bondingCurve: curve,
+        wsolMint: NATIVE_MINT,
+        curveWsol,
         payer: me,
-        tokenProgram: TOKEN_2022_PROGRAM_ID,
+        tokenProgram: TOKEN_PROGRAM_ID,
         associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
       })
-      .signers([lpMintKp])
       .rpc();
 
-    const p = await program.account.pool.fetch(pool);
-    assert.equal(p.tokenReserve.toString(), reserved.toString(),
-      "pool should receive the reserved allocation, not the (empty) unsold reserve");
-    assert.equal(p.solReserve.toString(), before.realSolReserves.toString(),
-      "pool should receive every lamport the curve raised");
-    assert.isTrue(p.lpSupply.gtn(0), "LP should be minted and locked");
+    const wrapped = await connection.getTokenAccountBalance(curveWsol);
+    assert.equal(wrapped.value.amount, before.realSolReserves.toString(),
+      "every raised lamport should be wrapped, and nothing more");
+    const c = await program.account.bondingCurve.fetch(curve);
+    assert.isTrue(c.migrationPrepared, "the curve should be marked prepared");
+  });
 
-    // Nothing may be left behind: a stranded reserve was the second half of the bug.
+  it("refuses to wrap twice", async function () {
+    if (skip) return this.skip();
+    try {
+      await program.methods
+        .prepareMigration()
+        .accounts({
+          bondingCurve: curve, wsolMint: NATIVE_MINT, curveWsol, payer: me,
+          tokenProgram: TOKEN_PROGRAM_ID,
+          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+        })
+        .rpc();
+      assert.fail("a second prepare_migration should have been rejected");
+    } catch (e: any) {
+      assert.match(String(e), /AlreadyPrepared|custom program error/i);
+    }
+  });
+
+  it("opens the PolyxSwap pool with the launch's own creator as fee payee (step 2)", async function () {
+    if (skip) return this.skip();
+    await program.methods
+      .openPool()
+      .accounts({
+        bondingCurve: curve,
+        pool, mintA, mintB, lpMint, vaultA, vaultB,
+        creator: me,
+        payer: me,
+        tokenProgramA: programOf(mintA),
+        tokenProgramB: programOf(mintB),
+        lpTokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+        polyxSwapProgram: swap.programId,
+      })
+      .rpc();
+
+    const p = await swap.account.pool.fetch(pool);
+    assert.equal(p.mintA.toBase58(), mintA.toBase58());
+    assert.equal(p.mintB.toBase58(), mintB.toBase58());
+    assert.equal(p.creator.toBase58(), me.toBase58(),
+      "the pool's fee payee must be whoever launched the coin, not whoever cranked");
+    assert.equal(p.creatorFeeBps, 0, "this launch set no creator fee");
+    assert.equal(p.reserveA.toString(), "0");
+    assert.equal(p.reserveB.toString(), "0");
+  });
+
+  it("seeds the pool with the reserved allocation and locks the LP (step 3)", async function () {
+    if (skip) return this.skip();
+    const before = await program.account.bondingCurve.fetch(curve);
+    const reserved = BigInt(cfg.tokenTotalSupply.toString()) - BigInt(cfg.initialRealTokenReserves.toString());
+    const raised = BigInt(before.realSolReserves.toString());
+
+    // The old single-step migrate reverted here with InsufficientReserves,
+    // because it read real_token_reserves (0 on a sellout) instead of what the
+    // vault actually holds.
+    await program.methods
+      .seedPool()
+      .accounts({
+        bondingCurve: curve,
+        mint,
+        curveVault,
+        wsolMint: NATIVE_MINT,
+        curveWsol,
+        pool, mintA, mintB, lpMint, vaultA, vaultB,
+        userA: coinIsA() ? curveVault : curveWsol,
+        userB: coinIsA() ? curveWsol : curveVault,
+        curveLp: lpAta(curve),
+        poolLpLocked: lpAta(pool),
+        payer: me,
+        tokenProgramCoin: TOKEN_2022_PROGRAM_ID,
+        tokenProgramWsol: TOKEN_PROGRAM_ID,
+        tokenProgramA: programOf(mintA),
+        tokenProgramB: programOf(mintB),
+        lpTokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+        polyxSwapProgram: swap.programId,
+      })
+      .rpc();
+
+    const p = await swap.account.pool.fetch(pool);
+    const poolCoin = coinIsA() ? p.reserveA : p.reserveB;
+    const poolSol = coinIsA() ? p.reserveB : p.reserveA;
+    assert.equal(poolCoin.toString(), reserved.toString(),
+      "pool should receive the reserved allocation, not the (empty) unsold reserve");
+    assert.equal(poolSol.toString(), raised.toString(),
+      "pool should receive every lamport the curve raised");
+    assert.isTrue(p.lpSupply.gtn(0), "LP should be minted");
+
+    // Nothing may be left behind: a stranded reserve was the second half of the
+    // original bug, and stranded wSOL would be a new one.
     const vault = await connection.getTokenAccountBalance(curveVault);
     assert.equal(vault.value.amount, "0", "curve vault should be empty after migration");
+    const wsol = await connection.getTokenAccountBalance(curveWsol);
+    assert.equal(wsol.value.amount, "0", "the wrapped SOL should all be in the pool");
+
+    // The LP went to the curve PDA, which has no instruction that can move it.
+    const lp = await connection.getTokenAccountBalance(lpAta(curve));
+    assert.isAbove(Number(lp.value.amount), 0, "the curve should hold the migration LP");
 
     const c = await program.account.bondingCurve.fetch(curve);
     assert.equal(c.realSolReserves.toString(), "0");
+    assert.equal(c.realTokenReserves.toString(), "0");
   });
 
   it("prices the pool near the curve's exit price", async function () {
     if (skip) return this.skip();
-    const p = await program.account.pool.fetch(pool);
-    const poolPrice = Number(p.solReserve.toString()) / Number(p.tokenReserve.toString());
+    const p = await swap.account.pool.fetch(pool);
+    const poolCoin = Number((coinIsA() ? p.reserveA : p.reserveB).toString());
+    const poolSol = Number((coinIsA() ? p.reserveB : p.reserveA).toString());
+    const poolPrice = poolSol / poolCoin;
 
     // Curve exit price: virtual SOL / virtual tokens once the curve is drained.
     const vSol = BigInt(cfg.initialVirtualSolReserves.toString());
@@ -219,5 +343,52 @@ describe("migrate after a clean sellout", () => {
     const ratio = poolPrice / curveExit;
     assert.isAbove(ratio, 0.1, `pool price ${poolPrice} far below curve exit ${curveExit}`);
     assert.isBelow(ratio, 10, `pool price ${poolPrice} far above curve exit ${curveExit}`);
+  });
+
+  it("lets anyone deepen the pool afterwards", async function () {
+    if (skip) return this.skip();
+    // The whole point of graduating into a real AMM: the migration LP is locked,
+    // but liquidity is no longer frozen at whatever migration happened to seed.
+    const before = await swap.account.pool.fetch(pool);
+    const myCoin = await connection.getTokenAccountBalance(myAta);
+    if (Number(myCoin.value.amount) === 0) return this.skip();
+
+    const addSol = new anchor.BN(0.01 * LAMPORTS_PER_SOL);
+    const addCoin = new anchor.BN(myCoin.value.amount).divn(2);
+    const myWsol = getAssociatedTokenAddressSync(NATIVE_MINT, me, false, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
+
+    await swap.methods
+      .addLiquidity(
+        coinIsA() ? addCoin : addSol,
+        coinIsA() ? addSol : addCoin,
+        new anchor.BN(0)
+      )
+      .accounts({
+        pool, mintA, mintB, lpMint, vaultA, vaultB,
+        userA: coinIsA() ? myAta : myWsol,
+        userB: coinIsA() ? myWsol : myAta,
+        userLp: lpAta(me),
+        poolLpLocked: lpAta(pool),
+        user: me,
+        payer: me,
+        tokenProgramA: programOf(mintA),
+        tokenProgramB: programOf(mintB),
+        lpTokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+      })
+      .preInstructions([
+        createAssociatedTokenAccountIdempotentInstruction(
+          me, myWsol, me, NATIVE_MINT, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID
+        ),
+        SystemProgram.transfer({ fromPubkey: me, toPubkey: myWsol, lamports: addSol.toNumber() }),
+        createSyncNativeInstruction(myWsol, TOKEN_PROGRAM_ID),
+      ])
+      .rpc();
+
+    const after = await swap.account.pool.fetch(pool);
+    assert.isTrue(after.lpSupply.gt(before.lpSupply), "LP supply should grow");
+    assert.isTrue(after.reserveA.gt(before.reserveA), "side A should deepen");
+    assert.isTrue(after.reserveB.gt(before.reserveB), "side B should deepen");
   });
 });

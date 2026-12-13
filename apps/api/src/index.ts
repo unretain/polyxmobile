@@ -20,6 +20,7 @@ import { initClickHouseSchema } from "./clickhouse/client";
 import { startChWriter } from "./clickhouse/writer";
 import * as imgCache from "./pulse/imagecache";
 import { initImageCache } from "./pulse/imagecache";
+import { startLaunchpadCrank } from "./services/launchpadCrank";
 import { isPublicHttpUrl } from "./pulse/ipfs";
 
 const app = express();
@@ -170,6 +171,12 @@ httpServer.listen(PORT, () => {
   initClickHouseSchema()
     .then((ready) => { if (ready) startChWriter(); })
     .catch((e) => console.error("[clickhouse] init failed:", (e as Error)?.message));
+
+  // Graduation crank for our own launchpad. A curve that hits its threshold
+  // blocks buy and sell until it has been migrated into a PolyxSwap pool, and
+  // migration is permissionless, so without an operator a graduating coin just
+  // stops trading. OFF unless POLYX_CRANK_ENABLED=true with a signer.
+  startLaunchpadCrank();
 
   // Legacy Postgres (Supabase) pulse sync — OFF by default. Set ENABLE_PG_SYNC=true.
   if (process.env.ENABLE_PG_SYNC === "true") {
