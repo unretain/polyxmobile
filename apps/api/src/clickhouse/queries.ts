@@ -64,44 +64,30 @@ function shapePair(r: any, solPrice: number) {
 
 // join_use_nulls=1 so unmatched (no-trade) tokens are NULL → coalesce applies,
 // instead of ClickHouse's default 0-fill (which made no-trade tokens 100% progress).
-// Two-level on purpose: the inner pass collapses each transaction (gas was
-// historically written on EVERY trade event of a bundled tx, so max() per
-// signature recovers the true once-per-tx figure; new rows carry it on the
-// first event only and 0 after, which max() returns identically).
+// Single level, and it has to stay that way: this runs over the WHOLE trades
+// table on every list query, so an inner GROUP BY (mint, signature) to dedupe
+// gas multiplied the group count by ~the number of rows and timed the query
+// out, which silently dropped every ClickHouse-backed list to the DexScreener
+// fallback. Gas is written once per transaction since the writer fix, so a
+// plain sum is already right for new rows; only pre-fix rows over-count gas,
+// the smallest of the three fee buckets. getFeesForMints still dedupes
+// properly because it is bounded by a mint list.
 const TRADE_AGG = `
   SELECT mint,
-    argMax(p_last, ts_sig) AS last_price_sol,
-    argMin(p_first, ts_sig_min) AS first_price_sol,
-    argMax(mc_sig, ts_sig)  AS mcap_sol,
-    argMax(rt_sig, ts_sig) AS real_tok,
-    sum(vol24_sig) AS vol_sol,
-    sum(vol1h_sig) AS vol_1h,
-    sum(vol_sig)   AS total_sol,
-    argMax(rs_sig, ts_sig) AS real_sol,
-    sum(gas_once + plat_sig) AS fees_sol,
-    sum(b_sig)  AS buys,
-    sum(se_sig) AS sells,
-    max(ts_sig) AS last_ts,
-    sum(tx_sig) AS tx
-  FROM (
-    SELECT mint, signature,
-      argMax(price_sol, ts) AS p_last,
-      argMin(price_sol, ts) AS p_first,
-      argMax(mcap_sol, ts)  AS mc_sig,
-      argMax(real_token_reserves, ts) AS rt_sig,
-      sumIf(sol_amount, ts > now() - INTERVAL 24 HOUR) AS vol24_sig,
-      sumIf(sol_amount, ts > now() - INTERVAL 1 HOUR)  AS vol1h_sig,
-      sum(sol_amount) AS vol_sig,
-      argMax(real_sol, ts) AS rs_sig,
-      max(gas_fee_sol) AS gas_once,
-      sum(fee_sol + creator_fee_sol) AS plat_sig,
-      countIf(is_buy = 1) AS b_sig,
-      countIf(is_buy = 0) AS se_sig,
-      max(ts) AS ts_sig,
-      min(ts) AS ts_sig_min,
-      count() AS tx_sig
-    FROM trades GROUP BY mint, signature
-  ) GROUP BY mint`;
+    argMax(price_sol, ts) AS last_price_sol,
+    argMin(price_sol, ts) AS first_price_sol,
+    argMax(mcap_sol, ts)  AS mcap_sol,
+    argMax(real_token_reserves, ts) AS real_tok,
+    sumIf(sol_amount, ts > now() - INTERVAL 24 HOUR) AS vol_sol,
+    sumIf(sol_amount, ts > now() - INTERVAL 1 HOUR)  AS vol_1h,
+    sum(sol_amount)                                  AS total_sol,
+    argMax(real_sol, ts)                             AS real_sol,
+    sum(gas_fee_sol + fee_sol + creator_fee_sol)     AS fees_sol,
+    countIf(is_buy = 1)                              AS buys,
+    countIf(is_buy = 0)                              AS sells,
+    max(ts) AS last_ts,
+    count() AS tx
+  FROM trades GROUP BY mint`;
 
 async function activePairs(limit: number, solPrice: number, f: PairFilters = {}) {
   const { where, params } = filterSql(f, solPrice);
