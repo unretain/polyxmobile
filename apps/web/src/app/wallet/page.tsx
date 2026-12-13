@@ -16,7 +16,7 @@ import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { shortenAddress } from "@/lib/wallet";
 import { executeClientWithdraw } from "@/lib/mobileSwap";
-import { SwapWidget } from "@/components/trading";
+import { SwapPanel } from "@/components/trading/SwapPanel";
 import { OnrampModal } from "@/components/onramp/OnrampModal";
 import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
 import { Eye, EyeOff, KeyRound, Plus, Users } from "lucide-react";
@@ -239,15 +239,7 @@ export default function WalletPage() {
       </div>
 
       {/* Swap panel, SOL ⇄ USDC on Jupiter, signed on-device */}
-      {panel === "swap" && (
-        <SwapWidget
-          defaultOutputMint={USDC_MINT}
-          outputSymbol="USDC"
-          outputDecimals={6}
-          isGraduated
-          compactMobile
-        />
-      )}
+      {panel === "swap" && <SwapPanel />}
 
       {/* Deposit panel */}
       {panel === "deposit" && (
