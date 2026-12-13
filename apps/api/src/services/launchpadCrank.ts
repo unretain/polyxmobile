@@ -102,9 +102,17 @@ function pairKeys(coin: PublicKey) {
   };
 }
 
+type Keys = ReturnType<typeof pairKeys>;
+
 const ro = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: false });
 const rw = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: true });
 const signer = (pubkey: PublicKey) => ({ pubkey, isSigner: true, isWritable: true });
+
+// These two mirror the SwapPool and SwapTokenPrograms composites in the program:
+// keep them in step with those structs, not with the instruction handlers.
+const poolMetas = (k: Keys) => [rw(k.pool), ro(k.mintA), ro(k.mintB), rw(k.lpMint), rw(k.vaultA), rw(k.vaultB)];
+const tpMetas = (k: Keys) => [ro(k.programA), ro(k.programB), ro(TOKEN_PROGRAM_ID)];
+const tailMetas = [ro(ASSOCIATED_TOKEN_PROGRAM_ID), ro(SystemProgram.programId), ro(SWAP_PROGRAM_ID)];
 
 function prepareMigrationIx(curve: Curve, payer: PublicKey): TransactionInstruction {
   return new TransactionInstruction({
@@ -122,33 +130,22 @@ function prepareMigrationIx(curve: Curve, payer: PublicKey): TransactionInstruct
   });
 }
 
-function openPoolIx(curve: Curve, payer: PublicKey): TransactionInstruction {
-  const k = pairKeys(curve.mint);
+function openPoolIx(curve: Curve, payer: PublicKey, k: Keys): TransactionInstruction {
   return new TransactionInstruction({
     programId: LAUNCHPAD_PROGRAM_ID,
     keys: [
       ro(curve.address),
-      rw(k.pool),
-      ro(k.mintA),
-      ro(k.mintB),
-      rw(k.lpMint),
-      rw(k.vaultA),
-      rw(k.vaultB),
+      ...poolMetas(k),
       ro(curve.creator),
       signer(payer),
-      ro(k.programA),
-      ro(k.programB),
-      ro(TOKEN_PROGRAM_ID),
-      ro(ASSOCIATED_TOKEN_PROGRAM_ID),
-      ro(SystemProgram.programId),
-      ro(SWAP_PROGRAM_ID),
+      ...tpMetas(k),
+      ...tailMetas,
     ],
     data: DISC.openPool,
   });
 }
 
-function seedPoolIx(curve: Curve, payer: PublicKey): TransactionInstruction {
-  const k = pairKeys(curve.mint);
+function seedPoolIx(curve: Curve, payer: PublicKey, k: Keys): TransactionInstruction {
   const curveVault = ata(curve.mint, curve.address, TOKEN_2022_PROGRAM_ID);
   const curveWsol = ata(NATIVE_MINT, curve.address, TOKEN_PROGRAM_ID);
   return new TransactionInstruction({
@@ -159,12 +156,7 @@ function seedPoolIx(curve: Curve, payer: PublicKey): TransactionInstruction {
       rw(curveVault),
       ro(NATIVE_MINT),
       rw(curveWsol),
-      rw(k.pool),
-      ro(k.mintA),
-      ro(k.mintB),
-      rw(k.lpMint),
-      rw(k.vaultA),
-      rw(k.vaultB),
+      ...poolMetas(k),
       rw(k.coinIsA ? curveVault : curveWsol),
       rw(k.coinIsA ? curveWsol : curveVault),
       rw(ata(k.lpMint, curve.address, TOKEN_PROGRAM_ID)),
@@ -172,12 +164,8 @@ function seedPoolIx(curve: Curve, payer: PublicKey): TransactionInstruction {
       signer(payer),
       ro(TOKEN_2022_PROGRAM_ID),
       ro(TOKEN_PROGRAM_ID),
-      ro(k.programA),
-      ro(k.programB),
-      ro(TOKEN_PROGRAM_ID),
-      ro(ASSOCIATED_TOKEN_PROGRAM_ID),
-      ro(SystemProgram.programId),
-      ro(SWAP_PROGRAM_ID),
+      ...tpMetas(k),
+      ...tailMetas,
     ],
     data: DISC.seedPool,
   });
@@ -220,7 +208,7 @@ async function advance(connection: Connection, payer: Keypair, curve: Curve): Pr
   const poolInfo = await connection.getAccountInfo(k.pool);
 
   if (!poolInfo) {
-    const sig = await send(connection, payer, openPoolIx(curve, payer.publicKey));
+    const sig = await send(connection, payer, openPoolIx(curve, payer.publicKey, k));
     return `opened pool ${k.pool.toBase58()} for ${mint} (${sig})`;
   }
 
@@ -232,7 +220,7 @@ async function advance(connection: Connection, payer: Keypair, curve: Curve): Pr
   const seeded = data.readBigUInt64LE(POOL_RESERVE_A) > BigInt(0) &&
     data.readBigUInt64LE(POOL_RESERVE_B) > BigInt(0);
   if (!seeded) {
-    const sig = await send(connection, payer, seedPoolIx(curve, payer.publicKey));
+    const sig = await send(connection, payer, seedPoolIx(curve, payer.publicKey, k));
     return `seeded pool for ${mint} (${sig})`;
   }
 

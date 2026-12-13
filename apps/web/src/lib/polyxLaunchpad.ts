@@ -126,6 +126,10 @@ export function quoteTokensOut(solIn: number, c: CurveState): number {
   return Number(out) / 10 ** DECIMALS;
 }
 
+const ro = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: false });
+const rw = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: true });
+const sg = (pubkey: PublicKey, isWritable = true) => ({ pubkey, isSigner: true, isWritable });
+
 function createIx(
   mint: PublicKey, creator: PublicKey,
   name: string, symbol: string, uri: string, creatorFeeBps: number
@@ -134,15 +138,15 @@ function createIx(
   return new TransactionInstruction({
     programId: LAUNCHPAD_PROGRAM_ID,
     keys: [
-      { pubkey: globalPda(), isSigner: false, isWritable: false },
-      { pubkey: mint, isSigner: true, isWritable: true },
-      { pubkey: curve, isSigner: false, isWritable: true },
-      { pubkey: ata(mint, curve, true), isSigner: false, isWritable: true },
-      { pubkey: creator, isSigner: true, isWritable: true },
-      { pubkey: TOKEN_2022_PROGRAM_ID, isSigner: false, isWritable: false },
-      { pubkey: ASSOCIATED_TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
-      { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
-      { pubkey: SYSVAR_RENT_PUBKEY, isSigner: false, isWritable: false },
+      ro(globalPda()),
+      sg(mint),
+      rw(curve),
+      rw(ata(mint, curve, true)),
+      sg(creator),
+      ro(TOKEN_2022_PROGRAM_ID),
+      ro(ASSOCIATED_TOKEN_PROGRAM_ID),
+      ro(SystemProgram.programId),
+      ro(SYSVAR_RENT_PUBKEY),
     ],
     data: Buffer.concat([
       DISC.create, borshString(name), borshString(symbol), borshString(uri),
@@ -159,15 +163,15 @@ function tradeIx(
   return new TransactionInstruction({
     programId: LAUNCHPAD_PROGRAM_ID,
     keys: [
-      { pubkey: globalPda(), isSigner: false, isWritable: false },
-      { pubkey: curve, isSigner: false, isWritable: true },
-      { pubkey: mint, isSigner: false, isWritable: false },
-      { pubkey: ata(mint, curve, true), isSigner: false, isWritable: true },
-      { pubkey: ata(mint, user), isSigner: false, isWritable: true },
-      { pubkey: user, isSigner: true, isWritable: true },
-      { pubkey: creator, isSigner: false, isWritable: true },
-      { pubkey: TOKEN_2022_PROGRAM_ID, isSigner: false, isWritable: false },
-      { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+      ro(globalPda()),
+      rw(curve),
+      ro(mint),
+      rw(ata(mint, curve, true)),
+      rw(ata(mint, user)),
+      sg(user),
+      rw(creator),
+      ro(TOKEN_2022_PROGRAM_ID),
+      ro(SystemProgram.programId),
     ],
     data: Buffer.concat([DISC[kind], u64(amount), u64(minOut)]),
   });

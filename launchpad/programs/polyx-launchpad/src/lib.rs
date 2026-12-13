@@ -314,10 +314,9 @@ pub mod polyx_launchpad {
 
     pub fn open_pool(ctx: Context<OpenPool>) -> Result<()> {
         let curve = &ctx.accounts.bonding_curve;
-        require!(curve.complete, LaunchpadError::NotGraduated);
-        require!(curve.migration_prepared, LaunchpadError::NotPrepared);
+        curve.require_prepared()?;
 
-        let (a, b) = (ctx.accounts.mint_a.key(), ctx.accounts.mint_b.key());
+        let (a, b) = (ctx.accounts.p.mint_a.key(), ctx.accounts.p.mint_b.key());
         let coin = curve.mint;
         let wsol = anchor_spl::token::spl_token::native_mint::ID;
         require!(
@@ -325,21 +324,17 @@ pub mod polyx_launchpad {
             LaunchpadError::WrongPair
         );
 
+        let [pool, mint_a, mint_b, lp_mint, vault_a, vault_b] = ctx.accounts.p.infos();
+        let [token_program_a, token_program_b, lp_token_program] = ctx.accounts.tp.infos();
         polyx_swap::cpi::create_pool(
             CpiContext::new(
                 ctx.accounts.polyx_swap_program.to_account_info(),
                 polyx_swap::cpi::accounts::CreatePool {
-                    pool: ctx.accounts.pool.to_account_info(),
-                    mint_a: ctx.accounts.mint_a.to_account_info(),
-                    mint_b: ctx.accounts.mint_b.to_account_info(),
-                    lp_mint: ctx.accounts.lp_mint.to_account_info(),
-                    vault_a: ctx.accounts.vault_a.to_account_info(),
-                    vault_b: ctx.accounts.vault_b.to_account_info(),
+                    pool: pool.clone(),
+                    mint_a, mint_b, lp_mint, vault_a, vault_b,
                     creator: ctx.accounts.creator.to_account_info(),
                     payer: ctx.accounts.payer.to_account_info(),
-                    token_program_a: ctx.accounts.token_program_a.to_account_info(),
-                    token_program_b: ctx.accounts.token_program_b.to_account_info(),
-                    lp_token_program: ctx.accounts.lp_token_program.to_account_info(),
+                    token_program_a, token_program_b, lp_token_program,
                     associated_token_program: ctx.accounts.associated_token_program.to_account_info(),
                     system_program: ctx.accounts.system_program.to_account_info(),
                 },
@@ -347,24 +342,22 @@ pub mod polyx_launchpad {
             curve.creator_fee_bps,
         )?;
 
-        emit!(PoolOpened { mint: coin, pool: ctx.accounts.pool.key(), creator: curve.creator });
+        emit!(PoolOpened { mint: coin, pool: pool.key(), creator: curve.creator });
         Ok(())
     }
 
     pub fn seed_pool(ctx: Context<SeedPool>) -> Result<()> {
-        let (complete, prepared, coin, bump, fee_bps) = {
+        let (coin, bump) = {
             let c = &ctx.accounts.bonding_curve;
-            (c.complete, c.migration_prepared, c.mint, c.bump, c.creator_fee_bps)
+            c.require_prepared()?;
+            (c.mint, c.bump)
         };
-        require!(complete, LaunchpadError::NotGraduated);
-        require!(prepared, LaunchpadError::NotPrepared);
-        let _ = fee_bps;
 
         let token_amount = ctx.accounts.curve_vault.amount;
         let sol_amount = ctx.accounts.curve_wsol.amount;
         require!(token_amount > 0 && sol_amount > 0, LaunchpadError::InsufficientReserves);
 
-        let a_is_coin = ctx.accounts.mint_a.key() == coin;
+        let a_is_coin = ctx.accounts.p.mint_a.key() == coin;
         let (max_a, max_b) = if a_is_coin {
             (token_amount, sol_amount)
         } else {
@@ -372,25 +365,21 @@ pub mod polyx_launchpad {
         };
 
         let seeds: &[&[u8]] = &[BONDING_CURVE_SEED, coin.as_ref(), &[bump]];
+        let [pool, mint_a, mint_b, lp_mint, vault_a, vault_b] = ctx.accounts.p.infos();
+        let [token_program_a, token_program_b, lp_token_program] = ctx.accounts.tp.infos();
         polyx_swap::cpi::add_liquidity(
             CpiContext::new_with_signer(
                 ctx.accounts.polyx_swap_program.to_account_info(),
                 polyx_swap::cpi::accounts::Liquidity {
-                    pool: ctx.accounts.pool.to_account_info(),
-                    mint_a: ctx.accounts.mint_a.to_account_info(),
-                    mint_b: ctx.accounts.mint_b.to_account_info(),
-                    lp_mint: ctx.accounts.lp_mint.to_account_info(),
-                    vault_a: ctx.accounts.vault_a.to_account_info(),
-                    vault_b: ctx.accounts.vault_b.to_account_info(),
+                    pool: pool.clone(),
+                    mint_a, mint_b, lp_mint, vault_a, vault_b,
                     user_a: ctx.accounts.user_a.to_account_info(),
                     user_b: ctx.accounts.user_b.to_account_info(),
                     user_lp: ctx.accounts.curve_lp.to_account_info(),
                     pool_lp_locked: ctx.accounts.pool_lp_locked.to_account_info(),
                     user: ctx.accounts.bonding_curve.to_account_info(),
                     payer: ctx.accounts.payer.to_account_info(),
-                    token_program_a: ctx.accounts.token_program_a.to_account_info(),
-                    token_program_b: ctx.accounts.token_program_b.to_account_info(),
-                    lp_token_program: ctx.accounts.lp_token_program.to_account_info(),
+                    token_program_a, token_program_b, lp_token_program,
                     associated_token_program: ctx.accounts.associated_token_program.to_account_info(),
                     system_program: ctx.accounts.system_program.to_account_info(),
                 },
@@ -405,10 +394,7 @@ pub mod polyx_launchpad {
         curve.real_token_reserves = 0;
         curve.real_sol_reserves = 0;
 
-        emit!(Migrated {
-            mint: coin, pool: ctx.accounts.pool.key(),
-            token_amount, sol_amount,
-        });
+        emit!(Migrated { mint: coin, pool: pool.key(), token_amount, sol_amount });
         Ok(())
     }
 }
@@ -663,12 +649,13 @@ pub struct PrepareMigration<'info> {
 
 /// Pass-through accounts for `polyx_swap::create_pool`. They are unchecked here
 /// on purpose: PolyxSwap's own `CreatePool` constraints validate every one of
+/// The PolyxSwap accounts both graduation steps pass straight through. Declared
+/// once: they are unchecked here because PolyxSwap's own constraints validate
+/// every one of them when the CPI runs, and a second copy of those checks would
+/// only be a second place to get them wrong.
 #[derive(Accounts)]
-pub struct OpenPool<'info> {
-    #[account(seeds = [BONDING_CURVE_SEED, bonding_curve.mint.as_ref()], bump = bonding_curve.bump)]
-    pub bonding_curve: Box<Account<'info, BondingCurve>>,
-
-    /// CHECK: validated by PolyxSwap; the pair is checked in-handler.
+pub struct SwapPool<'info> {
+    /// CHECK: validated by PolyxSwap.
     #[account(mut)]
     pub pool: UncheckedAccount<'info>,
     /// CHECK: validated by PolyxSwap.
@@ -684,6 +671,47 @@ pub struct OpenPool<'info> {
     /// CHECK: validated by PolyxSwap.
     #[account(mut)]
     pub vault_b: UncheckedAccount<'info>,
+}
+
+impl<'info> SwapPool<'info> {
+    fn infos(&self) -> [AccountInfo<'info>; 6] {
+        [
+            self.pool.to_account_info(),
+            self.mint_a.to_account_info(),
+            self.mint_b.to_account_info(),
+            self.lp_mint.to_account_info(),
+            self.vault_a.to_account_info(),
+            self.vault_b.to_account_info(),
+        ]
+    }
+}
+
+#[derive(Accounts)]
+pub struct SwapTokenPrograms<'info> {
+    /// CHECK: validated by PolyxSwap.
+    pub token_program_a: UncheckedAccount<'info>,
+    /// CHECK: validated by PolyxSwap.
+    pub token_program_b: UncheckedAccount<'info>,
+    /// CHECK: validated by PolyxSwap.
+    pub lp_token_program: UncheckedAccount<'info>,
+}
+
+impl<'info> SwapTokenPrograms<'info> {
+    fn infos(&self) -> [AccountInfo<'info>; 3] {
+        [
+            self.token_program_a.to_account_info(),
+            self.token_program_b.to_account_info(),
+            self.lp_token_program.to_account_info(),
+        ]
+    }
+}
+
+#[derive(Accounts)]
+pub struct OpenPool<'info> {
+    #[account(seeds = [BONDING_CURVE_SEED, bonding_curve.mint.as_ref()], bump = bonding_curve.bump)]
+    pub bonding_curve: Box<Account<'info, BondingCurve>>,
+
+    pub p: SwapPool<'info>,
     /// CHECK: address-constrained; recorded by PolyxSwap, never read here.
     #[account(address = bonding_curve.creator)]
     pub creator: UncheckedAccount<'info>,
@@ -691,12 +719,7 @@ pub struct OpenPool<'info> {
     #[account(mut)]
     pub payer: Signer<'info>,
 
-    /// CHECK: validated by PolyxSwap.
-    pub token_program_a: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    pub token_program_b: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    pub lp_token_program: UncheckedAccount<'info>,
+    pub tp: SwapTokenPrograms<'info>,
     pub associated_token_program: Program<'info, AssociatedToken>,
     pub system_program: Program<'info, System>,
     pub polyx_swap_program: Program<'info, polyx_swap::program::PolyxSwap>,
@@ -729,22 +752,7 @@ pub struct SeedPool<'info> {
     )]
     pub curve_wsol: Box<InterfaceAccount<'info, TokenAccount>>,
 
-    /// CHECK: validated by PolyxSwap.
-    #[account(mut)]
-    pub pool: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    pub mint_a: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    pub mint_b: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    #[account(mut)]
-    pub lp_mint: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    #[account(mut)]
-    pub vault_a: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    #[account(mut)]
-    pub vault_b: UncheckedAccount<'info>,
+    pub p: SwapPool<'info>,
     /// CHECK: validated by PolyxSwap (token::authority = user).
     #[account(mut)]
     pub user_a: UncheckedAccount<'info>,
@@ -765,12 +773,7 @@ pub struct SeedPool<'info> {
     pub token_program_coin: Program<'info, Token2022>,
     /// Token program wrapped SOL lives on (legacy SPL Token).
     pub token_program_wsol: Program<'info, Token>,
-    /// CHECK: validated by PolyxSwap.
-    pub token_program_a: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    pub token_program_b: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    pub lp_token_program: UncheckedAccount<'info>,
+    pub tp: SwapTokenPrograms<'info>,
     pub associated_token_program: Program<'info, AssociatedToken>,
     pub system_program: Program<'info, System>,
     pub polyx_swap_program: Program<'info, polyx_swap::program::PolyxSwap>,
@@ -819,7 +822,15 @@ pub struct BondingCurve {
     /// offsets of every field before it stay put for off-chain decoders.
     pub graduation_sol_lamports: u64,
 }
-impl BondingCurve { pub const LEN: usize = 8 + 32 + 32 + 8 * 5 + 1 + 2 + 1 + 1 + 8; }
+impl BondingCurve {
+    pub const LEN: usize = 8 + 32 + 32 + 8 * 5 + 1 + 2 + 1 + 1 + 8;
+
+    fn require_prepared(&self) -> Result<()> {
+        require!(self.complete, LaunchpadError::NotGraduated);
+        require!(self.migration_prepared, LaunchpadError::NotPrepared);
+        Ok(())
+    }
+}
 
 #[event]
 pub struct TokenCreated { pub mint: Pubkey, pub creator: Pubkey, pub creator_fee_bps: u16 }

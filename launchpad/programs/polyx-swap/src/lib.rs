@@ -71,31 +71,20 @@ pub mod polyx_swap {
         };
         require!(lp >= min_lp, SwapError::SlippageExceeded);
 
-        transfer_checked(
-            CpiContext::new(
-                ctx.accounts.token_program_a.to_account_info(),
-                TransferChecked {
-                    from: ctx.accounts.user_a.to_account_info(),
-                    mint: ctx.accounts.mint_a.to_account_info(),
-                    to: ctx.accounts.vault_a.to_account_info(),
-                    authority: ctx.accounts.user.to_account_info(),
-                },
-            ),
-            amount_a,
-            ctx.accounts.pool.decimals_a,
+        let user_ai = ctx.accounts.user.to_account_info();
+        take_in(
+            &ctx.accounts.token_program_a.to_account_info(),
+            &ctx.accounts.mint_a.to_account_info(),
+            &ctx.accounts.user_a.to_account_info(),
+            &ctx.accounts.vault_a.to_account_info(),
+            &user_ai, amount_a, ctx.accounts.pool.decimals_a,
         )?;
-        transfer_checked(
-            CpiContext::new(
-                ctx.accounts.token_program_b.to_account_info(),
-                TransferChecked {
-                    from: ctx.accounts.user_b.to_account_info(),
-                    mint: ctx.accounts.mint_b.to_account_info(),
-                    to: ctx.accounts.vault_b.to_account_info(),
-                    authority: ctx.accounts.user.to_account_info(),
-                },
-            ),
-            amount_b,
-            ctx.accounts.pool.decimals_b,
+        take_in(
+            &ctx.accounts.token_program_b.to_account_info(),
+            &ctx.accounts.mint_b.to_account_info(),
+            &ctx.accounts.user_b.to_account_info(),
+            &ctx.accounts.vault_b.to_account_info(),
+            &user_ai, amount_b, ctx.accounts.pool.decimals_b,
         )?;
 
         let (to_user, locked) = if lp_supply == 0 {
@@ -154,33 +143,20 @@ pub mod polyx_swap {
         )?;
 
         let seeds: &[&[u8]] = &[POOL_SEED, mint_a_key.as_ref(), mint_b_key.as_ref(), &[bump]];
-        transfer_checked(
-            CpiContext::new_with_signer(
-                ctx.accounts.token_program_a.to_account_info(),
-                TransferChecked {
-                    from: ctx.accounts.vault_a.to_account_info(),
-                    mint: ctx.accounts.mint_a.to_account_info(),
-                    to: ctx.accounts.user_a.to_account_info(),
-                    authority: ctx.accounts.pool.to_account_info(),
-                },
-                &[seeds],
-            ),
-            amount_a,
-            ctx.accounts.pool.decimals_a,
+        let pool_ai = ctx.accounts.pool.to_account_info();
+        pay_out(
+            &ctx.accounts.token_program_a.to_account_info(),
+            &ctx.accounts.mint_a.to_account_info(),
+            &ctx.accounts.vault_a.to_account_info(),
+            &ctx.accounts.user_a.to_account_info(),
+            &pool_ai, amount_a, ctx.accounts.pool.decimals_a, seeds,
         )?;
-        transfer_checked(
-            CpiContext::new_with_signer(
-                ctx.accounts.token_program_b.to_account_info(),
-                TransferChecked {
-                    from: ctx.accounts.vault_b.to_account_info(),
-                    mint: ctx.accounts.mint_b.to_account_info(),
-                    to: ctx.accounts.user_b.to_account_info(),
-                    authority: ctx.accounts.pool.to_account_info(),
-                },
-                &[seeds],
-            ),
-            amount_b,
-            ctx.accounts.pool.decimals_b,
+        pay_out(
+            &ctx.accounts.token_program_b.to_account_info(),
+            &ctx.accounts.mint_b.to_account_info(),
+            &ctx.accounts.vault_b.to_account_info(),
+            &ctx.accounts.user_b.to_account_info(),
+            &pool_ai, amount_b, ctx.accounts.pool.decimals_b, seeds,
         )?;
 
         let pool_key = ctx.accounts.pool.key();
@@ -231,34 +207,15 @@ pub mod polyx_swap {
         };
         let (src, dst) = if a_to_b { (&side_a, &side_b) } else { (&side_b, &side_a) };
 
-        transfer_checked(
-            CpiContext::new(
-                src.prog.clone(),
-                TransferChecked {
-                    from: src.user.clone(),
-                    mint: src.mint.clone(),
-                    to: src.vault.clone(),
-                    authority: ctx.accounts.user.to_account_info(),
-                },
-            ),
-            amount_in,
-            src.decimals,
+        take_in(
+            &src.prog, &src.mint, &src.user, &src.vault,
+            &ctx.accounts.user.to_account_info(), amount_in, src.decimals,
         )?;
 
         let seeds: &[&[u8]] = &[POOL_SEED, mint_a_key.as_ref(), mint_b_key.as_ref(), &[bump]];
-        transfer_checked(
-            CpiContext::new_with_signer(
-                dst.prog.clone(),
-                TransferChecked {
-                    from: dst.vault.clone(),
-                    mint: dst.mint.clone(),
-                    to: dst.user.clone(),
-                    authority: ctx.accounts.pool.to_account_info(),
-                },
-                &[seeds],
-            ),
-            amount_out,
-            dst.decimals,
+        pay_out(
+            &dst.prog, &dst.mint, &dst.vault, &dst.user,
+            &ctx.accounts.pool.to_account_info(), amount_out, dst.decimals, seeds,
         )?;
 
         let pool_key = ctx.accounts.pool.key();
@@ -289,38 +246,21 @@ pub mod polyx_swap {
         require!(fees_a > 0 || fees_b > 0, SwapError::NoFeesToClaim);
         let seeds: &[&[u8]] = &[POOL_SEED, mint_a_key.as_ref(), mint_b_key.as_ref(), &[bump]];
 
-        if fees_a > 0 {
-            transfer_checked(
-                CpiContext::new_with_signer(
-                    ctx.accounts.token_program_a.to_account_info(),
-                    TransferChecked {
-                        from: ctx.accounts.vault_a.to_account_info(),
-                        mint: ctx.accounts.mint_a.to_account_info(),
-                        to: ctx.accounts.creator_a.to_account_info(),
-                        authority: ctx.accounts.pool.to_account_info(),
-                    },
-                    &[seeds],
-                ),
-                fees_a,
-                dec_a,
-            )?;
-        }
-        if fees_b > 0 {
-            transfer_checked(
-                CpiContext::new_with_signer(
-                    ctx.accounts.token_program_b.to_account_info(),
-                    TransferChecked {
-                        from: ctx.accounts.vault_b.to_account_info(),
-                        mint: ctx.accounts.mint_b.to_account_info(),
-                        to: ctx.accounts.creator_b.to_account_info(),
-                        authority: ctx.accounts.pool.to_account_info(),
-                    },
-                    &[seeds],
-                ),
-                fees_b,
-                dec_b,
-            )?;
-        }
+        let pool_ai = ctx.accounts.pool.to_account_info();
+        pay_out(
+            &ctx.accounts.token_program_a.to_account_info(),
+            &ctx.accounts.mint_a.to_account_info(),
+            &ctx.accounts.vault_a.to_account_info(),
+            &ctx.accounts.creator_a.to_account_info(),
+            &pool_ai, fees_a, dec_a, seeds,
+        )?;
+        pay_out(
+            &ctx.accounts.token_program_b.to_account_info(),
+            &ctx.accounts.mint_b.to_account_info(),
+            &ctx.accounts.vault_b.to_account_info(),
+            &ctx.accounts.creator_b.to_account_info(),
+            &pool_ai, fees_b, dec_b, seeds,
+        )?;
 
         let pool_key = ctx.accounts.pool.key();
         let pool = &mut ctx.accounts.pool;
@@ -329,6 +269,64 @@ pub mod polyx_swap {
         emit!(FeesClaimed { pool: pool_key, creator: pool.creator, amount_a: fees_a, amount_b: fees_b });
         Ok(())
     }
+}
+
+/// Move `amount` out of a pool vault, the pool PDA signing for it.
+fn pay_out<'info>(
+    prog: &AccountInfo<'info>,
+    mint: &AccountInfo<'info>,
+    vault: &AccountInfo<'info>,
+    to: &AccountInfo<'info>,
+    pool: &AccountInfo<'info>,
+    amount: u64,
+    decimals: u8,
+    seeds: &[&[u8]],
+) -> Result<()> {
+    if amount == 0 {
+        return Ok(());
+    }
+    transfer_checked(
+        CpiContext::new_with_signer(
+            prog.clone(),
+            TransferChecked {
+                from: vault.clone(),
+                mint: mint.clone(),
+                to: to.clone(),
+                authority: pool.clone(),
+            },
+            &[seeds],
+        ),
+        amount,
+        decimals,
+    )
+}
+
+/// Move `amount` into a pool vault, the user signing for it.
+fn take_in<'info>(
+    prog: &AccountInfo<'info>,
+    mint: &AccountInfo<'info>,
+    from: &AccountInfo<'info>,
+    vault: &AccountInfo<'info>,
+    user: &AccountInfo<'info>,
+    amount: u64,
+    decimals: u8,
+) -> Result<()> {
+    if amount == 0 {
+        return Ok(());
+    }
+    transfer_checked(
+        CpiContext::new(
+            prog.clone(),
+            TransferChecked {
+                from: from.clone(),
+                mint: mint.clone(),
+                to: vault.clone(),
+                authority: user.clone(),
+            },
+        ),
+        amount,
+        decimals,
+    )
 }
 
 fn mint_lp(ctx: &Context<Liquidity>, amount: u64, to_locked: bool, seeds: &[&[u8]]) -> Result<()> {

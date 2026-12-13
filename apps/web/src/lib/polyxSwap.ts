@@ -206,6 +206,15 @@ async function pairContext(connection: Connection, mintX: PublicKey, mintY: Publ
   };
 }
 
+const ro = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: false });
+const rw = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: true });
+const sg = (pubkey: PublicKey, isWritable = true) => ({ pubkey, isSigner: true, isWritable });
+
+const poolMetas = (c: PairContext) =>
+  [rw(c.pool), ro(c.mintA), ro(c.mintB), rw(c.lpMint), rw(c.vaultA), rw(c.vaultB)];
+const tpMetas = (c: PairContext) => [ro(c.programA), ro(c.programB), ro(TOKEN_PROGRAM_ID)];
+const tailMetas = [ro(ASSOCIATED_TOKEN_PROGRAM_ID), ro(SystemProgram.programId)];
+
 function swapIx(
   c: PairContext, user: PublicKey, userA: PublicKey, userB: PublicKey,
   amountIn: bigint, minOut: bigint, aToB: boolean
@@ -213,16 +222,9 @@ function swapIx(
   return new TransactionInstruction({
     programId: POLYX_SWAP_PROGRAM_ID,
     keys: [
-      { pubkey: c.pool, isSigner: false, isWritable: true },
-      { pubkey: c.mintA, isSigner: false, isWritable: false },
-      { pubkey: c.mintB, isSigner: false, isWritable: false },
-      { pubkey: c.vaultA, isSigner: false, isWritable: true },
-      { pubkey: c.vaultB, isSigner: false, isWritable: true },
-      { pubkey: userA, isSigner: false, isWritable: true },
-      { pubkey: userB, isSigner: false, isWritable: true },
-      { pubkey: user, isSigner: true, isWritable: false },
-      { pubkey: c.programA, isSigner: false, isWritable: false },
-      { pubkey: c.programB, isSigner: false, isWritable: false },
+      rw(c.pool), ro(c.mintA), ro(c.mintB), rw(c.vaultA), rw(c.vaultB),
+      rw(userA), rw(userB), sg(user, false),
+      ro(c.programA), ro(c.programB),
     ],
     data: Buffer.concat([DISC.swap, u64(amountIn), u64(minOut), Buffer.from([aToB ? 1 : 0])]),
   });
@@ -233,23 +235,12 @@ function liquidityKeys(
   userA: PublicKey, userB: PublicKey, userLp: PublicKey
 ) {
   return [
-    { pubkey: c.pool, isSigner: false, isWritable: true },
-    { pubkey: c.mintA, isSigner: false, isWritable: false },
-    { pubkey: c.mintB, isSigner: false, isWritable: false },
-    { pubkey: c.lpMint, isSigner: false, isWritable: true },
-    { pubkey: c.vaultA, isSigner: false, isWritable: true },
-    { pubkey: c.vaultB, isSigner: false, isWritable: true },
-    { pubkey: userA, isSigner: false, isWritable: true },
-    { pubkey: userB, isSigner: false, isWritable: true },
-    { pubkey: userLp, isSigner: false, isWritable: true },
-    { pubkey: ata(c.lpMint, c.pool, TOKEN_PROGRAM_ID, true), isSigner: false, isWritable: true },
-    { pubkey: user, isSigner: true, isWritable: false },
-    { pubkey: payer, isSigner: true, isWritable: true },
-    { pubkey: c.programA, isSigner: false, isWritable: false },
-    { pubkey: c.programB, isSigner: false, isWritable: false },
-    { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
-    { pubkey: ASSOCIATED_TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
-    { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+    ...poolMetas(c),
+    rw(userA), rw(userB), rw(userLp),
+    rw(ata(c.lpMint, c.pool, TOKEN_PROGRAM_ID, true)),
+    sg(user, false), sg(payer),
+    ...tpMetas(c),
+    ...tailMetas,
   ];
 }
 
@@ -445,19 +436,11 @@ export async function createPool(
       new TransactionInstruction({
         programId: POLYX_SWAP_PROGRAM_ID,
         keys: [
-          { pubkey: c.pool, isSigner: false, isWritable: true },
-          { pubkey: c.mintA, isSigner: false, isWritable: false },
-          { pubkey: c.mintB, isSigner: false, isWritable: false },
-          { pubkey: c.lpMint, isSigner: false, isWritable: true },
-          { pubkey: c.vaultA, isSigner: false, isWritable: true },
-          { pubkey: c.vaultB, isSigner: false, isWritable: true },
-          { pubkey: wallet.publicKey, isSigner: false, isWritable: false },
-          { pubkey: wallet.publicKey, isSigner: true, isWritable: true },
-          { pubkey: c.programA, isSigner: false, isWritable: false },
-          { pubkey: c.programB, isSigner: false, isWritable: false },
-          { pubkey: TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
-          { pubkey: ASSOCIATED_TOKEN_PROGRAM_ID, isSigner: false, isWritable: false },
-          { pubkey: SystemProgram.programId, isSigner: false, isWritable: false },
+          ...poolMetas(c),
+          ro(wallet.publicKey),
+          sg(wallet.publicKey),
+          ...tpMetas(c),
+          ...tailMetas,
         ],
         data: Buffer.concat([DISC.createPool, u16(bps)]),
       })
