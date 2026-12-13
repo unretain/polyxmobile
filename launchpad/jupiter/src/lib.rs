@@ -1,27 +1,3 @@
-//! PolyxSwap adapter for the Jupiter aggregator.
-//!
-//! This is the crate Jupiter runs to route through us: it decodes a PolyxSwap
-//! pool, quotes against it, and builds the account list for the swap. It is a
-//! plain library, not a Solana program, and it deliberately does **not** depend
-//! on the on-chain crate — Jupiter's interface pulls the solana-* 2.x/3.x
-//! crates while an Anchor 0.30 program pins solana-program 1.18, and the two
-//! cannot coexist in one dependency graph. The pool layout is therefore decoded
-//! by explicit byte offsets, and `layout_matches_the_program` below asserts the
-//! offsets still add up to `Pool::LEN`.
-//!
-//! Submission, per Jupiter's own docs: implement this trait, prove the quotes
-//! match on-chain execution with `jupiter-amm-test-kit` (it snapshots a live
-//! pool, runs `quote`, executes the real swap in LiteSVM and requires the token
-//! balance changes to match exactly), then submit through their AMM integrators
-//! form. They also ask for security/code-health review and traction, so this
-//! crate is necessary but not sufficient — see README.md.
-//!
-//! Why our quotes can be exact: the creator fee accrues against a counter
-//! inside the pool account rather than being pushed out mid-swap, and
-//! `reserve_a`/`reserve_b` exclude it. So the pool account alone is enough to
-//! reproduce the program's arithmetic — no vault balances, no oracle, no tick
-//! arrays.
-
 use anyhow::{anyhow, Result};
 use jupiter_amm_interface::{
     AccountMap, Amm, AmmContext, KeyedAccount, Quote, QuoteParams, Swap, SwapAndAccountMetas,
@@ -31,20 +7,13 @@ use rust_decimal::Decimal;
 use solana_instruction::AccountMeta;
 use solana_pubkey::{pubkey, Pubkey};
 
-/// The deployed PolyxSwap program.
 pub const POLYX_SWAP_PROGRAM_ID: Pubkey = pubkey!("95FPuPeiECjEgNNPpix3gf6Q6FyBesidGm9yos7szFA");
 
 pub const LABEL: &str = "PolyxSwap";
 
-/// Mirrors `polyx_swap::MAX_CREATOR_FEE_BPS`.
 pub const MAX_CREATOR_FEE_BPS: u16 = 500;
 const BPS_DENOM: u128 = 10_000;
 
-// Byte offsets into the Pool account, after the 8-byte Anchor discriminator.
-// The full layout is spelled out even where `decode` does not need a field, so
-// `layout_matches_the_program` can assert the offsets are contiguous and still
-// end at Pool::LEN -- that test is the tripwire for the on-chain struct growing
-// a field.
 #[allow(dead_code)]
 mod offset {
     pub const MINT_A: usize = 8;
@@ -62,11 +31,9 @@ mod offset {
     pub const DECIMALS_A: usize = 242;
     pub const DECIMALS_B: usize = 243;
     pub const BUMP: usize = 244;
-    /// Must equal `polyx_swap::Pool::LEN`.
     pub const POOL_LEN: usize = 245;
 }
 
-/// The parts of a PolyxSwap pool this adapter needs.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PoolState {
     pub mint_a: Pubkey,
@@ -102,8 +69,6 @@ impl PoolState {
         };
         let bps = u16::from_le_bytes([data[offset::CREATOR_FEE_BPS], data[offset::CREATOR_FEE_BPS + 1]]);
         if bps > MAX_CREATOR_FEE_BPS {
-            // The program cannot create such a pool, so this means we are
-            // decoding something that is not a PolyxSwap pool.
             return Err(anyhow!("creator fee {bps} bps exceeds the program maximum"));
         }
         Ok(Self {
@@ -121,9 +86,6 @@ impl PoolState {
     }
 }
 
-/// Exactly the arithmetic in `polyx_swap::swap`, in the same order, with the
-/// same rounding. Any divergence here is a failed parity test, so this is kept
-/// as a standalone function that mirrors the program line for line.
 pub mod math {
     use super::BPS_DENOM;
 
@@ -150,10 +112,6 @@ pub struct PolyxSwapAmm {
     key: Pubkey,
     program_id: Pubkey,
     pool: PoolState,
-    /// Token program each mint lives on, learned from the mint accounts' owner.
-    /// A PolyxSwap pool can straddle two token programs — our own graduated
-    /// coins are legacy wSOL against a Token-2022 mint — so this cannot be
-    /// assumed and is not stored in the pool account.
     token_program_a: Option<Pubkey>,
     token_program_b: Option<Pubkey>,
 }
@@ -163,7 +121,6 @@ impl PolyxSwapAmm {
         &self.pool
     }
 
-    /// `true` when the input side is mint A.
     fn is_a_to_b(&self, input_mint: &Pubkey) -> Result<bool> {
         if *input_mint == self.pool.mint_a {
             Ok(true)
@@ -202,9 +159,6 @@ impl Amm for PolyxSwapAmm {
         vec![self.pool.mint_a, self.pool.mint_b]
     }
 
-    /// The pool account carries the reserves, so quoting needs nothing else.
-    /// The two mints come along only so their owner tells us which token
-    /// program to put in the swap's account list.
     fn get_accounts_to_update(&self) -> Vec<Pubkey> {
         vec![self.key, self.pool.mint_a, self.pool.mint_b]
     }
@@ -214,8 +168,6 @@ impl Amm for PolyxSwapAmm {
             .get(&self.key)
             .ok_or_else(|| anyhow!("pool {} missing from the account map", self.key))?;
         self.pool = PoolState::decode(&pool_account.data)?;
-        // Mints are best-effort: a stale token program only matters when a swap
-        // is actually built, and that path reports a clear error.
         if let Some(a) = account_map.get(&self.pool.mint_a) {
             self.token_program_a = Some(a.owner);
         }
@@ -249,8 +201,6 @@ impl Amm for PolyxSwapAmm {
             .ok_or_else(|| anyhow!("fee exceeds input"))?;
         let out_amount =
             math::amount_out(net_in, reserve_in, reserve_out).ok_or_else(|| anyhow!("quote overflow"))?;
-        // The program rejects a swap that would empty the other side, so a quote
-        // that large is not fillable and must not be offered.
         if out_amount == 0 || out_amount >= reserve_out {
             return Err(anyhow!("not enough liquidity for this size"));
         }
@@ -273,14 +223,12 @@ impl Amm for PolyxSwapAmm {
             .token_program_b
             .ok_or_else(|| anyhow!("token program for mint B is unknown; call update first"))?;
 
-        // Side A's user account is whichever of the two is for mint A.
         let (user_a, user_b) = if a_to_b {
             (swap_params.source_token_account, swap_params.destination_token_account)
         } else {
             (swap_params.destination_token_account, swap_params.source_token_account)
         };
 
-        // Order matches `polyx_swap::Swap` exactly.
         let account_metas = vec![
             AccountMeta::new(self.key, false),
             AccountMeta::new_readonly(self.pool.mint_a, false),
@@ -295,12 +243,6 @@ impl Amm for PolyxSwapAmm {
         ];
 
         Ok(SwapAndAccountMetas {
-            // PLACEHOLDER. `Swap` has no generic variant: Jupiter adds one per
-            // integrated DEX, so `Swap::PolyxSwap { a_to_b }` does not exist
-            // until they merge it. `Heaven` is borrowed here only because it has
-            // the identical shape, which keeps this crate compiling and
-            // testable. Replace with `Swap::PolyxSwap { a_to_b }` the moment the
-            // variant lands, and do NOT ship a routed swap against this.
             swap: Swap::Heaven { a_to_b },
             account_metas,
         })
@@ -323,11 +265,8 @@ impl Amm for PolyxSwapAmm {
 mod tests {
     use super::*;
 
-    /// Catches the failure mode that silently breaks everything: the on-chain
-    /// Pool struct gains a field and these offsets stop lining up.
     #[test]
     fn layout_matches_the_program() {
-        // 8 discriminator + 6 pubkeys + 5 u64 + u16 + 3 u8
         assert_eq!(offset::POOL_LEN, 8 + 32 * 6 + 8 * 5 + 2 + 1 + 1 + 1);
         assert_eq!(offset::MINT_A, 8);
         assert_eq!(offset::BUMP, offset::POOL_LEN - 1);
@@ -387,12 +326,10 @@ mod tests {
         assert!(PoolState::decode(&d).is_err(), "fee above the program max is not our pool");
     }
 
-    /// The parity property the test kit checks on-chain, asserted here against
-    /// the program's arithmetic: fee off the top, then constant product.
     #[test]
     fn quote_matches_the_program_arithmetic() {
         let pool = sample();
-        let amount_in = 1_000_000_000u64; // 1 SOL in, side B
+        let amount_in = 1_000_000_000u64;
         let fee = math::fee_of(amount_in, pool.creator_fee_bps).unwrap();
         assert_eq!(fee, 30_000_000);
         let expected = math::amount_out(amount_in - fee, pool.reserve_b, pool.reserve_a).unwrap();
@@ -439,12 +376,7 @@ mod tests {
         };
         assert!(amm.quote(&params(1_000, Pubkey::new_unique(), pool.mint_a)).is_err());
         assert!(amm.quote(&params(1_000, pool.mint_a, Pubkey::new_unique())).is_err());
-        // Dust that rounds to nothing out is not a fillable quote. Side A is the
-        // coin at 6dp against lamports, so 1 base unit of the coin is worth far
-        // less than a lamport and floors to zero; the reverse direction does not,
-        // which is why the direction here matters.
         assert!(amm.quote(&params(1, pool.mint_a, pool.mint_b)).is_err());
-        // ... and the same size the other way round is perfectly fillable.
         assert!(amm.quote(&params(1, pool.mint_b, pool.mint_a)).is_ok());
     }
 

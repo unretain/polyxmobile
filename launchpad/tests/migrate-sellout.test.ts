@@ -1,28 +1,3 @@
-// Polyx Launchpad, regression test: a curve that SELLS OUT must still migrate.
-//
-// Why this exists. The lifecycle test graduates early (0.2 SOL threshold, 0.25
-// SOL buy), so the curve always had unsold tokens left and migrate happened to
-// work. The real configuration graduates exactly when the curve empties
-// (793.1M tokens sold at 85 SOL), and on that path migrate used to read
-// `real_token_reserves`, which is 0 at that point, trip
-// `require!(token_amount > 0)` and revert. Since `complete` also blocks buy and
-// sell, the coin was bricked and the raised SOL locked forever.
-//
-// migrate now seeds the pool from `curve_vault.amount`: the reserved pool
-// allocation (total_supply - initial_real_token_reserves) plus anything unsold.
-//
-// Graduation is also three steps now, because the AMM is its own program:
-// prepare_migration wraps the raised SOL (PolyxSwap is token/token), open_pool
-// opens the pool naming the launch's creator as fee payee, seed_pool deposits
-// everything and sends the LP to the curve. This test walks all three and then
-// checks the thing that was impossible before: that somebody else can add
-// liquidity on top.
-//
-// Runs under `anchor test` (fresh localnet) and in Solana Playground. The global
-// config is one per program and cannot be re-parameterised, so if it already
-// exists with the production curve this test skips rather than trying to buy
-// out an 85 SOL curve.
-
 import * as anchor from "@coral-xyz/anchor";
 import { PublicKey, Keypair, SystemProgram, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import {
@@ -36,7 +11,6 @@ import {
 } from "@solana/spl-token";
 import { assert } from "chai";
 
-// Works in Solana Playground (pg globals) and under `anchor test`.
 const pgGlobal = (globalThis as any).pg;
 const program: any = pgGlobal
   ? pgGlobal.program
@@ -44,8 +18,6 @@ const program: any = pgGlobal
       anchor.setProvider(anchor.AnchorProvider.env());
       return (anchor.workspace as any).PolyxLaunchpad;
     })();
-// The AMM the launchpad graduates into. Playground only loads one program, so
-// the migration steps below need `anchor test`.
 const swap: any = pgGlobal
   ? (globalThis as any).polyxSwap
   : (anchor.workspace as any).PolyxSwap;
@@ -58,21 +30,13 @@ const pda = (seeds: Buffer[]) => PublicKey.findProgramAddressSync(seeds, program
 const ata = (mint: PublicKey, owner: PublicKey) =>
   getAssociatedTokenAddressSync(mint, owner, true, TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
 
-// Production TOKEN ratios, with the virtual SOL scaled down 3000x so buying the
-// curve out costs ~0.028 SOL instead of 85. The ratios are what matter: SOL to
-// sell out is vSol * realTok/(vTok-realTok), so shrinking vSol alone shrinks the
-// cost while keeping the pool price landing on the curve exit price (checked:
-// ratio 0.9999 at both scales). Shrinking realTok instead would skew the
-// reserved allocation and make the pool price assertion meaningless.
-const TOTAL_SUPPLY = new anchor.BN("1000000000000000");       // 1B @ 6dp
-const V_TOKEN = new anchor.BN("1073000000000000");            // 1.073B virtual
-const V_SOL = new anchor.BN("10000000");                      // 0.01 SOL virtual
-const REAL_TOKEN = new anchor.BN("793100000000000");          // 793.1M sellable
-const GRADUATION = new anchor.BN("28000000");                 // 0.028 SOL, just under sellout
+const TOTAL_SUPPLY = new anchor.BN("1000000000000000");
+const V_TOKEN = new anchor.BN("1073000000000000");
+const V_SOL = new anchor.BN("10000000");
+const REAL_TOKEN = new anchor.BN("793100000000000");
+const GRADUATION = new anchor.BN("28000000");
 
-/** SOL (lamports) needed to drain `realToken` from the curve, from the AMM math. */
 function solToSellOut(vSol: bigint, vTok: bigint, realTok: bigint): bigint {
-  // tokens_out = vTok - k/(vSol + x)  =>  x = k/(vTok - tokens_out) - vSol
   const k = vSol * vTok;
   return k / (vTok - realTok) - vSol + 1n;
 }
@@ -88,7 +52,6 @@ describe("migrate after a clean sellout", () => {
     NATIVE_MINT, curve, true, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID
   );
 
-  // PolyxSwap keys the pool on the bytewise-sorted pair, under its own program.
   const [mintA, mintB] = Buffer.compare(mint.toBuffer(), NATIVE_MINT.toBuffer()) < 0
     ? [mint, NATIVE_MINT]
     : [NATIVE_MINT, mint];
@@ -127,7 +90,6 @@ describe("migrate after a clean sellout", () => {
       BigInt(cfg.initialVirtualTokenReserves.toString()),
       BigInt(cfg.initialRealTokenReserves.toString())
     );
-    // Don't try to buy out a production-sized curve from a test wallet.
     if (need > BigInt(2 * LAMPORTS_PER_SOL)) {
       console.log(
         `skipping: this global is configured with a ${Number(need) / LAMPORTS_PER_SOL} SOL curve. ` +
@@ -154,7 +116,6 @@ describe("migrate after a clean sellout", () => {
     const c = await program.account.bondingCurve.fetch(curve);
     assert.equal(c.realTokenReserves.toString(), cfg.initialRealTokenReserves.toString());
 
-    // The whole supply is minted to the curve vault; only part of it is sellable.
     const vault = await connection.getTokenAccountBalance(curveVault);
     assert.equal(vault.value.amount, cfg.tokenTotalSupply.toString(),
       "create should mint the full supply into the curve vault");
@@ -167,9 +128,6 @@ describe("migrate after a clean sellout", () => {
       BigInt(cfg.initialVirtualTokenReserves.toString()),
       BigInt(cfg.initialRealTokenReserves.toString())
     );
-    // Small overshoot: buy clamps tokens_out to whatever is left, so this
-    // empties the curve. Kept at 2% so the pool price stays comparable to the
-    // curve exit price for the assertion below.
     const solIn = new anchor.BN((need + need / 50n).toString());
 
     await program.methods
@@ -187,7 +145,6 @@ describe("migrate after a clean sellout", () => {
       .rpc();
 
     const c = await program.account.bondingCurve.fetch(curve);
-    // This is the exact state the old migrate could not handle.
     assert.equal(c.realTokenReserves.toString(), "0", "curve should be sold out");
     assert.isTrue(c.complete, "curve should have graduated");
   });
@@ -268,9 +225,6 @@ describe("migrate after a clean sellout", () => {
     const reserved = BigInt(cfg.tokenTotalSupply.toString()) - BigInt(cfg.initialRealTokenReserves.toString());
     const raised = BigInt(before.realSolReserves.toString());
 
-    // The old single-step migrate reverted here with InsufficientReserves,
-    // because it read real_token_reserves (0 on a sellout) instead of what the
-    // vault actually holds.
     await program.methods
       .seedPool()
       .accounts({
@@ -305,14 +259,11 @@ describe("migrate after a clean sellout", () => {
       "pool should receive every lamport the curve raised");
     assert.isTrue(p.lpSupply.gtn(0), "LP should be minted");
 
-    // Nothing may be left behind: a stranded reserve was the second half of the
-    // original bug, and stranded wSOL would be a new one.
     const vault = await connection.getTokenAccountBalance(curveVault);
     assert.equal(vault.value.amount, "0", "curve vault should be empty after migration");
     const wsol = await connection.getTokenAccountBalance(curveWsol);
     assert.equal(wsol.value.amount, "0", "the wrapped SOL should all be in the pool");
 
-    // The LP went to the curve PDA, which has no instruction that can move it.
     const lp = await connection.getTokenAccountBalance(lpAta(curve));
     assert.isAbove(Number(lp.value.amount), 0, "the curve should hold the migration LP");
 
@@ -328,7 +279,6 @@ describe("migrate after a clean sellout", () => {
     const poolSol = Number((coinIsA() ? p.reserveB : p.reserveA).toString());
     const poolPrice = poolSol / poolCoin;
 
-    // Curve exit price: virtual SOL / virtual tokens once the curve is drained.
     const vSol = BigInt(cfg.initialVirtualSolReserves.toString());
     const vTok = BigInt(cfg.initialVirtualTokenReserves.toString());
     const realTok = BigInt(cfg.initialRealTokenReserves.toString());
@@ -337,9 +287,6 @@ describe("migrate after a clean sellout", () => {
     const endVSol = k / endVTok;
     const curveExit = Number(endVSol) / Number(endVTok);
 
-    // They are not meant to be equal (the pool holds a different token amount),
-    // but an order-of-magnitude gap means instant arbitrage, which is what the
-    // old behaviour produced.
     const ratio = poolPrice / curveExit;
     assert.isAbove(ratio, 0.1, `pool price ${poolPrice} far below curve exit ${curveExit}`);
     assert.isBelow(ratio, 10, `pool price ${poolPrice} far above curve exit ${curveExit}`);
@@ -347,8 +294,6 @@ describe("migrate after a clean sellout", () => {
 
   it("lets anyone deepen the pool afterwards", async function () {
     if (skip) return this.skip();
-    // The whole point of graduating into a real AMM: the migration LP is locked,
-    // but liquidity is no longer frozen at whatever migration happened to seed.
     const before = await swap.account.pool.fetch(pool);
     const myCoin = await connection.getTokenAccountBalance(myAta);
     if (Number(myCoin.value.amount) === 0) return this.skip();

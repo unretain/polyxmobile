@@ -88,11 +88,11 @@ coins stop trading with their raised SOL stuck in the curve PDA.
 | initial_real_token_reserves | 793_100_000 × 10^6 |
 | graduation_sol_lamports | 85 × 10^9 (85 SOL) |
 
-**85 SOL is not a preference, and `initialize` is one-shot.** There is no
-instruction to change `graduation_sol_lamports` later, and 793.1M is exactly
-`1.073B × 85/115` — the point at which the curve sells out. Graduate earlier and
-the pool opens below the curve's exit price, because the pool gets the unsold
-tokens as well as the reserved allocation:
+**85 SOL is enforced, not suggested.** 793.1M is exactly `1.073B × 85/115` — the
+point at which the curve sells out — and `InitializeParams::validate` computes
+that sellout point on-chain and rejects any threshold outside `[98%, 100%]` of
+it. Graduate earlier and the pool opens below the curve's exit price, because
+migration hands it the unsold tokens on top of the reserved allocation:
 
 | graduation | sold | pool receives | pool price ÷ curve exit |
 |---|---|---|---|
@@ -101,9 +101,14 @@ tokens as well as the reserved allocation:
 | 25 SOL | 487.7M (61.5%) | 512.3M + 25 SOL | 0.5193 |
 | 85 SOL | 793.1M (100%) | 206.9M + 85 SOL | **0.9999** |
 
-The devnet config is currently initialized at **0.5 SOL**, which is a test value:
-it graduates after 2.2% of the sellable supply and opens the pool pricing the
-token ~57× below where the curve closed.
+The band means 0.5 SOL can no longer be configured at all. The **devnet global
+is still on the old 0.5 SOL value**, set before the check existed;
+`set_launch_params` (authority only, same validation) moves it to 85 SOL, and
+reaching devnet needs a redeploy since that instruction is new.
+
+Each curve snapshots its threshold at `create`, and `buy` reads it from there,
+so re-pointing the global only affects future launches. A coin already trading
+keeps the terms it launched under.
 
 ## Building and testing
 
@@ -125,7 +130,8 @@ These programs custody user funds. Before touching real SOL:
    Anchor or Solana CLI on the machine they were written on.
 2. Run the whole path on devnet: create → buy to threshold → all three
    graduation steps → swap → add and remove liquidity.
-3. `initialize` with **85 SOL**. There is no setter.
+3. `initialize` with **85 SOL**. `validate` enforces the band;
+   `set_launch_params` re-points it for future launches afterwards.
 4. Back up `target/deploy/polyx_swap-keypair.json` — it is gitignored and is the
    only way to ever upgrade PolyxSwap. Then decide who holds each program's
    upgrade authority.

@@ -28,8 +28,6 @@ export default function LaunchPage() {
   const [telegram, setTelegram] = useState("");
   const [website, setWebsite] = useState("");
   const [devBuy, setDevBuy] = useState("0");
-  // Optional cut of every trade in this coin, paid to the launcher's wallet.
-  // Polyx itself takes nothing either way. Entered as a percent, sent as bps.
   const [creatorFee, setCreatorFee] = useState("0");
   const [image, setImage] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -39,7 +37,6 @@ export default function LaunchPage() {
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ mint: string; explorerUrl: string } | null>(null);
   const [copied, setCopied] = useState(false);
-  // Launching needs an IPFS key server-side; say so before the form is filled in.
   const [configured, setConfigured] = useState(true);
   useEffect(() => {
     fetch("/api/launch/ipfs").then((r) => r.json()).then((j) => setConfigured(j?.configured !== false)).catch(() => {});
@@ -74,7 +71,6 @@ export default function LaunchPage() {
     const creatorFeeBps = Math.round(feePct * 100);
 
     try {
-      // 1. Metadata to IPFS (server-side, our Pinata key is not public)
       setPhase("uploading");
       const form = new FormData();
       form.set("file", image);
@@ -88,7 +84,6 @@ export default function LaunchPage() {
       const upJson = await up.json();
       if (!up.ok || !upJson.metadataUri) throw new Error(upJson.error || "Metadata upload failed");
 
-      // 2. Create + sign on this device
       setPhase("signing");
       const mnemonic = await useMobileWalletStore.getState().getMnemonic();
       if (!mnemonic) throw new Error("Wallet locked, re-import your recovery phrase to launch.");
@@ -104,7 +99,6 @@ export default function LaunchPage() {
       );
       setResult({ mint: res.mint, explorerUrl: res.explorerUrl });
       setPhase("done");
-      // Tag it in the live feed so Pulse shows the Polyx badge/filter (best-effort).
       fetch("/api/launch/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -194,7 +188,7 @@ export default function LaunchPage() {
         </div>
       ) : (
         <div className={`${card} p-5 space-y-4`}>
-          {/* Image + name/ticker */}
+          {}
           <div className="flex gap-4">
             <button
               onClick={() => fileRef.current?.click()}

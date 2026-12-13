@@ -1,26 +1,3 @@
-// PolyxSwap — the AMM on its own, with no launchpad involved.
-//
-// The point of splitting the AMM out is that it does not care where a pool came
-// from: any pair, opened by anyone, liquidity from anyone. So this test never
-// touches the launchpad. It mints two plain SPL tokens, opens a pool, and
-// exercises the whole surface.
-//
-// What it pins down:
-//   - create_pool rejects an unsorted pair, a pair of one mint, and a fee above
-//     the 5% ceiling,
-//   - the first deposit sets the price and burns MIN_LIQUIDITY to the pool,
-//   - a later deposit is scaled to the pool's ratio, so adding liquidity cannot
-//     move the price,
-//   - a swap takes the creator fee off the input, leaves it in the vault but
-//     out of the reserves, and never lets k shrink,
-//   - vault balance always equals reserve + unclaimed fee (the invariant the
-//     whole fee design rests on),
-//   - claim_creator_fees pays the pool's recorded creator and nobody else,
-//   - remove_liquidity returns a proportional slice and cannot touch the burned
-//     minimum.
-//
-// Needs `anchor test` (a fresh validator). Playground only loads one program.
-
 import * as anchor from "@coral-xyz/anchor";
 import { PublicKey, Keypair, SystemProgram, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import {
@@ -46,14 +23,12 @@ const ata = (mint: PublicKey, owner: PublicKey) =>
 
 const DECIMALS = 6;
 const UNIT = 10 ** DECIMALS;
-const FEE_BPS = 300; // 3%
-/** polyx_swap::MIN_LIQUIDITY */
+const FEE_BPS = 300;
 const MIN_LIQUIDITY = 1_000;
 
 const bn = (n: number | string | bigint) => new anchor.BN(n.toString());
 
 describe("polyxswap", () => {
-  // A throwaway creator, so fee income is unambiguous against the trader.
   const creatorKp = Keypair.generate();
   const creator = creatorKp.publicKey;
 
@@ -88,7 +63,6 @@ describe("polyxswap", () => {
     tokenProgramB: TOKEN_PROGRAM_ID,
   });
 
-  /** Vault balance must equal tradable reserve plus unclaimed creator fee. */
   async function assertVaultInvariant(where: string) {
     const p = await swap.account.pool.fetch(pool);
     const [a, b] = await Promise.all([
@@ -111,7 +85,6 @@ describe("polyxswap", () => {
     const sig = await connection.requestAirdrop(creator, LAMPORTS_PER_SOL);
     await connection.confirmTransaction(sig, "confirmed");
 
-    // Two plain SPL mints, then sorted into the canonical pair order.
     const one = await createMint(connection, (provider.wallet as any).payer, me, null, DECIMALS);
     const two = await createMint(connection, (provider.wallet as any).payer, me, null, DECIMALS);
     [mintA, mintB] = Buffer.compare(one.toBuffer(), two.toBuffer()) < 0 ? [one, two] : [two, one];
@@ -137,9 +110,6 @@ describe("polyxswap", () => {
   });
 
   it("refuses a pair that is not in canonical order", async () => {
-    // Swapping the arguments points at a different PDA, which is exactly why
-    // the program insists on the sorted order: otherwise one pair could become
-    // two pools with half the depth in each.
     const reversed = pda([enc("pool"), mintB.toBuffer(), mintA.toBuffer()]);
     try {
       await swap.methods
@@ -199,8 +169,6 @@ describe("polyxswap", () => {
     const p = await swap.account.pool.fetch(pool);
     assert.equal(p.mintA.toBase58(), mintA.toBase58());
     assert.equal(p.mintB.toBase58(), mintB.toBase58());
-    // This is what lets the launchpad hand a graduated coin's fee to whoever
-    // launched it rather than whoever cranked the migration.
     assert.equal(p.creator.toBase58(), creator.toBase58());
     assert.equal(p.creatorFeeBps, FEE_BPS);
     assert.equal(p.reserveA.toString(), "0");
@@ -219,7 +187,6 @@ describe("polyxswap", () => {
     assert.equal(p.reserveA.toString(), a.toString(), "the first deposit sets the price, unscaled");
     assert.equal(p.reserveB.toString(), b.toString());
 
-    // sqrt(a*b) = sqrt(100000 * 400000) * UNIT = 200000 * UNIT
     const expectedLp = 200_000 * UNIT;
     assert.equal(p.lpSupply.toString(), expectedLp.toString());
 
@@ -236,7 +203,6 @@ describe("polyxswap", () => {
     const before = await swap.account.pool.fetch(pool);
     const priceBefore = Number(before.reserveB.toString()) / Number(before.reserveA.toString());
 
-    // Offer a wildly lopsided pair of ceilings: side B is the binding one.
     await swap.methods
       .addLiquidity(bn(50_000 * UNIT), bn(40_000 * UNIT), bn(0))
       .accounts(liquidityAccounts())
@@ -283,7 +249,6 @@ describe("polyxswap", () => {
       "the fee accrues against the counter instead of moving"
     );
 
-    // k must never shrink, or the pool is being drained.
     const kBefore = BigInt(before.reserveA.toString()) * BigInt(before.reserveB.toString());
     const kAfter = BigInt(after.reserveA.toString()) * BigInt(after.reserveB.toString());
     assert.isTrue(kAfter >= kBefore, "k shrank across a swap");
@@ -294,7 +259,6 @@ describe("polyxswap", () => {
   it("rejects a swap whose output would miss the minimum", async () => {
     try {
       await swap.methods
-        // Ask for far more out than the curve can give for this input.
         .swap(bn(1_000 * UNIT), bn(1_000_000 * UNIT), true)
         .accounts(swapAccounts())
         .rpc();
@@ -334,8 +298,6 @@ describe("polyxswap", () => {
   });
 
   it("refuses a claim aimed at an account that is not the creator's", async () => {
-    // The destination is derived from pool.creator, so pointing it at the
-    // caller's own account has to fail rather than redirect the money.
     try {
       await swap.methods
         .claimCreatorFees()
@@ -373,8 +335,6 @@ describe("polyxswap", () => {
     const bAfter = Number((await connection.getTokenAccountBalance(myB)).value.amount);
     const share = burn / Number(before.lpSupply.toString());
 
-    // Floored, so never more than the proportional share -- the pool keeps the
-    // remainder, which is what stops repeated joins and exits draining it.
     const expectA = Math.floor(share * Number(before.reserveA.toString()));
     const expectB = Math.floor(share * Number(before.reserveB.toString()));
     assert.approximately(aAfter - aBefore, expectA, 2);
@@ -394,9 +354,6 @@ describe("polyxswap", () => {
         .rpc();
       assert.fail("withdrawing the entire supply should have been rejected");
     } catch (e: any) {
-      // Either the locked-minimum guard or the fact that the caller does not
-      // hold the pool's own LP. Both keep the pool from reaching supply zero
-      // while it still holds reserves.
       assert.match(String(e), /InsufficientLiquidity|insufficient funds|custom program error/i);
     }
     const after = await swap.account.pool.fetch(pool);

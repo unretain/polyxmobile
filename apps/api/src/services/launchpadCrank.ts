@@ -1,29 +1,3 @@
-/**
- * Graduation crank for the Polyx launchpad.
- *
- * A curve that hits its SOL threshold sets `complete`, and `complete` blocks
- * both buy and sell. From that moment the coin cannot be traded again until it
- * has been migrated into a PolyxSwap pool. Migration is permissionless, which
- * means anyone *may* do it and therefore nobody *will* — so without this job a
- * graduating coin simply stops trading with its raised SOL sitting in the curve
- * PDA. That is the single worst failure mode the launchpad has, and it is not a
- * contract bug: it is a missing operator.
- *
- * The three steps are separate instructions on purpose, each one retryable and
- * idempotent-ish, so this job is a state machine rather than a transaction:
- *
- *   complete && !migration_prepared          -> prepare_migration (wrap the SOL)
- *   prepared && no pool account              -> open_pool
- *   pool exists && pool reserves still zero  -> seed_pool
- *
- * It re-reads chain state every pass, so a crash or a half-finished coin is
- * picked up on the next tick with no bookkeeping of its own.
- *
- * Off unless POLYX_CRANK_ENABLED=true and a signer is configured. The signer
- * only ever pays rent and fees; it has no authority over any curve or pool, and
- * the fee payee for a graduated pool is read from the curve on-chain, so a
- * compromised crank key cannot redirect anybody's money.
- */
 import {
   Connection,
   Keypair,
@@ -49,26 +23,21 @@ const SWAP_PROGRAM_ID = new PublicKey(
 );
 const RPC_URL = process.env.POLYX_LAUNCHPAD_RPC || "https://api.devnet.solana.com";
 
-/** How often to look for coins waiting to graduate. */
 const INTERVAL_MS = Number(process.env.POLYX_CRANK_INTERVAL_MS || 60_000);
 
-/** Anchor discriminators: sha256("global:<snake_case_name>")[0..8]. */
 const DISC = {
   prepareMigration: Buffer.from([59, 118, 102, 18, 9, 133, 23, 172]),
   openPool: Buffer.from([96, 215, 110, 61, 1, 246, 205, 228]),
   seedPool: Buffer.from([111, 214, 148, 46, 108, 2, 217, 18]),
 };
 
-// BondingCurve layout: 8 disc + mint + creator + 5 u64 + complete + fee bps +
-// migration_prepared + bump.
-const CURVE_LEN = 117;
+const CURVE_LEN = 125;
 const OFF_MINT = 8;
 const OFF_CREATOR = 40;
 const OFF_REAL_SOL = 96;
 const OFF_COMPLETE = 112;
 const OFF_PREPARED = 115;
 
-// Pool layout: see polyx_swap::Pool. Only the reserves matter here.
 const POOL_RESERVE_A = 168;
 const POOL_RESERVE_B = 176;
 const POOL_LEN = 245;
@@ -92,12 +61,10 @@ function decodeCurve(address: PublicKey, data: Buffer): Curve | null {
   };
 }
 
-/** The crank's signer. Pays rent and fees, holds no authority. */
 function loadSigner(): Keypair | null {
   const raw = (process.env.POLYX_CRANK_SECRET_KEY || "").trim();
   if (!raw) return null;
   try {
-    // Accepts both the solana-keygen JSON array and a base58 secret key.
     const bytes = raw.startsWith("[")
       ? Uint8Array.from(JSON.parse(raw))
       : bs58.decode(raw);
@@ -116,7 +83,6 @@ const ata = (mint: PublicKey, owner: PublicKey, program: PublicKey) =>
 
 const swapPda = (seeds: Buffer[]) => PublicKey.findProgramAddressSync(seeds, SWAP_PROGRAM_ID)[0];
 
-/** Everything derivable about a coin's pool, once. */
 function pairKeys(coin: PublicKey) {
   const [mintA, mintB] = sortMints(coin, NATIVE_MINT);
   const programOf = (m: PublicKey) => (m.equals(NATIVE_MINT) ? TOKEN_PROGRAM_ID : TOKEN_2022_PROGRAM_ID);
@@ -168,8 +134,6 @@ function openPoolIx(curve: Curve, payer: PublicKey): TransactionInstruction {
       rw(k.lpMint),
       rw(k.vaultA),
       rw(k.vaultB),
-      // Read off the curve, never chosen by this job: the launch's creator is
-      // the pool's fee payee.
       ro(curve.creator),
       signer(payer),
       ro(k.programA),
@@ -203,8 +167,6 @@ function seedPoolIx(curve: Curve, payer: PublicKey): TransactionInstruction {
       rw(k.vaultB),
       rw(k.coinIsA ? curveVault : curveWsol),
       rw(k.coinIsA ? curveWsol : curveVault),
-      // The migration LP lands on the curve PDA, which has no instruction that
-      // can move it.
       rw(ata(k.lpMint, curve.address, TOKEN_PROGRAM_ID)),
       rw(k.poolLpLocked),
       signer(payer),
@@ -221,12 +183,10 @@ function seedPoolIx(curve: Curve, payer: PublicKey): TransactionInstruction {
   });
 }
 
-/** Curves that have graduated but are not finished migrating. */
 async function findGraduated(connection: Connection): Promise<Curve[]> {
   const accounts = await connection.getProgramAccounts(LAUNCHPAD_PROGRAM_ID, {
     filters: [
       { dataSize: CURVE_LEN },
-      // complete == true
       { memcmp: { offset: OFF_COMPLETE, bytes: bs58.encode(Buffer.from([1])) } },
     ],
   });
@@ -245,14 +205,11 @@ async function send(connection: Connection, payer: Keypair, ix: TransactionInstr
   return sig;
 }
 
-/** Advance one curve by at most one step. Returns what it did, for logging. */
 async function advance(connection: Connection, payer: Keypair, curve: Curve): Promise<string | null> {
   const mint = curve.mint.toBase58();
 
   if (!curve.prepared) {
     if (curve.realSolReserves === BigInt(0)) {
-      // Graduated with nothing raised: there is nothing to migrate and nothing
-      // this job can do. Left alone rather than retried forever.
       return null;
     }
     const sig = await send(connection, payer, prepareMigrationIx(curve, payer.publicKey));
@@ -279,8 +236,6 @@ async function advance(connection: Connection, payer: Keypair, curve: Curve): Pr
     return `seeded pool for ${mint} (${sig})`;
   }
 
-  // Fully migrated. The curve keeps `complete` forever, so this is the steady
-  // state for every graduated coin and must stay silent.
   return null;
 }
 
@@ -288,8 +243,6 @@ let timer: NodeJS.Timeout | null = null;
 let running = false;
 
 async function tick() {
-  // Passes can outlast the interval on a slow RPC; overlapping them would
-  // double-send the same step.
   if (running) return;
   running = true;
   try {
@@ -302,7 +255,6 @@ async function tick() {
         const did = await advance(connection, payer, curve);
         if (did) console.log(`[crank] ${did}`);
       } catch (e) {
-        // One stuck coin must not stop the others.
         console.error(`[crank] ${curve.mint.toBase58()} failed:`, (e as Error).message);
       }
     }

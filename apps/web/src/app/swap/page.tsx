@@ -18,16 +18,6 @@ import {
 } from "@/lib/polyxSwap";
 import { isLaunchpadMainnet } from "@/lib/polyxLaunchpad";
 
-/**
- * swap.polyx.trade — the PolyxSwap surface.
- *
- * Separate from the token page's buy widget on purpose: that one is built
- * around one coin's bonding curve, this one is the AMM. Paste any mint that has
- * a PolyxSwap pool and trade it against SOL, or put liquidity in. Adding
- * liquidity is the part that was impossible while the AMM lived inside the
- * launchpad, so it gets equal billing with swapping rather than being buried.
- */
-
 type Tab = "swap" | "liquidity";
 type Phase = "idle" | "working";
 
@@ -57,7 +47,6 @@ export default function SwapPage() {
   const [error, setError] = useState("");
   const [done, setDone] = useState<{ text: string; url: string } | null>(null);
 
-  // Guards a slow pool fetch from overwriting a newer one.
   const seq = useRef(0);
 
   const loadPool = useCallback(async (value: string) => {
@@ -93,8 +82,6 @@ export default function SwapPage() {
     getLpBalance(wallet.publicKey, mint.trim()).then(setLpBalance).catch(() => setLpBalance(0));
   }, [pool, wallet?.publicKey, mint, done]);
 
-  // Which side of the sorted pair is the coin? Everything user-facing is
-  // phrased as SOL vs coin, so the pair order only matters here.
   const coinIsA = pool ? pool.mintA === mint.trim() : false;
   const coinDecimals = pool ? (coinIsA ? pool.decimalsA : pool.decimalsB) : 6;
   const coinReserve = pool ? (coinIsA ? pool.reserveA : pool.reserveB) : BigInt(0);
@@ -182,7 +169,7 @@ export default function SwapPage() {
         </div>
       )}
 
-      {/* Token */}
+      {}
       <div className={`${card} p-5 space-y-4`}>
         <div>
           <label className={label}>Token mint</label>
@@ -237,7 +224,7 @@ export default function SwapPage() {
         )}
       </div>
 
-      {/* Tabs */}
+      {}
       <div className={`flex gap-1 p-1 rounded-xl ${isDark ? "bg-white/5" : "bg-gray-100"}`}>
         {(
           [
