@@ -25,6 +25,24 @@ declare_id!("CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4");
 
 const DECIMALS: u8 = 6;
 
+/// Hard ceiling on the optional creator fee: 5%. The protocol itself always
+/// takes 0 - Global::fee_basis_points stays 0 forever. This is the only fee in
+/// the program and every lamport of it goes to the launch's creator. It is set
+/// once at create and is never changeable afterward, so a launch cannot rug
+/// its own fee upward after people have bought in.
+pub const MAX_CREATOR_FEE_BPS: u16 = 500;
+const BPS_DENOM: u128 = 10_000;
+
+/// amount * bps / 10_000, rounded down. Returns 0 when bps is 0.
+fn fee_of(amount: u64, bps: u16) -> Result<u64> {
+    if bps == 0 { return Ok(0); }
+    let f = (amount as u128)
+        .checked_mul(bps as u128)
+        .and_then(|v| v.checked_div(BPS_DENOM))
+        .ok_or(LaunchpadError::MathOverflow)?;
+    u64::try_from(f).map_err(|_| LaunchpadError::MathOverflow.into())
+}
+
 #[program]
 pub mod polyx_launchpad {
     use super::*;
@@ -48,9 +66,17 @@ pub mod polyx_launchpad {
 
     /// Launch a token: Token-2022 mint with inline metadata (name/symbol/uri),
     /// full supply minted into the curve vault, supply locked, trading open.
-    pub fn create(ctx: Context<Create>, name: String, symbol: String, uri: String) -> Result<()> {
+    pub fn create(
+        ctx: Context<Create>,
+        name: String,
+        symbol: String,
+        uri: String,
+        creator_fee_bps: u16,
+    ) -> Result<()> {
         require!(ctx.accounts.global.initialized, LaunchpadError::NotInitialized);
         require!(name.len() <= 32 && symbol.len() <= 10 && uri.len() <= 200, LaunchpadError::MetadataTooLong);
+        // Opt-in. Pass 0 for a launch with no fee at all, anywhere, ever.
+        require!(creator_fee_bps <= MAX_CREATOR_FEE_BPS, LaunchpadError::CreatorFeeTooHigh);
 
         let mint_key = ctx.accounts.mint.key();
         let creator_key = ctx.accounts.creator.key();
@@ -70,6 +96,7 @@ pub mod polyx_launchpad {
             curve.real_sol_reserves = 0;
             curve.token_total_supply = total_supply;
             curve.complete = false;
+            curve.creator_fee_bps = creator_fee_bps;
             curve.bump = bump;
         }
 
@@ -142,7 +169,7 @@ pub mod polyx_launchpad {
             None,
         )?;
 
-        emit!(TokenCreated { mint: mint_key, creator: creator_key });
+        emit!(TokenCreated { mint: mint_key, creator: creator_key, creator_fee_bps });
         Ok(())
     }
 
@@ -151,17 +178,28 @@ pub mod polyx_launchpad {
         require!(sol_in > 0, LaunchpadError::ZeroAmount);
         require!(!ctx.accounts.bonding_curve.complete, LaunchpadError::CurveComplete);
 
-        let (v_sol, v_tok, r_tok, bump, mint_key) = {
+        let (v_sol, v_tok, r_tok, bump, mint_key, fee_bps) = {
             let c = &ctx.accounts.bonding_curve;
-            (c.virtual_sol_reserves, c.virtual_token_reserves, c.real_token_reserves, c.bump, c.mint)
+            (c.virtual_sol_reserves, c.virtual_token_reserves, c.real_token_reserves, c.bump, c.mint,
+             c.creator_fee_bps)
         };
 
-        let token_out = curve::tokens_out_for_sol_in(sol_in, v_sol, v_tok, r_tok)
+        // The creator fee comes off the top, so the curve only ever sees - and
+        // only ever owes back - the net amount. Quoting against sol_in minus the
+        // fee keeps the curve's k in step with the lamports it actually holds.
+        let fee = fee_of(sol_in, fee_bps)?;
+        let curve_in = sub(sol_in, fee)?;
+        require!(curve_in > 0, LaunchpadError::ZeroAmount);
+
+        let token_out = curve::tokens_out_for_sol_in(curve_in, v_sol, v_tok, r_tok)
             .ok_or(LaunchpadError::MathOverflow)?;
         require!(token_out > 0, LaunchpadError::InsufficientReserves);
         require!(token_out >= min_token_out, LaunchpadError::SlippageExceeded);
 
-        // SOL: user -> curve PDA.
+        // SOL: user -> curve PDA (full amount, one CPI), then the fee moves on to
+        // the creator by direct lamport debit. Routing it through the PDA rather
+        // than a second system transfer means the creator account never has to be
+        // system-owned, so a squads multisig or PDA creator still gets paid.
         system_program::transfer(
             CpiContext::new(
                 ctx.accounts.system_program.to_account_info(),
@@ -172,6 +210,10 @@ pub mod polyx_launchpad {
             ),
             sol_in,
         )?;
+        if fee > 0 {
+            **ctx.accounts.bonding_curve.to_account_info().try_borrow_mut_lamports()? -= fee;
+            **ctx.accounts.creator.to_account_info().try_borrow_mut_lamports()? += fee;
+        }
 
         // Tokens: curve vault -> user, curve PDA signs.
         let seeds: &[&[u8]] = &[BONDING_CURVE_SEED, mint_key.as_ref(), &[bump]];
@@ -195,9 +237,9 @@ pub mod polyx_launchpad {
 
         let (just_graduated, vsr, vtr, rsr, rtr) = {
             let curve = &mut ctx.accounts.bonding_curve;
-            curve.virtual_sol_reserves = add(curve.virtual_sol_reserves, sol_in)?;
+            curve.virtual_sol_reserves = add(curve.virtual_sol_reserves, curve_in)?;
             curve.virtual_token_reserves = sub(curve.virtual_token_reserves, token_out)?;
-            curve.real_sol_reserves = add(curve.real_sol_reserves, sol_in)?;
+            curve.real_sol_reserves = add(curve.real_sol_reserves, curve_in)?;
             curve.real_token_reserves = sub(curve.real_token_reserves, token_out)?;
             let grad = !curve.complete && curve.real_sol_reserves >= graduation_threshold;
             if grad {
@@ -212,7 +254,7 @@ pub mod polyx_launchpad {
         }
         emit!(Traded {
             mint: mint_key, user: user_key, is_buy: true,
-            sol_amount: sol_in, token_amount: token_out,
+            sol_amount: sol_in, token_amount: token_out, creator_fee: fee,
             virtual_sol_reserves: vsr, virtual_token_reserves: vtr,
         });
         Ok(())
@@ -223,15 +265,21 @@ pub mod polyx_launchpad {
         require!(token_in > 0, LaunchpadError::ZeroAmount);
         require!(!ctx.accounts.bonding_curve.complete, LaunchpadError::CurveComplete);
 
-        let (v_sol, v_tok, r_sol, mint_key) = {
+        let (v_sol, v_tok, r_sol, mint_key, fee_bps) = {
             let c = &ctx.accounts.bonding_curve;
-            (c.virtual_sol_reserves, c.virtual_token_reserves, c.real_sol_reserves, c.mint)
+            (c.virtual_sol_reserves, c.virtual_token_reserves, c.real_sol_reserves, c.mint,
+             c.creator_fee_bps)
         };
 
         let sol_out = curve::sol_out_for_tokens_in(token_in, v_sol, v_tok, r_sol)
             .ok_or(LaunchpadError::MathOverflow)?;
         require!(sol_out > 0, LaunchpadError::InsufficientReserves);
-        require!(sol_out >= min_sol_out, LaunchpadError::SlippageExceeded);
+        // The curve pays out sol_out either way; the fee is skimmed from the
+        // seller's proceeds, so slippage is checked against what they receive.
+        let fee = fee_of(sol_out, fee_bps)?;
+        let user_out = sub(sol_out, fee)?;
+        require!(user_out > 0, LaunchpadError::InsufficientReserves);
+        require!(user_out >= min_sol_out, LaunchpadError::SlippageExceeded);
 
         // Tokens: user -> curve vault.
         transfer_checked(
@@ -248,9 +296,13 @@ pub mod polyx_launchpad {
             DECIMALS,
         )?;
 
-        // SOL: curve PDA -> user (program-owned, move lamports directly).
+        // SOL: curve PDA -> user, plus the fee on to the creator. Both are
+        // program-owned moves, so lamports are debited/credited directly.
         **ctx.accounts.bonding_curve.to_account_info().try_borrow_mut_lamports()? -= sol_out;
-        **ctx.accounts.user.to_account_info().try_borrow_mut_lamports()? += sol_out;
+        **ctx.accounts.user.to_account_info().try_borrow_mut_lamports()? += user_out;
+        if fee > 0 {
+            **ctx.accounts.creator.to_account_info().try_borrow_mut_lamports()? += fee;
+        }
 
         let user_key = ctx.accounts.user.key();
         let (vsr, vtr) = {
@@ -264,7 +316,7 @@ pub mod polyx_launchpad {
 
         emit!(Traded {
             mint: mint_key, user: user_key, is_buy: false,
-            sol_amount: sol_out, token_amount: token_in,
+            sol_amount: sol_out, token_amount: token_in, creator_fee: fee,
             virtual_sol_reserves: vsr, virtual_token_reserves: vtr,
         });
         Ok(())
@@ -301,6 +353,11 @@ pub mod polyx_launchpad {
             let pool = &mut ctx.accounts.pool;
             pool.token_mint = mint_key;
             pool.lp_mint = lp_mint_key;
+            // Carry the launch's creator and fee rate across graduation so pool
+            // swaps keep paying the same rate to the same person. Copied, not
+            // re-read, so the payee cannot be swapped out later.
+            pool.creator = ctx.accounts.bonding_curve.creator;
+            pool.creator_fee_bps = ctx.accounts.bonding_curve.creator_fee_bps;
             pool.bump = pool_bump;
         }
 
@@ -370,11 +427,16 @@ pub mod polyx_launchpad {
         Ok(())
     }
 
-    /// Swap SOL for tokens on a graduated pool (fee-free).
+    /// Swap SOL for tokens on a graduated pool. No protocol fee; only the
+    /// launch's own creator fee, if it set one.
     pub fn swap_sol_for_token(ctx: Context<PoolSwap>, sol_in: u64, min_token_out: u64) -> Result<()> {
         require!(sol_in > 0, LaunchpadError::ZeroAmount);
         let pool = &ctx.accounts.pool;
-        let token_out = amm::amount_out(sol_in, pool.sol_reserve, pool.token_reserve)
+        // Fee off the top, same as the curve: the pool only ever holds the net.
+        let fee = fee_of(sol_in, pool.creator_fee_bps)?;
+        let net_in = sub(sol_in, fee)?;
+        require!(net_in > 0, LaunchpadError::ZeroAmount);
+        let token_out = amm::amount_out(net_in, pool.sol_reserve, pool.token_reserve)
             .ok_or(LaunchpadError::MathOverflow)?;
         require!(token_out > 0, LaunchpadError::InsufficientReserves);
         require!(token_out >= min_token_out, LaunchpadError::SlippageExceeded);
@@ -389,9 +451,13 @@ pub mod polyx_launchpad {
             ),
             sol_in,
         )?;
+        if fee > 0 {
+            **ctx.accounts.pool.to_account_info().try_borrow_mut_lamports()? -= fee;
+            **ctx.accounts.creator.to_account_info().try_borrow_mut_lamports()? += fee;
+        }
 
-        let mint_key = pool.token_mint;
-        let seeds: &[&[u8]] = &[POOL_SEED, mint_key.as_ref(), &[pool.bump]];
+        let mint_key = ctx.accounts.pool.token_mint;
+        let seeds: &[&[u8]] = &[POOL_SEED, mint_key.as_ref(), &[ctx.accounts.pool.bump]];
         transfer_checked(
             CpiContext::new_with_signer(
                 ctx.accounts.token_program.to_account_info(),
@@ -408,20 +474,27 @@ pub mod polyx_launchpad {
         )?;
 
         let pool = &mut ctx.accounts.pool;
-        pool.sol_reserve = add(pool.sol_reserve, sol_in)?;
+        pool.sol_reserve = add(pool.sol_reserve, net_in)?;
         pool.token_reserve = sub(pool.token_reserve, token_out)?;
-        emit!(PoolSwapped { mint: mint_key, is_buy: true, sol_amount: sol_in, token_amount: token_out });
+        emit!(PoolSwapped {
+            mint: mint_key, is_buy: true,
+            sol_amount: sol_in, token_amount: token_out, creator_fee: fee,
+        });
         Ok(())
     }
 
-    /// Swap tokens for SOL on a graduated pool (fee-free).
+    /// Swap tokens for SOL on a graduated pool. No protocol fee; only the
+    /// launch's own creator fee, if it set one.
     pub fn swap_token_for_sol(ctx: Context<PoolSwap>, token_in: u64, min_sol_out: u64) -> Result<()> {
         require!(token_in > 0, LaunchpadError::ZeroAmount);
         let pool = &ctx.accounts.pool;
         let sol_out = amm::amount_out(token_in, pool.token_reserve, pool.sol_reserve)
             .ok_or(LaunchpadError::MathOverflow)?;
         require!(sol_out > 0, LaunchpadError::InsufficientReserves);
-        require!(sol_out >= min_sol_out, LaunchpadError::SlippageExceeded);
+        let fee = fee_of(sol_out, pool.creator_fee_bps)?;
+        let user_out = sub(sol_out, fee)?;
+        require!(user_out > 0, LaunchpadError::InsufficientReserves);
+        require!(user_out >= min_sol_out, LaunchpadError::SlippageExceeded);
 
         transfer_checked(
             CpiContext::new(
@@ -438,12 +511,18 @@ pub mod polyx_launchpad {
         )?;
 
         **ctx.accounts.pool.to_account_info().try_borrow_mut_lamports()? -= sol_out;
-        **ctx.accounts.user.to_account_info().try_borrow_mut_lamports()? += sol_out;
+        **ctx.accounts.user.to_account_info().try_borrow_mut_lamports()? += user_out;
+        if fee > 0 {
+            **ctx.accounts.creator.to_account_info().try_borrow_mut_lamports()? += fee;
+        }
 
         let pool = &mut ctx.accounts.pool;
         pool.token_reserve = add(pool.token_reserve, token_in)?;
         pool.sol_reserve = sub(pool.sol_reserve, sol_out)?;
-        emit!(PoolSwapped { mint: pool.token_mint, is_buy: false, sol_amount: sol_out, token_amount: token_in });
+        emit!(PoolSwapped {
+            mint: pool.token_mint, is_buy: false,
+            sol_amount: sol_out, token_amount: token_in, creator_fee: fee,
+        });
         Ok(())
     }
 }
@@ -623,6 +702,13 @@ pub struct Trade<'info> {
     pub user_ata: InterfaceAccount<'info, TokenAccount>,
     #[account(mut)]
     pub user: Signer<'info>,
+    /// Payee for the optional creator fee. Pinned to the address recorded on the
+    /// curve at launch, so a caller cannot redirect the fee. Still required when
+    /// the fee is 0 (it is simply never credited) to keep the account layout the
+    /// same for every launch.
+    /// CHECK: address-constrained to bonding_curve.creator; lamports only.
+    #[account(mut, address = bonding_curve.creator)]
+    pub creator: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token2022>,
     pub system_program: Program<'info, System>,
 }
@@ -675,6 +761,9 @@ pub struct PoolSwap<'info> {
     pub user_token: InterfaceAccount<'info, TokenAccount>,
     #[account(mut)]
     pub user: Signer<'info>,
+    /// CHECK: address-constrained to pool.creator; lamports only.
+    #[account(mut, address = pool.creator)]
+    pub creator: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token2022>,
     pub system_program: Program<'info, System>,
 }
@@ -708,9 +797,11 @@ pub struct BondingCurve {
     pub real_sol_reserves: u64,
     pub token_total_supply: u64,
     pub complete: bool,
+    /// Optional, creator-set, immutable after launch. 0 = no fee at all.
+    pub creator_fee_bps: u16,
     pub bump: u8,
 }
-impl BondingCurve { pub const LEN: usize = 8 + 32 + 32 + 8 * 5 + 1 + 1; }
+impl BondingCurve { pub const LEN: usize = 8 + 32 + 32 + 8 * 5 + 1 + 2 + 1; }
 
 #[account]
 pub struct Pool {
@@ -719,21 +810,26 @@ pub struct Pool {
     pub token_reserve: u64,
     pub sol_reserve: u64,
     pub lp_supply: u64,
+    /// Copied from the curve at migration; the post-graduation fee payee.
+    pub creator: Pubkey,
+    pub creator_fee_bps: u16,
     pub bump: u8,
 }
-impl Pool { pub const LEN: usize = 8 + 32 + 32 + 8 * 3 + 1; }
+impl Pool { pub const LEN: usize = 8 + 32 + 32 + 8 * 3 + 32 + 2 + 1; }
 
 // ===========================================================================
 // Events
 // ===========================================================================
 
 #[event]
-pub struct TokenCreated { pub mint: Pubkey, pub creator: Pubkey }
+pub struct TokenCreated { pub mint: Pubkey, pub creator: Pubkey, pub creator_fee_bps: u16 }
 
 #[event]
 pub struct Traded {
     pub mint: Pubkey, pub user: Pubkey, pub is_buy: bool,
     pub sol_amount: u64, pub token_amount: u64,
+    /// Lamports paid to the creator out of sol_amount (0 for a no-fee launch).
+    pub creator_fee: u64,
     pub virtual_sol_reserves: u64, pub virtual_token_reserves: u64,
 }
 
@@ -744,7 +840,10 @@ pub struct Graduated { pub mint: Pubkey, pub real_sol_reserves: u64, pub real_to
 pub struct Migrated { pub mint: Pubkey, pub token_amount: u64, pub sol_amount: u64, pub lp_locked: u64 }
 
 #[event]
-pub struct PoolSwapped { pub mint: Pubkey, pub is_buy: bool, pub sol_amount: u64, pub token_amount: u64 }
+pub struct PoolSwapped {
+    pub mint: Pubkey, pub is_buy: bool,
+    pub sol_amount: u64, pub token_amount: u64, pub creator_fee: u64,
+}
 
 // ===========================================================================
 // Errors
@@ -770,4 +869,46 @@ pub enum LaunchpadError {
     NotGraduated,
     #[msg("Metadata name/symbol/uri too long")]
     MetadataTooLong,
+    #[msg("Creator fee exceeds the 5% (500 bps) maximum")]
+    CreatorFeeTooHigh,
+}
+
+// ===========================================================================
+// Creator-fee unit tests
+// ===========================================================================
+
+#[cfg(test)]
+mod fee_tests {
+    use super::*;
+
+    #[test]
+    fn zero_bps_is_free() {
+        assert_eq!(fee_of(1_000_000_000, 0).unwrap(), 0);
+        assert_eq!(fee_of(u64::MAX, 0).unwrap(), 0);
+    }
+
+    #[test]
+    fn rounds_down_so_the_curve_is_never_short() {
+        // 1 lamport at 3% rounds to 0 rather than 1: the fee may never exceed
+        // the amount it is taken from, or sub() underflows and the trade fails.
+        assert_eq!(fee_of(1, 300).unwrap(), 0);
+        assert_eq!(fee_of(1_000_000_000, 300).unwrap(), 30_000_000);
+        assert_eq!(fee_of(333, 300).unwrap(), 9); // 9.99 -> 9
+    }
+
+    #[test]
+    fn fee_never_exceeds_the_amount() {
+        for amount in [0u64, 1, 2, 9_999, 1_000_000_000, u64::MAX] {
+            for bps in [0u16, 1, 300, MAX_CREATOR_FEE_BPS] {
+                let f = fee_of(amount, bps).unwrap();
+                assert!(f <= amount, "fee {f} > amount {amount} at {bps} bps");
+            }
+        }
+    }
+
+    #[test]
+    fn max_bps_is_five_percent() {
+        assert_eq!(MAX_CREATOR_FEE_BPS, 500);
+        assert_eq!(fee_of(10_000_000_000, MAX_CREATOR_FEE_BPS).unwrap(), 500_000_000);
+    }
 }

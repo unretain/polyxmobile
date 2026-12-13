@@ -111,7 +111,7 @@ describe("migrate after a clean sellout", () => {
   it("creates a token", async function () {
     if (skip) return this.skip();
     await program.methods
-      .create("Sellout Test", "SELL", "")
+      .create("Sellout Test", "SELL", "", 0)
       .accounts({
         global, mint, bondingCurve: curve, curveVault, creator: me,
         tokenProgram: TOKEN_2022_PROGRAM_ID,
@@ -147,6 +147,7 @@ describe("migrate after a clean sellout", () => {
       .buy(solIn, new anchor.BN(0))
       .accounts({
         global, bondingCurve: curve, mint, curveVault, userAta: myAta, user: me,
+        creator: me,
         tokenProgram: TOKEN_2022_PROGRAM_ID, systemProgram: SystemProgram.programId,
       })
       .preInstructions([

@@ -65,7 +65,7 @@ describe("polyx launchpad lifecycle", () => {
 
   it("create token", async () => {
     await program.methods
-      .create()
+      .create("Lifecycle", "LIFE", "", 0)
       .accounts({
         global,
         mint,
@@ -88,6 +88,7 @@ describe("polyx launchpad lifecycle", () => {
       .buy(new anchor.BN(0.05 * LAMPORTS_PER_SOL), new anchor.BN(0))
       .accounts({
         global, bondingCurve: curve, mint, curveVault, userAta: myAta, user: me,
+        creator: me,
         tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId,
       })
       .preInstructions([createAtaIx])
@@ -104,6 +105,7 @@ describe("polyx launchpad lifecycle", () => {
       .sell(half, new anchor.BN(0))
       .accounts({
         global, bondingCurve: curve, mint, curveVault, userAta: myAta, user: me,
+        creator: me,
         tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId,
       })
       .rpc();
@@ -115,6 +117,7 @@ describe("polyx launchpad lifecycle", () => {
       .buy(new anchor.BN(0.25 * LAMPORTS_PER_SOL), new anchor.BN(0))
       .accounts({
         global, bondingCurve: curve, mint, curveVault, userAta: myAta, user: me,
+        creator: me,
         tokenProgram: TOKEN_PROGRAM_ID, systemProgram: SystemProgram.programId,
       })
       .rpc();

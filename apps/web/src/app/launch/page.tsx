@@ -6,7 +6,12 @@ import Image from "next/image";
 import { Rocket, Upload, Loader2, Check, Copy, ExternalLink } from "lucide-react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
-import { executeClientPumpCreate } from "@/lib/mobileSwap";
+import {
+  launchToken,
+  isLaunchpadMainnet,
+  LAUNCHPAD_CLUSTER,
+  MAX_CREATOR_FEE_BPS,
+} from "@/lib/polyxLaunchpad";
 import { shortenAddress } from "@/lib/wallet";
 
 type Phase = "form" | "uploading" | "signing" | "done";
@@ -23,6 +28,9 @@ export default function LaunchPage() {
   const [telegram, setTelegram] = useState("");
   const [website, setWebsite] = useState("");
   const [devBuy, setDevBuy] = useState("0");
+  // Optional cut of every trade in this coin, paid to the launcher's wallet.
+  // Polyx itself takes nothing either way. Entered as a percent, sent as bps.
+  const [creatorFee, setCreatorFee] = useState("0");
   const [image, setImage] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -58,9 +66,15 @@ export default function LaunchPage() {
       setError("Initial buy must be between 0 and 10 SOL.");
       return;
     }
+    const feePct = Number(creatorFee) || 0;
+    if (feePct < 0 || feePct > MAX_CREATOR_FEE_BPS / 100) {
+      setError(`Creator fee must be between 0 and ${MAX_CREATOR_FEE_BPS / 100}%.`);
+      return;
+    }
+    const creatorFeeBps = Math.round(feePct * 100);
 
     try {
-      // 1. Metadata to IPFS (proxied, pump.fun blocks browser CORS)
+      // 1. Metadata to IPFS (server-side, our Pinata key is not public)
       setPhase("uploading");
       const form = new FormData();
       form.set("file", image);
@@ -78,9 +92,14 @@ export default function LaunchPage() {
       setPhase("signing");
       const mnemonic = await useMobileWalletStore.getState().getMnemonic();
       if (!mnemonic) throw new Error("Wallet locked, re-import your recovery phrase to launch.");
-      const res = await executeClientPumpCreate(
+      const res = await launchToken(
         mnemonic,
-        { name: name.trim(), symbol: symbol.trim().toUpperCase(), metadataUri: upJson.metadataUri },
+        {
+          name: name.trim(),
+          symbol: symbol.trim().toUpperCase(),
+          uri: upJson.metadataUri,
+          creatorFeeBps,
+        },
         buy
       );
       setResult({ mint: res.mint, explorerUrl: res.explorerUrl });
@@ -117,10 +136,18 @@ export default function LaunchPage() {
       <div className="px-1 pt-1">
         <h1 className="text-lg md:text-2xl font-bold">Launch</h1>
         <p className={`text-xs md:text-sm ${isDark ? "text-white/50" : "text-gray-500"}`}>
-          Create a token on pump.fun, signed on this device, straight into Pulse
+          Your own coin on the Polyx curve. Zero protocol fees, signed on this device
         </p>
       </div>
 
+      {!isLaunchpadMainnet() && (
+        <div className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+          isDark ? "border-white/15 bg-white/[0.04] text-white/60" : "border-black/10 bg-gray-50 text-gray-600"
+        }`}>
+          The Polyx launchpad is live on <span className="font-semibold">{LAUNCHPAD_CLUSTER}</span> only
+          right now, so anything you launch here is a test coin with no real value.
+        </div>
+      )}
       {!configured && (
         <div className="rounded-xl border border-[#FF6B4A]/30 bg-[#FF6B4A]/5 px-3.5 py-2.5 text-sm text-[#FF6B4A]">
           Launching is not switched on yet. It needs an IPFS key (PINATA_JWT) on the server.
@@ -232,6 +259,28 @@ export default function LaunchPage() {
 
           <div>
             <div className="flex items-baseline justify-between">
+              <label className={label}>Creator fee (%)</label>
+              <span className={`text-[10px] ${isDark ? "text-white/30" : "text-gray-400"}`}>
+                your cut of every trade, max {MAX_CREATOR_FEE_BPS / 100}%
+              </span>
+            </div>
+            <input
+              type="number"
+              min={0}
+              max={MAX_CREATOR_FEE_BPS / 100}
+              step={0.1}
+              value={creatorFee}
+              onChange={(e) => setCreatorFee(e.target.value)}
+              className={`${input} font-mono`}
+            />
+            <p className={`mt-1 text-[10px] ${isDark ? "text-white/30" : "text-gray-400"}`}>
+              Paid straight to your wallet on every buy and sell, on the curve and
+              after it graduates. Fixed at launch, so set it now or leave it at 0.
+            </p>
+          </div>
+
+          <div>
+            <div className="flex items-baseline justify-between">
               <label className={label}>Initial buy (SOL)</label>
               <span className={`text-[10px] ${isDark ? "text-white/30" : "text-gray-400"}`}>
                 your first buy on the fresh curve, 0 is fine
@@ -267,8 +316,9 @@ export default function LaunchPage() {
           </button>
 
           <p className={`text-[11px] leading-relaxed ${isDark ? "text-white/30" : "text-gray-400"}`}>
-            Creates a real token on pump.fun&apos;s bonding curve. The create transaction is signed on this
-            device and costs ~0.02 SOL in network fees plus your initial buy.
+            Creates a real Token-2022 mint on the Polyx bonding curve, not pump.fun. The protocol
+            charges 0: you pay only Solana network fees and account rent (~0.02 SOL) plus your
+            initial buy. Any creator fee you set goes to your wallet, never to us.
           </p>
         </div>
       )}

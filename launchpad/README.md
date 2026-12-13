@@ -5,7 +5,13 @@ graduates into a built-in AMM — all in a **single Anchor program**. It impleme
 the standard constant-product mechanism (`x·y=k`) from scratch; it is not derived
 from anyone's source. Every economic parameter is configurable at `initialize`.
 
-**Zero fees anywhere** — no platform fee, no swap fee.
+**Zero protocol fees anywhere** — no platform fee, no swap fee, nothing to us.
+
+The one fee that can exist is an **optional creator fee**: whoever launches a
+coin picks 0 to 500 bps (0-5%) at `create`, it is written into the bonding curve
+and can never be changed, and every lamport of it goes straight to their wallet
+on each buy and sell — on the curve and on the pool after graduation. Pass 0 for
+a launch that charges nothing at all, which is the default in the app.
 
 ## Isolation
 
@@ -29,7 +35,7 @@ initialize            once, by authority — sets curve params
   → migrate           permissionless crank: moves remaining tokens + all SOL into an
                       internal AMM pool and mints the initial LP to a pool-owned,
                       no-withdraw account (liquidity permanently locked)
-  → swap_sol_for_token / swap_token_for_sol   trade on the pool forever, fee-free
+  → swap_sol_for_token / swap_token_for_sol   trade on the pool forever, no protocol fee
 ```
 
 ## Layout
