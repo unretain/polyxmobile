@@ -34,12 +34,18 @@ const MIN_MCAP_USD = 10_000;
 /** The fee bar is a RATIO: ≥0.5 SOL of global fees per $10K of market cap.
  *  A $34K coin needs ≥1.7 ◎, size has to be backed by proportional fee burn. */
 const MIN_FEES_SOL_PER_10K = 0.5;
+/** Below this many rows the fee bar is dropped: see the filter below. */
+const MIN_ROWS = 5;
 const FRESH_MS = 15 * 60 * 1000;
 
 function trendingScore(t: PulseToken): number {
   const base = (t.volume24h || 0) * Math.log10(10 + Math.max(0, t.marketCap || 0));
   const fresh = Date.now() - t.createdAt < FRESH_MS ? 2 : 1;
   return base * fresh;
+}
+
+function passesMcapFloor(t: PulseToken): boolean {
+  return (t.marketCap || 0) >= MIN_MCAP_USD;
 }
 
 function passesQualityBar(t: PulseToken): boolean {
@@ -163,10 +169,15 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", onNeedWall
     }
     const maxAge = AGE_FILTERS.find((f) => f.id === age)!.maxAgeMs;
     const now = Date.now();
-    return Array.from(seen.values())
-      .filter((t) => now - t.createdAt <= maxAge && passesQualityBar(t))
-      .sort((a, b) => trendingScore(b) - trendingScore(a))
-      .slice(0, limit);
+    const inWindow = Array.from(seen.values()).filter((t) => now - t.createdAt <= maxAge);
+    const strict = inWindow.filter(passesQualityBar);
+    // The fee bar assumes durable, whole-life fee totals. When those degrade
+    // (ClickHouse unreachable, a just-restarted feed, fallback data with no fee
+    // field at all) every coin reads near-zero fees and the bar wipes the whole
+    // page. Quality is a preference, not a reason to show nothing: fall back to
+    // the market-cap floor alone when too few coins clear it.
+    const base = strict.length >= MIN_ROWS ? strict : inWindow.filter(passesMcapFloor);
+    return base.sort((a, b) => trendingScore(b) - trendingScore(a)).slice(0, limit);
   }, [newPairs, graduatingPairs, graduatedPairs, age, limit]);
 
   const openToken = (address: string) => router.push(`/token/${address}?source=pulse`);
