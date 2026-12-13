@@ -1,0 +1,24 @@
+[package]
+name = "polyx-swap"
+version = "0.1.0"
+description = "PolyxSwap — a general constant-product AMM for any Solana token pair, with zero protocol fees and an optional per-pool creator fee."
+edition = "2021"
+
+[lib]
+crate-type = ["cdylib", "lib"]
+name = "polyx_swap"
+
+[features]
+default = []
+cpi = ["no-entrypoint"]
+no-entrypoint = []
+no-idl = []
+no-log-ix-name = []
+idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
+
+[dependencies]
+# init-if-needed is used only for associated token accounts, where the ATA
+# constraints pin the address, mint and authority, so a re-init attack has
+# nothing to redirect.
+anchor-lang = { version = "0.30.1", features = ["init-if-needed"] }
+anchor-spl = { version = "0.30.1", features = ["token_2022_extensions"] }
