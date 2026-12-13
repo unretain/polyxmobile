@@ -148,6 +148,26 @@ export function FiltersPanel({ filters, onChange, onClose, isDark }: Props) {
             </div>
           </div>
 
+          {/* Mayhem launches are a different kind of coin (Token-2022 mint, 2B
+              supply), so they are opt-in rather than mixed into every list. */}
+          <button
+            type="button"
+            onClick={() => setField("mayhem", !cur.mayhem)}
+            className={"flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors " + (isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5")}
+          >
+            <span className="flex-1">
+              <span className={"block text-sm font-medium " + (isDark ? "text-white/80" : "text-black/80")}>
+                Mayhem coins
+              </span>
+              <span className={"block text-xs " + (isDark ? "text-white/40" : "text-black/40")}>
+                pump.fun Mayhem launches. Hidden by default.
+              </span>
+            </span>
+            <span className={"relative h-6 w-11 shrink-0 rounded-full transition-colors " + (cur.mayhem ? "bg-[#FF6B4A]" : isDark ? "bg-white/15" : "bg-black/15")}>
+              <span className={"absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all " + (cur.mayhem ? "left-[1.375rem]" : "left-0.5")} />
+            </span>
+          </button>
+
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-3 gap-y-4">
             {FIELDS.map((f) => {
               const r = cur[f.key] as Range;

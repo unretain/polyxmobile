@@ -339,7 +339,7 @@ export default function PulsePage() {
   const [filters, setFilters] = useState<PulseFilters>(EMPTY_FILTERS);
   // Source toggle: everything on pump.fun, or only coins launched through Polyx
   // (/launch tags the mint in the feed, which serves them as source:"polyx").
-  const [sourceFilter, setSourceFilter] = useState<"all" | "polyx" | "mayhem">("all");
+  const [sourceFilter, setSourceFilter] = useState<"all" | "polyx">("all");
   const { amounts: buyAmounts, set: setBuyAmount } = useInstantBuyAmounts();
   useEffect(() => { setFilters(loadFilters()); }, []);
   const applyFilters = (f: PulseFilters) => { setFilters(f); saveFilters(f); };
@@ -518,7 +518,7 @@ export default function PulsePage() {
         <div className={`flex items-center p-0.5 rounded-xl border ${
           isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
         }`}>
-          {(["all", "polyx", "mayhem"] as const).map((s) => (
+          {(["all", "polyx"] as const).map((s) => (
             <button
               key={s}
               onClick={() => setSourceFilter(s)}
@@ -528,7 +528,7 @@ export default function PulsePage() {
                   : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
               }`}
             >
-              {s === "all" ? "All" : s === "polyx" ? "Polyx" : "Mayhem"}
+              {s === "all" ? "All" : "Polyx"}
             </button>
           ))}
         </div>

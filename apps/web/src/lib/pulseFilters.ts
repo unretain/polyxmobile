@@ -23,6 +23,12 @@ export interface PulseFilter {
   txns: Range;
   buys: Range;
   sells: Range;
+  /**
+   * Show pump.fun Mayhem launches. OFF by default: they are a different kind of
+   * coin (Token-2022 mint, 2B supply) and most people are hunting standard
+   * launches, so they stay out of the lists until asked for.
+   */
+  mayhem: boolean;
 }
 
 export type TabKey = "new" | "final" | "migrated";
@@ -31,6 +37,7 @@ export type PulseFilters = Record<TabKey, PulseFilter>;
 export const EMPTY_FILTER: PulseFilter = {
   search: "", exclude: "",
   liquidity: {}, volume: {}, marketCap: {}, curve: {}, fees: {}, age: {}, txns: {}, buys: {}, sells: {},
+  mayhem: false,
 };
 
 export const EMPTY_FILTERS: PulseFilters = {
@@ -67,6 +74,7 @@ export function activeCount(f: PulseFilter): number {
   let n = 0;
   if (f.search.trim()) n++;
   if (f.exclude.trim()) n++;
+  if (f.mayhem) n++;
   for (const k of ["liquidity", "volume", "marketCap", "curve", "fees", "age", "txns", "buys", "sells"] as const) {
     const r = f[k];
     if (r?.min !== undefined) n++;
@@ -95,6 +103,8 @@ const inRange = (v: number | undefined | null, r: Range) => {
 };
 
 export function matchesFilter(t: any, f: PulseFilter): boolean {
+  // Mayhem coins are hidden unless the toggle is on.
+  if (!f.mayhem && t.source === "mayhem") return false;
   const hay = `${t.name || ""} ${t.symbol || ""}`.toLowerCase();
   const inc = words(f.search);
   if (inc.length && !inc.some((w) => hay.includes(w))) return false;
