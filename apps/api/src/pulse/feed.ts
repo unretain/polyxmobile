@@ -35,7 +35,9 @@ const COMPLETE_EVENT_DISC = "5f72619cd42e9808";
 // base58 (via new PublicKey().toBase58()) was the throughput bottleneck — this is
 // what lets one thread keep up at high volume.
 const PUMP_FUN_PROGRAM_BYTES = bs58.decode(PUMP_FUN_PROGRAM);
+const TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 const PUMPSWAP_PROGRAM_BYTES = bs58.decode(PUMPSWAP_PROGRAM);
+const TOKEN_2022_BYTES = bs58.decode(TOKEN_2022_PROGRAM);
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
@@ -43,6 +45,13 @@ function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
 }
 
 const TOTAL_SUPPLY = 1_000_000_000;
+// pump.fun "Mayhem" launches are NOT standard pump.fun coins: their mints are
+// owned by Token-2022 (classic coins use the original SPL Token program) and
+// they mint 2B, not 1B. Verified on-chain against 58yW6Pm...pump and
+// 4XDWJXnZ...pump. Pricing them with the 1B constant reported exactly HALF
+// their real market cap.
+const MAYHEM_SUPPLY = 2_000_000_000;
+
 const INITIAL_REAL_TOKEN_RAW = 793_100_000 * 1e6;
 const MIGRATION_MC_SOL = 410.9;
 const INITIAL_MC_SOL = 28;
@@ -54,6 +63,10 @@ const MAX_RECONNECT_DELAY = 30000;
 
 export interface PulseToken {
   address: string;
+  /** Minted supply. 1B for a standard pump.fun coin, 2B for a Mayhem launch. */
+  supply?: number;
+  /** True for a pump.fun Mayhem launch (Token-2022 mint, 2B supply). */
+  mayhem?: boolean;
   symbol: string;
   name: string;
   logoUri: string | null;
@@ -543,12 +556,34 @@ function usd(token: PulseToken): PulseToken {
   const p = state.solPrice;
   return {
     ...token,
-    source: polyxMints.has(token.address) ? "polyx" : token.source,
+    source: polyxMints.has(token.address) ? "polyx" : token.mayhem ? "mayhem" : token.source,
     marketCap: token.marketCapSol * p,
     price: (token.priceSol || 0) * p,
     migrationMc: MIGRATION_MC_SOL * p,
     logoUri: proxyImg(token.logoUri),
   };
+}
+
+/** A coin's own supply, falling back to the standard pump.fun 1B. */
+function supplyOf(t?: PulseToken | null): number {
+  return t?.supply || TOTAL_SUPPLY;
+}
+
+/**
+ * A Mayhem coin's mint is owned by Token-2022, so every transaction that moves
+ * it invokes that program. Checking the account keys costs one byte compare and
+ * needs no extra RPC call.
+ */
+function isMayhemTx(keys: Uint8Array[]): boolean {
+  return keys.some((k) => bytesEqual(k, TOKEN_2022_BYTES));
+}
+
+function markMayhem(t: PulseToken | undefined | null): void {
+  if (!t || t.mayhem) return;
+  t.mayhem = true;
+  t.supply = MAYHEM_SUPPLY;
+  // Market cap was computed against 1B until now; restate it on the real supply.
+  t.marketCapSol = (t.priceSol || 0) * MAYHEM_SUPPLY;
 }
 
 function newToken(mint: string, name: string, symbol: string, uri: string): PulseToken {
@@ -602,6 +637,8 @@ function handleTransaction(update: any) {
     ...(tx.meta?.loadedWritableAddresses || []),
     ...(tx.meta?.loadedReadonlyAddresses || []),
   ];
+  // Token-2022 among the keys means this is a Mayhem launch (2B supply, not 1B).
+  const mayhemTx = isMayhemTx(keys);
   const signature = tx.signature ? bs58.encode(Buffer.from(tx.signature)) : "";
   const outer = tx.transaction?.message?.instructions || [];
   const inner: any[] = [];
@@ -708,7 +745,7 @@ function handleTransaction(update: any) {
               sol_amount: solLamports / 1e9,
               token_amount: tokenRaw / 1e6,
               price_sol: priceSol,
-              mcap_sol: priceSol * TOTAL_SUPPLY,
+              mcap_sol: priceSol * (mayhemTx ? MAYHEM_SUPPLY : TOTAL_SUPPLY),
               real_token_reserves: realTok,
               real_sol: realSol / 1e9,
               fee_sol: feeSol,
@@ -721,7 +758,8 @@ function handleTransaction(update: any) {
           continue;
         }
         token.priceSol = priceSol;
-        token.marketCapSol = priceSol * TOTAL_SUPPLY;
+        if (mayhemTx) markMayhem(token);
+        token.marketCapSol = priceSol * supplyOf(token);
         const mcapUsd = token.marketCapSol * state.solPrice;
         if (mcapUsd > (token.peakMcapUsd || 0)) token.peakMcapUsd = mcapUsd; // mark notable coins for retention
         // Liquidity = real SOL locked in the curve, valued both sides (DexScreener convention).
@@ -815,6 +853,7 @@ function handleTransaction(update: any) {
 // Price from pool reserves (uiAmount handles decimals) — IDL-independent, robust
 // to pump changing their event layout. quote=WSOL(9), base=token.
 function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot = 0, curveMints?: Set<string>, txGasSol = 0, gasCharged?: Set<string>) {
+  const mayhemTx = isMayhemTx(keys);
   const post = tx.meta.postTokenBalances || [];
   if (!post.length) return;
   const mints = [...new Set(post.map((b: any) => b.mint))].filter((m: any) => m && m !== WSOL) as string[];
@@ -916,7 +955,7 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
   // published schedule is what those trades actually paid, so estimate from it
   // whenever measurement comes up empty.
   if (feeSol === 0 && volSol > 0) {
-    feeSol = volSol * (pumpswapTotalBps(priceSol * TOTAL_SUPPLY) / 10000);
+    feeSol = volSol * (pumpswapTotalBps(priceSol * supplyOf(anyToken(mint))) / 10000);
   }
 
   // The creator's slice OF WHAT WAS ACTUALLY PAID. feeSol above is measured from the
@@ -928,7 +967,7 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
   // portion twice: every consumer sums the two columns, which put this venue at
   // 177.32 bps when 125 is the documented ceiling. The bonding curve never had the
   // problem because its event reports protocol and creator as separate amounts.
-  const creatorFeeSol = feeSol * pumpswapCreatorShare(priceSol * TOTAL_SUPPLY);
+  const creatorFeeSol = feeSol * pumpswapCreatorShare(priceSol * supplyOf(anyToken(mint)));
   const protocolFeeSol = Math.max(0, feeSol - creatorFeeSol);
 
   // Safety net: drop an egregious outlier so one bad decode can't spike the chart.
@@ -955,7 +994,8 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
       feedEvents.emit("graduated", usd(token));
     }
     token.priceSol = priceSol;
-    token.marketCapSol = priceSol * TOTAL_SUPPLY;
+    if (mayhemTx) markMayhem(token);
+    token.marketCapSol = priceSol * supplyOf(token);
     if (!token.launchPriceSol) token.launchPriceSol = priceSol;
     token.priceChange24h = token.launchPriceSol > 0 ? ((priceSol - token.launchPriceSol) / token.launchPriceSol) * 100 : 0;
     token.volume24h += volSol * state.solPrice;
@@ -980,15 +1020,15 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
   recordTrade({
     mint, signature, slot, ts: chDateTime(Date.now()), is_buy: isBuy ? 1 : 0,
     sol_amount: volSol, token_amount: absTok, price_sol: priceSol,
-    mcap_sol: priceSol * TOTAL_SUPPLY, real_token_reserves: 0, trader,
+    mcap_sol: priceSol * (mayhemTx ? MAYHEM_SUPPLY : supplyOf(token)), real_token_reserves: 0, trader,
     fee_sol: protocolFeeSol, creator_fee_sol: creatorFeeSol,
     gas_fee_sol: gasFeeSolTrade,
   });
   if (hasViewer(mint)) {
     feedEvents.emit("trade", {
       mint, type: isBuy ? "buy" : "sell", tokenAmount: absTok,
-      solAmount: volSol, marketCapSol: priceSol * TOTAL_SUPPLY,
-      marketCap: priceSol * TOTAL_SUPPLY * state.solPrice,
+      solAmount: volSol, marketCapSol: priceSol * supplyOf(token),
+      marketCap: priceSol * supplyOf(token) * state.solPrice,
       priceUsd: priceSol * state.solPrice, solPrice: state.solPrice,
       volume24h: token?.volume24h ?? 0, liquidity: token?.liquidity ?? 0,
       trader, signature, timestamp: Date.now(),
@@ -997,7 +1037,7 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
   if (watchedTraders.has(trader)) {
     feedEvents.emit("wallet:trade", {
       mint, symbol: token?.symbol ?? mint.slice(0, 6), type: isBuy ? "buy" : "sell",
-      solAmount: volSol, marketCap: priceSol * TOTAL_SUPPLY * state.solPrice,
+      solAmount: volSol, marketCap: priceSol * supplyOf(token) * state.solPrice,
       trader, signature, timestamp: Date.now(),
     });
   }

@@ -136,6 +136,14 @@ function TokenRow({ token, showProgress = false, isDark, buyAmount = 0 }: TokenR
               polyx
             </span>
           )}
+          {token.source === "mayhem" && (
+            <span className={cn(
+              "shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold uppercase tracking-wide",
+              isDark ? "text-white/60 bg-white/10" : "text-black/60 bg-black/10"
+            )}>
+              mayhem
+            </span>
+          )}
           <span className={`text-xs truncate max-w-[80px] ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{token.name}</span>
         </div>
         <div className={`flex items-center gap-2 text-xs ${isDark ? 'text-white/40' : 'text-gray-500'}`}>
@@ -331,7 +339,7 @@ export default function PulsePage() {
   const [filters, setFilters] = useState<PulseFilters>(EMPTY_FILTERS);
   // Source toggle: everything on pump.fun, or only coins launched through Polyx
   // (/launch tags the mint in the feed, which serves them as source:"polyx").
-  const [sourceFilter, setSourceFilter] = useState<"all" | "polyx">("all");
+  const [sourceFilter, setSourceFilter] = useState<"all" | "polyx" | "mayhem">("all");
   const { amounts: buyAmounts, set: setBuyAmount } = useInstantBuyAmounts();
   useEffect(() => { setFilters(loadFilters()); }, []);
   const applyFilters = (f: PulseFilters) => { setFilters(f); saveFilters(f); };
@@ -482,7 +490,7 @@ export default function PulsePage() {
   // The socket replaces these lists every second, so filtering has to happen here on
   // each render rather than once at fetch time.
   const bySource = (list: PulseToken[]) =>
-    sourceFilter === "all" ? list : list.filter((t) => t.source === "polyx");
+    sourceFilter === "all" ? list : list.filter((t) => t.source === sourceFilter);
   const liveNew = applyFilter(bySource(newPairs), filters.new);
   const liveFinal = applyFilter(bySource(graduatingPairs), filters.final);
   const liveMigrated = applyFilter(bySource(graduatedPairs), filters.migrated);
@@ -510,7 +518,7 @@ export default function PulsePage() {
         <div className={`flex items-center p-0.5 rounded-xl border ${
           isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
         }`}>
-          {(["all", "polyx"] as const).map((s) => (
+          {(["all", "polyx", "mayhem"] as const).map((s) => (
             <button
               key={s}
               onClick={() => setSourceFilter(s)}
@@ -520,7 +528,7 @@ export default function PulsePage() {
                   : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
               }`}
             >
-              {s === "all" ? "All" : "Polyx"}
+              {s === "all" ? "All" : s === "polyx" ? "Polyx" : "Mayhem"}
             </button>
           ))}
         </div>
