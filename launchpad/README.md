@@ -1,69 +1,80 @@
-# Polyx Launchpad
+# Polyx Launchpad + PolyxSwap
 
-An **original**, **fee-free** Solana launchpad: a bonding-curve token launch that
-graduates into a built-in AMM — all in a **single Anchor program**. It implements
-the standard constant-product mechanism (`x·y=k`) from scratch; it is not derived
-from anyone's source. Every economic parameter is configurable at `initialize`.
+Two **original** Anchor programs: a bonding-curve token launch that graduates
+into a general AMM. Both implement the standard constant-product mechanism
+(`x·y=k`) from scratch; neither is derived from anyone's source. Every economic
+parameter is configurable at `initialize`.
 
 **Zero protocol fees anywhere** — no platform fee, no swap fee, nothing to us.
 
 The one fee that can exist is an **optional creator fee**: whoever launches a
 coin picks 0 to 500 bps (0-5%) at `create`, it is written into the bonding curve
-and can never be changed, and every lamport of it goes straight to their wallet
-on each buy and sell — on the curve and on the pool after graduation. Pass 0 for
-a launch that charges nothing at all, which is the default in the app.
+and can never be changed, and every lamport of it goes to that creator — on the
+curve and on the pool after graduation. Pass 0 for a launch that charges nothing
+at all, which is the default in the app.
 
-## Isolation
+## Two programs, split on purpose
 
-Standalone Anchor workspace, intentionally decoupled from the app. It does **not**
-import from, or get imported by, `apps/web` or `apps/api`. Nothing is wired into
-the frontend until you say so.
+The AMM used to live inside the launchpad. It was a dead end: SOL-only, no way
+for anybody to add liquidity, and nothing outside our own app could route
+through it. So it is now its own program, the way PumpSwap is separate from
+pump.fun's curve.
 
-## One program (important for SolPG)
+| | |
+|---|---|
+| `programs/polyx-launchpad` | the bonding curve. `CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4` |
+| `programs/polyx-swap` | the AMM, for **any** token pair. `95FPuPeiECjEgNNPpix3gf6Q6FyBesidGm9yos7szFA` |
+| `jupiter/` | the aggregator adapter (its own crate — see its README) |
+| `tests/` | integration tests, run with `anchor test` |
 
-The launchpad and the AMM live in **one** program, so migration is a pure internal
-move (no cross-program CPI, no PDA-signing across programs). That means **one**
-SolPG project, one deploy.
+PolyxSwap does not care where a pool came from. Anyone can open a pool for any
+pair, anyone can add or remove liquidity. Pool addresses are a function of the
+bytewise-sorted pair, so one pair cannot become two pools with half the depth in
+each. Both sides are token accounts — SOL is wrapped SOL — and each side carries
+its own token program, because our own main pair is legacy wSOL against a
+Token-2022 launch mint.
 
-## Full lifecycle (all implemented)
-
-```
-initialize            once, by authority — sets curve params
-  → create            mint fixed supply into curve vault, lock supply, open trading
-  → buy / sell        constant-product curve with virtual reserves, slippage-guarded
-  → (auto) graduate   when real SOL hits the threshold, curve flips `complete`
-  → migrate           permissionless crank: moves remaining tokens + all SOL into an
-                      internal AMM pool and mints the initial LP to a pool-owned,
-                      no-withdraw account (liquidity permanently locked)
-  → swap_sol_for_token / swap_token_for_sol   trade on the pool forever, no protocol fee
-```
-
-## Layout
+The creator fee accrues against a counter **inside** the pool rather than being
+pushed to a wallet mid-swap, and `reserve_a`/`reserve_b` exclude it. So a swap
+needs no extra writable account, a quote is exact, and the invariant is simply:
 
 ```
-launchpad/
-  Anchor.toml
-  Cargo.toml
-  programs/polyx-launchpad/
-    Cargo.toml
-    src/
-      lib.rs   # EVERYTHING — instructions, accounts, curve + AMM math,
-               # state, events, errors (single file, unit-tested)
+vault_a.amount == pool.reserve_a + pool.creator_fees_a
 ```
 
-## Deploy on Solana Playground (beta.solpg.io)
+That is what makes aggregator quote-parity achievable, and `tests/polyxswap.test.ts`
+asserts it after every mutation.
 
-1. New project → **Anchor**.
-2. Put `lib.rs`, `curve.rs`, `amm.rs`, `state.rs`, `errors.rs` into `src/`.
-3. Edit SolPG's `Cargo.toml` deps:
-   ```
-   anchor-lang = { version = "0.30.1", features = ["init-if-needed"] }
-   anchor-spl = "0.30.1"
-   ```
-4. **Build** (🔨) — SolPG generates the program keypair and syncs `declare_id!`
-   (ignore the placeholder id).
-5. `solana config set --url devnet`, `solana airdrop 5`, then **Deploy** (🚀).
-6. Call `initialize` once with your params, then run the lifecycle on **devnet**.
+## Lifecycle
+
+```
+initialize                  once, by authority — sets curve params
+  → create                  mint fixed supply into the curve vault, lock supply,
+                            open trading, record the creator's chosen fee
+  → buy / sell              constant-product curve on virtual reserves,
+                            slippage-guarded, creator fee off the top
+  → (auto) graduate         when real SOL hits the threshold, the curve flips
+                            `complete` — which blocks buy AND sell
+  → prepare_migration       wrap the raised SOL (PolyxSwap is token/token)
+  → open_pool               open the PolyxSwap pool, naming the launch's own
+                            creator as fee payee
+  → seed_pool               deposit everything the curve holds; the LP goes to
+                            the curve PDA, which has no instruction that can
+                            move it
+  → polyx_swap::swap        trade the pool forever, no protocol fee
+  → polyx_swap::add_liquidity / remove_liquidity   anyone can deepen it
+```
+
+Graduation is three transactions rather than one so each step is small and
+independently retryable. All three are permissionless.
+
+### Something has to call them
+
+`complete` blocks buy and sell, so a graduated coin cannot trade until
+`seed_pool` has run. Permissionless means anyone *may* do it and therefore
+nobody *will*. The operator is `apps/api/src/services/launchpadCrank.ts`, off
+unless `POLYX_CRANK_ENABLED=true` with a funded signer. Without it, graduating
+coins stop trading with their raised SOL stuck in the curve PDA.
 
 ## Suggested default economics (configurable at `initialize`)
 
@@ -77,11 +88,46 @@ launchpad/
 | initial_real_token_reserves | 793_100_000 × 10^6 |
 | graduation_sol_lamports | 85 × 10^9 (85 SOL) |
 
+**85 SOL is not a preference, and `initialize` is one-shot.** There is no
+instruction to change `graduation_sol_lamports` later, and 793.1M is exactly
+`1.073B × 85/115` — the point at which the curve sells out. Graduate earlier and
+the pool opens below the curve's exit price, because the pool gets the unsold
+tokens as well as the reserved allocation:
+
+| graduation | sold | pool receives | pool price ÷ curve exit |
+|---|---|---|---|
+| 0.5 SOL | 17.6M (2.2%) | 982.4M + 0.5 SOL | **0.0176** |
+| 5 SOL | 153.3M (19.3%) | 846.7M + 5 SOL | 0.1552 |
+| 25 SOL | 487.7M (61.5%) | 512.3M + 25 SOL | 0.5193 |
+| 85 SOL | 793.1M (100%) | 206.9M + 85 SOL | **0.9999** |
+
+The devnet config is currently initialized at **0.5 SOL**, which is a test value:
+it graduates after 2.2% of the sellable supply and opens the pool pricing the
+token ~57× below where the curve closed.
+
+## Building and testing
+
+The Anchor programs need Rust 1.86 (solana-program 1.18); the Jupiter adapter
+needs a modern stable, pinned in its own `rust-toolchain.toml`.
+
+```sh
+cargo test --workspace --lib   # curve, AMM and fee math — 14 tests
+anchor build && anchor test    # integration: needs Anchor + Solana CLI
+cd jupiter && cargo test       # adapter — 6 tests
+```
+
 ## Before mainnet — non-negotiable
 
-This program custodies user funds. Before touching real SOL:
-1. Run the full path on **devnet** (create → buy to threshold → migrate → swap).
-2. Write TS integration tests covering slippage, double-migrate, and rounding.
-3. Get a **third-party audit**. Rounding direction and PDA/authority checks are the
-   classic ways bonding-curve/AMM programs get drained.
-```
+These programs custody user funds. Before touching real SOL:
+
+1. **Run `anchor test`.** The unit tests cover the math; the integration tests
+   in `tests/` have never been executed against a validator, because there is no
+   Anchor or Solana CLI on the machine they were written on.
+2. Run the whole path on devnet: create → buy to threshold → all three
+   graduation steps → swap → add and remove liquidity.
+3. `initialize` with **85 SOL**. There is no setter.
+4. Back up `target/deploy/polyx_swap-keypair.json` — it is gitignored and is the
+   only way to ever upgrade PolyxSwap. Then decide who holds each program's
+   upgrade authority.
+5. Get a **third-party audit**. Rounding direction and PDA/authority checks are
+   the classic ways bonding-curve and AMM programs get drained.
