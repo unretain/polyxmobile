@@ -860,9 +860,13 @@ export default function TokenClient() {
     if (!address || major) return;
 
     if (fromPulse) {
-      // Fetch ONCE on load; live price/market cap/trades arrive over the WebSocket
-      // ("trade" events). No polling, data stays cached until navigation/refresh.
+      // Price/chart/trades ride the WebSocket; the stats under the chart (fees,
+      // liquidity, counts) only come from this endpoint, so refresh it every 2s
+      // while the page is visible or they freeze at whatever they were on open.
       fetchPulseToken(false);
+      tokenDataIntervalRef.current = setInterval(() => {
+        if (document.visibilityState === "visible") fetchPulseToken(true);
+      }, 2000);
     } else {
       // For Dashboard tokens, fetch fresh data from Birdeye API (no polling needed)
       fetchDashboardToken();
@@ -1052,7 +1056,15 @@ export default function TokenClient() {
   const activeTf = major ? majorRange : chartPeriod;
   const pickTf = (v: string) => (major ? setMajorRange(v as MajorRange) : setChartPeriod(v));
 
-  const feesPaid = (token as { feesPaidSol?: number } | null)?.feesPaidSol;
+  const feeData = token as { feesPaidSol?: number; feesPrioritySol?: number; feesBribeSol?: number; feesPlatformSol?: number } | null;
+  const feesPaid = feeData?.feesPaidSol;
+  const feeRows = typeof feeData?.feesPrioritySol === "number"
+    ? [
+        ["Priority", feeData.feesPrioritySol],
+        ["Bribe", feeData.feesBribeSol ?? 0],
+        ["Platform", feeData.feesPlatformSol ?? 0],
+      ] as const
+    : null;
   const stats = major
     ? [
         { label: "Market cap", value: usd(token?.marketCap) },
@@ -1061,8 +1073,8 @@ export default function TokenClient() {
     : [
         { label: "Volume", value: usd(token?.volume24h) },
         { label: "Liquidity", value: usd(token?.liquidity) },
-        { label: "Fees paid", value: typeof feesPaid === "number" ? `${feesPaid.toFixed(2)} SOL` : "–" },
-      ];
+        { label: "Fees paid", value: typeof feesPaid === "number" ? `${feesPaid.toFixed(3)} SOL` : "–", rows: feeRows },
+      ] as { label: string; value: string; rows?: readonly (readonly [string, number])[] | null }[];
 
   const pulseData = token as PulseTokenData | null;
   const swapProps = {
@@ -1212,9 +1224,27 @@ export default function TokenClient() {
           }`}
         >
           {stats.map((s) => (
-            <div key={s.label} className="min-w-0">
+            <div
+              key={s.label}
+              className={`min-w-0 ${s.rows ? "relative group cursor-default" : ""}`}
+              tabIndex={s.rows ? 0 : undefined}
+            >
               <div className={`text-[11px] ${muted}`}>{s.label}</div>
               <div className="mt-0.5 text-sm font-medium tabular-nums truncate">{s.value}</div>
+              {s.rows && (
+                <div
+                  className={`pointer-events-none absolute right-0 bottom-full mb-2 z-20 w-44 rounded-xl border p-3 text-xs opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100 ${
+                    isDark ? "bg-[#141414] border-white/10" : "bg-white border-black/10 shadow-lg"
+                  }`}
+                >
+                  {s.rows.map(([k, v]) => (
+                    <div key={k} className="flex justify-between py-0.5">
+                      <span className={muted}>{k}</span>
+                      <span className="tabular-nums">{v.toFixed(3)}</span>
+                    </div>
+                  ))}
+                </div>
+              )}
             </div>
           ))}
         </div>
