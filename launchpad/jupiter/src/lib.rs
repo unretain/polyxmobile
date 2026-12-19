@@ -7,12 +7,12 @@ use rust_decimal::Decimal;
 use solana_instruction::AccountMeta;
 use solana_pubkey::{pubkey, Pubkey};
 
-pub const POLYX_SWAP_PROGRAM_ID: Pubkey = pubkey!("95FPuPeiECjEgNNPpix3gf6Q6FyBesidGm9yos7szFA");
+pub const POLYX_SWAP_PROGRAM_ID: Pubkey = pubkey!("CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4");
 
 pub const LABEL: &str = "PolyxSwap";
 
 pub const MAX_CREATOR_FEE_BPS: u16 = 500;
-/// Must match polyx_swap::LP_FEE_BPS or every quote this adapter serves is wrong.
+/// Must match LP_FEE_BPS in programs/polyx-launchpad/src/amm.rs or every quote this adapter serves is wrong.
 pub const LP_FEE_BPS: u16 = 25;
 const BPS_DENOM: u128 = 10_000;
 
@@ -108,7 +108,7 @@ pub mod math {
         u64::try_from(num.checked_div(den)?).ok()
     }
 
-    /// Mirror of polyx_swap::math::quote. Returns (amount_out, creator_fee, lp_fee).
+    /// Mirror of amm::math::quote. Returns (amount_out, creator_fee, lp_fee).
     /// The LP fee is retained in the reserves rather than paid out, so it is not
     /// priced against; that is what makes an LP position earn.
     pub fn quote(

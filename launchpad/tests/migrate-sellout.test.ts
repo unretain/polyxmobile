@@ -20,7 +20,7 @@ const program: any = pgGlobal
     })();
 const swap: any = pgGlobal
   ? (globalThis as any).polyxSwap
-  : (anchor.workspace as any).PolyxSwap;
+  : (anchor.workspace as any).PolyxLaunchpad;
 const provider: any = pgGlobal ?? program.provider;
 const connection = pgGlobal ? pgGlobal.connection : program.provider.connection;
 const me: PublicKey = pgGlobal ? pgGlobal.wallet.publicKey : program.provider.wallet.publicKey;
@@ -191,23 +191,46 @@ describe("migrate after a clean sellout", () => {
     }
   });
 
+  it("refuses a public create_pool for a launch coin, so nobody can front-run graduation", async function () {
+    if (skip) return this.skip();
+    // Without the guard, an attacker opens coin/wSOL first with themselves as
+    // creator at 5%, and seed_pool pours the whole curve into their pool.
+    try {
+      await swap.methods
+        .createPool(500)
+        .accounts({
+          pool, mintA, mintB, lpMint, vaultA, vaultB,
+          creator: me,
+          payer: me,
+          tokenProgramA: programOf(mintA),
+          tokenProgramB: programOf(mintB),
+          lpTokenProgram: TOKEN_PROGRAM_ID,
+          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
+        })
+        .rpc();
+      assert.fail("a public create_pool for a launch coin must be refused");
+    } catch (e) {
+      assert.match(String(e), /LaunchCoinPool/);
+    }
+  });
+
   it("opens the PolyxSwap pool with the launch's own creator as fee payee (step 2)", async function () {
     if (skip) return this.skip();
     await program.methods
       .openPool()
       .accounts({
         bondingCurve: curve,
-        p: { pool, mintA, mintB, lpMint, vaultA, vaultB },
-        creator: me,
-        payer: me,
-        tp: {
+        amm: {
+          pool, mintA, mintB, lpMint, vaultA, vaultB,
+          creator: me,
+          payer: me,
           tokenProgramA: programOf(mintA),
           tokenProgramB: programOf(mintB),
           lpTokenProgram: TOKEN_PROGRAM_ID,
+          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+          systemProgram: SystemProgram.programId,
         },
-        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-        systemProgram: SystemProgram.programId,
-        polyxSwapProgram: swap.programId,
       })
       .rpc();
 
@@ -221,7 +244,7 @@ describe("migrate after a clean sellout", () => {
     assert.equal(p.reserveB.toString(), "0");
   });
 
-  it("seeds the pool with the reserved allocation and locks the LP (step 3)", async function () {
+  it("seeds the pool with the reserved allocation and burns the LP (step 3)", async function () {
     if (skip) return this.skip();
     const before = await program.account.bondingCurve.fetch(curve);
     const reserved = BigInt(cfg.tokenTotalSupply.toString()) - BigInt(cfg.initialRealTokenReserves.toString());
@@ -235,22 +258,12 @@ describe("migrate after a clean sellout", () => {
         curveVault,
         wsolMint: NATIVE_MINT,
         curveWsol,
-        p: { pool, mintA, mintB, lpMint, vaultA, vaultB },
-        userA: coinIsA() ? curveVault : curveWsol,
-        userB: coinIsA() ? curveWsol : curveVault,
-        curveLp: lpAta(curve),
-        poolLpLocked: lpAta(pool),
+        pool, mintA, mintB, vaultA, vaultB,
         payer: me,
         tokenProgramCoin: TOKEN_2022_PROGRAM_ID,
         tokenProgramWsol: TOKEN_PROGRAM_ID,
-        tp: {
-          tokenProgramA: programOf(mintA),
-          tokenProgramB: programOf(mintB),
-          lpTokenProgram: TOKEN_PROGRAM_ID,
-        },
         associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
         systemProgram: SystemProgram.programId,
-        polyxSwapProgram: swap.programId,
       })
       .rpc();
 
@@ -268,8 +281,9 @@ describe("migrate after a clean sellout", () => {
     const wsol = await connection.getTokenAccountBalance(curveWsol);
     assert.equal(wsol.value.amount, "0", "the wrapped SOL should all be in the pool");
 
-    const lp = await connection.getTokenAccountBalance(lpAta(curve));
-    assert.isAbove(Number(lp.value.amount), 0, "the curve should hold the migration LP");
+    const lpOnChain = await connection.getTokenSupply(lpMint);
+    assert.equal(lpOnChain.value.amount, "0",
+      "the migration LP is never minted, so no token exists that could redeem it");
 
     const c = await program.account.bondingCurve.fetch(curve);
     assert.equal(c.realSolReserves.toString(), "0");
@@ -317,7 +331,6 @@ describe("migrate after a clean sellout", () => {
         userA: coinIsA() ? myAta : myWsol,
         userB: coinIsA() ? myWsol : myAta,
         userLp: lpAta(me),
-        poolLpLocked: lpAta(pool),
         user: me,
         payer: me,
         tokenProgramA: programOf(mintA),

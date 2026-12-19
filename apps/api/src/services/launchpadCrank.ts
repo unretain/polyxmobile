@@ -19,9 +19,6 @@ import bs58 from "bs58";
 const LAUNCHPAD_PROGRAM_ID = new PublicKey(
   process.env.POLYX_LAUNCHPAD_PROGRAM || "CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4"
 );
-const SWAP_PROGRAM_ID = new PublicKey(
-  process.env.POLYX_SWAP_PROGRAM || "95FPuPeiECjEgNNPpix3gf6Q6FyBesidGm9yos7szFA"
-);
 const RPC_URL = process.env.POLYX_LAUNCHPAD_RPC || "https://api.devnet.solana.com";
 
 const INTERVAL_MS = Number(process.env.POLYX_CRANK_INTERVAL_MS || 60_000);
@@ -82,13 +79,13 @@ const sortMints = (x: PublicKey, y: PublicKey): [PublicKey, PublicKey] =>
 const ata = (mint: PublicKey, owner: PublicKey, program: PublicKey) =>
   getAssociatedTokenAddressSync(mint, owner, true, program, ASSOCIATED_TOKEN_PROGRAM_ID);
 
-const swapPda = (seeds: Buffer[]) => PublicKey.findProgramAddressSync(seeds, SWAP_PROGRAM_ID)[0];
-
 function pairKeys(coin: PublicKey) {
   const [mintA, mintB] = sortMints(coin, NATIVE_MINT);
   const programOf = (m: PublicKey) => (m.equals(NATIVE_MINT) ? TOKEN_PROGRAM_ID : TOKEN_2022_PROGRAM_ID);
-  const pool = swapPda([Buffer.from("pool"), mintA.toBuffer(), mintB.toBuffer()]);
-  const lpMint = swapPda([Buffer.from("lp"), pool.toBuffer()]);
+  const pool = PublicKey.findProgramAddressSync(
+    [Buffer.from("pool"), mintA.toBuffer(), mintB.toBuffer()], LAUNCHPAD_PROGRAM_ID
+  )[0];
+  const lpMint = PublicKey.findProgramAddressSync([Buffer.from("lp"), pool.toBuffer()], LAUNCHPAD_PROGRAM_ID)[0];
   return {
     mintA,
     mintB,
@@ -99,11 +96,13 @@ function pairKeys(coin: PublicKey) {
     lpMint,
     vaultA: ata(mintA, pool, programOf(mintA)),
     vaultB: ata(mintB, pool, programOf(mintB)),
-    poolLpLocked: ata(lpMint, pool, TOKEN_PROGRAM_ID),
   };
 }
 
 type Keys = ReturnType<typeof pairKeys>;
+
+const curvePda = (mint: PublicKey) =>
+  PublicKey.findProgramAddressSync([Buffer.from("bonding_curve"), mint.toBuffer()], LAUNCHPAD_PROGRAM_ID)[0];
 
 const ro = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: false });
 const rw = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: true });
@@ -113,7 +112,7 @@ const signer = (pubkey: PublicKey) => ({ pubkey, isSigner: true, isWritable: tru
 // keep them in step with those structs, not with the instruction handlers.
 const poolMetas = (k: Keys) => [rw(k.pool), ro(k.mintA), ro(k.mintB), rw(k.lpMint), rw(k.vaultA), rw(k.vaultB)];
 const tpMetas = (k: Keys) => [ro(k.programA), ro(k.programB), ro(TOKEN_PROGRAM_ID)];
-const tailMetas = [ro(ASSOCIATED_TOKEN_PROGRAM_ID), ro(SystemProgram.programId), ro(SWAP_PROGRAM_ID)];
+const tailMetas = [ro(ASSOCIATED_TOKEN_PROGRAM_ID), ro(SystemProgram.programId)];
 
 function prepareMigrationIx(curve: Curve, payer: PublicKey): TransactionInstruction {
   return new TransactionInstruction({
@@ -141,31 +140,31 @@ function openPoolIx(curve: Curve, payer: PublicKey, k: Keys): TransactionInstruc
       signer(payer),
       ...tpMetas(k),
       ...tailMetas,
+      // CreatePool's launch-coin guard; open_pool itself does not check them.
+      ro(curvePda(k.mintA)),
+      ro(curvePda(k.mintB)),
     ],
     data: DISC.openPool,
   });
 }
 
 function seedPoolIx(curve: Curve, payer: PublicKey, k: Keys): TransactionInstruction {
-  const curveVault = ata(curve.mint, curve.address, TOKEN_2022_PROGRAM_ID);
-  const curveWsol = ata(NATIVE_MINT, curve.address, TOKEN_PROGRAM_ID);
   return new TransactionInstruction({
     programId: LAUNCHPAD_PROGRAM_ID,
     keys: [
       rw(curve.address),
       ro(curve.mint),
-      rw(curveVault),
+      rw(ata(curve.mint, curve.address, TOKEN_2022_PROGRAM_ID)),
       ro(NATIVE_MINT),
-      rw(curveWsol),
-      ...poolMetas(k),
-      rw(k.coinIsA ? curveVault : curveWsol),
-      rw(k.coinIsA ? curveWsol : curveVault),
-      rw(ata(k.lpMint, curve.address, TOKEN_PROGRAM_ID)),
-      rw(k.poolLpLocked),
+      rw(ata(NATIVE_MINT, curve.address, TOKEN_PROGRAM_ID)),
+      rw(k.pool),
+      ro(k.mintA),
+      ro(k.mintB),
+      rw(k.vaultA),
+      rw(k.vaultB),
       signer(payer),
       ro(TOKEN_2022_PROGRAM_ID),
       ro(TOKEN_PROGRAM_ID),
-      ...tpMetas(k),
       ...tailMetas,
     ],
     data: DISC.seedPool,

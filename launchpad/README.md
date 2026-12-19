@@ -1,8 +1,8 @@
 # Polyx Launchpad + PolyxSwap
 
-Two **original** Anchor programs: a bonding-curve token launch that graduates
-into a general AMM. Both implement the standard constant-product mechanism
-(`x·y=k`) from scratch; neither is derived from anyone's source. Every economic
+One **original** Anchor program: a bonding-curve token launch that graduates
+into a general AMM (PolyxSwap) compiled into the same binary. Both halves implement the standard constant-product mechanism
+(`x·y=k`) from scratch; neither half is derived from anyone's source. Every economic
 parameter is configurable at `initialize`.
 
 **Zero protocol fee anywhere** — no platform fee, no cut of a trade, nothing to
@@ -22,7 +22,7 @@ The **LP fee** applies only on a pool, because only a pool has liquidity
 providers. It is not configurable: one rate for every Polyx pool means one quote
 for every Polyx pool, which is what an aggregator needs, and it cannot be zeroed
 by a pool creator who would rather strand depth he does not own. The AMM has no
-LP fee switch at all — it is `polyx_swap::LP_FEE_BPS`.
+LP fee switch at all — it is `amm::LP_FEE_BPS`.
 
 ### How an LP is actually paid
 
@@ -32,21 +32,22 @@ The LP fee is **retained in the reserves, not paid out**. A swap credits
 redeems for more than it did before. `lp_supply` does not move, so the whole
 gain lands on the holders. There is no claim instruction and no extra account.
 
-`polyx_swap::math::quote` is the single reference implementation of this.
+`amm::math::quote` is the single reference implementation of this.
 `launchpad/jupiter` and `apps/web/src/lib/polyxSwap.ts` mirror it; if it
 changes, they change, or a quote stops matching a fill.
 
-## Two programs, split on purpose
+## One program, two halves
 
-The AMM used to live inside the launchpad. It was a dead end: SOL-only, no way
-for anybody to add liquidity, and nothing outside our own app could route
-through it. So it is now its own program, the way PumpSwap is separate from
-pump.fun's curve.
+The AMM used to be its own program. It is now compiled into the launchpad:
+one program ID, one binary, one rent deposit instead of two, and graduation
+writes the pool directly instead of going through a CPI. It is still a general
+AMM — any pair, anyone can add or remove liquidity — just served from the same
+address as the curve.
 
 | | |
 |---|---|
-| `programs/polyx-launchpad` | the bonding curve. `CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4` |
-| `programs/polyx-swap` | the AMM, for **any** token pair. `95FPuPeiECjEgNNPpix3gf6Q6FyBesidGm9yos7szFA` |
+| `programs/polyx-launchpad` | the program. `CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4` |
+| `programs/polyx-launchpad/src/amm.rs` | the AMM's math and transfer helpers. Its handlers and accounts are in `lib.rs`, because Anchor's `#[program]` needs them at the crate root |
 | `jupiter/` | the aggregator adapter (its own crate — see its README) |
 | `tests/` | integration tests, run with `anchor test` |
 
@@ -78,15 +79,16 @@ initialize                  once, by authority — sets curve params
                             slippage-guarded, creator fee off the top
   → (auto) graduate         when real SOL hits the threshold, the curve flips
                             `complete` — which blocks buy AND sell
-  → prepare_migration       wrap the raised SOL (PolyxSwap is token/token)
+  → prepare_migration       wrap the raised SOL (the AMM is token/token)
   → open_pool               open the PolyxSwap pool, naming the launch's own
                             creator as fee payee
-  → seed_pool               deposit everything the curve holds; the LP goes to
-                            the curve PDA, which has no instruction that can
-                            move it
-  → polyx_swap::swap        trade the pool forever, no protocol fee;
+  → seed_pool               deposit everything the curve holds. The LP it earns
+                            is counted in lp_supply but never minted, so no
+                            token exists that could withdraw it: burned by
+                            construction, as PumpSwap burns graduated LP
+  → swap        trade the pool forever, no protocol fee;
                             25 bps stays in the reserves for the LPs
-  → polyx_swap::add_liquidity / remove_liquidity   anyone can deepen it
+  → add_liquidity / remove_liquidity   anyone can deepen it
 ```
 
 Graduation is three instructions, all permissionless, and the crank sends them
@@ -148,7 +150,7 @@ The Anchor programs need Rust 1.86 (solana-program 1.18); the Jupiter adapter
 needs a modern stable, pinned in its own `rust-toolchain.toml`.
 
 ```sh
-cargo test --workspace --lib   # curve, AMM, fee and LP-fee math — 25 tests
+cargo test --workspace --lib   # curve, AMM, fee and LP-fee math — 24 tests
 anchor build && anchor test    # integration: needs Anchor + Solana CLI
 cd jupiter && cargo test       # adapter, incl. quote parity — 6 tests
 ```
@@ -164,8 +166,8 @@ These programs custody user funds. Before touching real SOL:
    graduation steps → swap → add and remove liquidity.
 3. `initialize` with **85 SOL**. `validate` enforces the band;
    `set_launch_params` re-points it for future launches afterwards.
-4. Back up `target/deploy/polyx_swap-keypair.json` — it is gitignored and is the
-   only way to ever upgrade PolyxSwap. Then decide who holds each program's
-   upgrade authority.
+4. Back up `target/deploy/polyx_launchpad-keypair.json` — it is gitignored and
+   is the only way to ever upgrade the program. Then decide who holds its
+   upgrade authority (a multisig is the safer default).
 5. Get a **third-party audit**. Rounding direction and PDA/authority checks are
    the classic ways bonding-curve and AMM programs get drained.

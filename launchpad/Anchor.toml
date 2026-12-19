@@ -5,17 +5,14 @@ anchor_version = "0.30.1"
 resolution = true
 skip-lint = false
 
-# Two programs: the bonding-curve launchpad, and PolyxSwap, the general AMM it
-# graduates coins into. The IDs below are the ones in each program's
-# declare_id!. PolyxSwap's keypair is generated under target/deploy and is NOT
-# in git — back it up before deploying, it is the only way to upgrade it.
+# One deployed program. PolyxSwap (the AMM) is compiled into it and its
+# instructions are served from the same binary, so there is one program ID and
+# one rent deposit. The programs/polyx-swap crate's declare_id! must match.
 [programs.localnet]
 polyx_launchpad = "CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4"
-polyx_swap = "95FPuPeiECjEgNNPpix3gf6Q6FyBesidGm9yos7szFA"
 
 [programs.devnet]
 polyx_launchpad = "CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4"
-polyx_swap = "95FPuPeiECjEgNNPpix3gf6Q6FyBesidGm9yos7szFA"
 
 [registry]
 url = "https://api.apr.dev"

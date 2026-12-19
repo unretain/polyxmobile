@@ -1,7 +1,7 @@
 # jupiter-polyx-swap
 
 The adapter Jupiter runs to route swaps through PolyxSwap. Implements
-`jupiter_amm_interface::Amm` (v0.6.1) against the `polyx-swap` program.
+`jupiter_amm_interface::Amm` (v0.6.1) against the AMM inside the `polyx-launchpad` program.
 
 ```
 cargo test        # 6 tests: layout, decode, quote parity, refusals
@@ -10,7 +10,7 @@ cargo test        # 6 tests: layout, decode, quote parity, refusals
 ## Why this crate is separate from the programs
 
 It is deliberately **not** a member of the Anchor workspace next door, and it
-does not depend on the `polyx-swap` crate.
+does not depend on the `polyx-launchpad` crate.
 
 Jupiter's interface pulls the `solana-*` 2.x crates. An Anchor 0.30 program pins
 `solana-program` 1.18. Those cannot resolve in one dependency graph, so the pool
@@ -54,7 +54,7 @@ in LiteSVM, and requires the resulting token balance changes to match the quote
   so their `owner` tells us which token program each side lives on, which a
   pool straddling legacy wSOL and Token-2022 cannot assume.
 
-`math::fee_of` and `math::amount_out` here mirror `polyx_swap::math` line for
+`math::fee_of` and `math::amount_out` here mirror `amm::math` in `programs/polyx-launchpad/src/amm.rs` line for
 line, in the same order, with the same rounding. Changing one without the other
 is what a parity failure looks like.
 

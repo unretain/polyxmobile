@@ -6,17 +6,23 @@ use anchor_spl::{
     token_2022::{spl_token_2022::instruction::AuthorityType, Token2022},
     token_2022_extensions::{token_metadata_initialize, TokenMetadataInitialize},
     token_interface::{
-        mint_to, set_authority, sync_native, transfer_checked, Mint, MintTo, SetAuthority,
-        SyncNative, TokenAccount, TransferChecked,
+        burn, mint_to, set_authority, sync_native, transfer_checked, Burn, Mint, MintTo, SetAuthority,
+        SyncNative, TokenAccount, TokenInterface, TransferChecked,
     },
 };
+
+// One program, one binary: PolyxSwap (the AMM) is compiled in and its
+// instructions are exposed below. Its declare_id is this same value.
+pub mod amm;
+use amm::*;
+
+const BPS_DENOM: u128 = 10_000;
 
 declare_id!("CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4");
 
 const DECIMALS: u8 = 6;
 
 pub const MAX_CREATOR_FEE_BPS: u16 = 500;
-const BPS_DENOM: u128 = 10_000;
 
 fn fee_of(amount: u64, bps: u16) -> Result<u64> {
     if bps == 0 { return Ok(0); }
@@ -316,99 +322,345 @@ pub mod polyx_launchpad {
         let curve = &ctx.accounts.bonding_curve;
         curve.require_prepared()?;
 
-        let (a, b) = (ctx.accounts.p.mint_a.key(), ctx.accounts.p.mint_b.key());
+        let amm = &mut ctx.accounts.amm;
         let coin = curve.mint;
         let wsol = anchor_spl::token::spl_token::native_mint::ID;
-        require!(
-            (a == coin && b == wsol) || (a == wsol && b == coin),
-            LaunchpadError::WrongPair
-        );
+        let (a, b) = (amm.mint_a.key(), amm.mint_b.key());
+        require!((a == coin && b == wsol) || (a == wsol && b == coin), LaunchpadError::WrongPair);
+        require!(a.to_bytes() < b.to_bytes(), LaunchpadError::MintsNotSorted);
+        require_keys_eq!(amm.creator.key(), curve.creator, LaunchpadError::WrongPair);
 
-        let [pool, mint_a, mint_b, lp_mint, vault_a, vault_b] = ctx.accounts.p.infos();
-        let [token_program_a, token_program_b, lp_token_program] = ctx.accounts.tp.infos();
-        polyx_swap::cpi::create_pool(
-            CpiContext::new(
-                ctx.accounts.polyx_swap_program.to_account_info(),
-                polyx_swap::cpi::accounts::CreatePool {
-                    pool: pool.clone(),
-                    mint_a, mint_b, lp_mint, vault_a, vault_b,
-                    creator: ctx.accounts.creator.to_account_info(),
-                    payer: ctx.accounts.payer.to_account_info(),
-                    token_program_a, token_program_b, lp_token_program,
-                    associated_token_program: ctx.accounts.associated_token_program.to_account_info(),
-                    system_program: ctx.accounts.system_program.to_account_info(),
-                },
-            ),
-            curve.creator_fee_bps,
-        )?;
+        let pool = &mut amm.pool;
+        pool.mint_a = a;
+        pool.mint_b = b;
+        pool.vault_a = amm.vault_a.key();
+        pool.vault_b = amm.vault_b.key();
+        pool.lp_mint = amm.lp_mint.key();
+        pool.decimals_a = amm.mint_a.decimals;
+        pool.decimals_b = amm.mint_b.decimals;
+        pool.reserve_a = 0;
+        pool.reserve_b = 0;
+        pool.lp_supply = 0;
+        pool.creator = curve.creator;
+        pool.creator_fee_bps = curve.creator_fee_bps;
+        pool.creator_fees_a = 0;
+        pool.creator_fees_b = 0;
+        pool.bump = ctx.bumps.amm.pool;
 
         emit!(PoolOpened { mint: coin, pool: pool.key(), creator: curve.creator });
         Ok(())
     }
 
+    /// Graduation's last step: the curve's entire balance becomes the pool's first
+    /// deposit. The LP it earns is counted in lp_supply but NEVER MINTED, so no
+    /// token exists that could withdraw it. The reserves it backs are stranded
+    /// permanently, which is what PumpSwap's burned graduation LP does too.
     pub fn seed_pool(ctx: Context<SeedPool>) -> Result<()> {
         let (coin, bump) = {
             let c = &ctx.accounts.bonding_curve;
             c.require_prepared()?;
             (c.mint, c.bump)
         };
+        let pool = &mut ctx.accounts.pool;
+        require!(pool.lp_supply == 0, LaunchpadError::AlreadySeeded);
 
         let token_amount = ctx.accounts.curve_vault.amount;
         let sol_amount = ctx.accounts.curve_wsol.amount;
         require!(token_amount > 0 && sol_amount > 0, LaunchpadError::InsufficientReserves);
 
-        let a_is_coin = ctx.accounts.p.mint_a.key() == coin;
-        let (max_a, max_b) = if a_is_coin {
-            (token_amount, sol_amount)
-        } else {
-            (sol_amount, token_amount)
-        };
+        let coin_is_a = pool.mint_a == coin;
+        let (max_a, max_b) = if coin_is_a { (token_amount, sol_amount) } else { (sol_amount, token_amount) };
+        let (amount_a, amount_b, lp) = quote_deposit(0, 0, 0, max_a, max_b, 0)?;
 
-        let seeds: &[&[u8]] = &[BONDING_CURVE_SEED, coin.as_ref(), &[bump]];
-        let [pool, mint_a, mint_b, lp_mint, vault_a, vault_b] = ctx.accounts.p.infos();
-        let [token_program_a, token_program_b, lp_token_program] = ctx.accounts.tp.infos();
-        polyx_swap::cpi::add_liquidity(
-            CpiContext::new_with_signer(
-                ctx.accounts.polyx_swap_program.to_account_info(),
-                polyx_swap::cpi::accounts::Liquidity {
-                    pool: pool.clone(),
-                    mint_a, mint_b, lp_mint, vault_a, vault_b,
-                    user_a: ctx.accounts.user_a.to_account_info(),
-                    user_b: ctx.accounts.user_b.to_account_info(),
-                    user_lp: ctx.accounts.curve_lp.to_account_info(),
-                    pool_lp_locked: ctx.accounts.pool_lp_locked.to_account_info(),
-                    user: ctx.accounts.bonding_curve.to_account_info(),
-                    payer: ctx.accounts.payer.to_account_info(),
-                    token_program_a, token_program_b, lp_token_program,
-                    associated_token_program: ctx.accounts.associated_token_program.to_account_info(),
-                    system_program: ctx.accounts.system_program.to_account_info(),
-                },
-                &[seeds],
-            ),
-            max_a,
-            max_b,
-            0,
+        let curve_seeds: &[&[u8]] = &[BONDING_CURVE_SEED, coin.as_ref(), &[bump]];
+        let signer: &[&[&[u8]]] = &[curve_seeds];
+        let curve_ai = ctx.accounts.bonding_curve.to_account_info();
+        let (coin_prog, wsol_prog) = (
+            ctx.accounts.token_program_coin.to_account_info(),
+            ctx.accounts.token_program_wsol.to_account_info(),
+        );
+        let (src_coin, src_wsol) = (
+            ctx.accounts.curve_vault.to_account_info(),
+            ctx.accounts.curve_wsol.to_account_info(),
+        );
+        let (prog_a, prog_b, src_a, src_b) = if coin_is_a {
+            (coin_prog, wsol_prog, src_coin, src_wsol)
+        } else {
+            (wsol_prog, coin_prog, src_wsol, src_coin)
+        };
+        take_in(
+            &prog_a, &ctx.accounts.mint_a.to_account_info(), &src_a,
+            &ctx.accounts.vault_a.to_account_info(), &curve_ai, amount_a, pool.decimals_a, signer,
         )?;
+        take_in(
+            &prog_b, &ctx.accounts.mint_b.to_account_info(), &src_b,
+            &ctx.accounts.vault_b.to_account_info(), &curve_ai, amount_b, pool.decimals_b, signer,
+        )?;
+
+        pool.reserve_a = amount_a;
+        pool.reserve_b = amount_b;
+        pool.lp_supply = lp;
 
         let curve = &mut ctx.accounts.bonding_curve;
         curve.real_token_reserves = 0;
         curve.real_sol_reserves = 0;
 
-        emit!(Migrated { mint: coin, pool: pool.key(), token_amount, sol_amount });
+        emit!(Migrated { mint: coin, pool: ctx.accounts.pool.key(), token_amount, sol_amount });
         Ok(())
     }
+
+
+    pub fn create_pool(ctx: Context<CreatePool>, creator_fee_bps: u16) -> Result<()> {
+        require!(creator_fee_bps <= MAX_CREATOR_FEE_BPS, LaunchpadError::CreatorFeeTooHigh);
+        let (a, b) = (ctx.accounts.mint_a.key(), ctx.accounts.mint_b.key());
+        require!(a != b, LaunchpadError::IdenticalMints);
+        require!(a.to_bytes() < b.to_bytes(), LaunchpadError::MintsNotSorted);
+        // A launch coin's pool is opened by graduation and nothing else. Without
+        // this, anyone could open coin/wSOL first, name themselves creator at 5%,
+        // and seed_pool would pour the whole curve into their pool.
+        require!(
+            ctx.accounts.curve_a.data_is_empty() && ctx.accounts.curve_b.data_is_empty(),
+            LaunchpadError::LaunchCoinPool
+        );
+
+        let pool = &mut ctx.accounts.pool;
+        pool.mint_a = a;
+        pool.mint_b = b;
+        pool.vault_a = ctx.accounts.vault_a.key();
+        pool.vault_b = ctx.accounts.vault_b.key();
+        pool.lp_mint = ctx.accounts.lp_mint.key();
+        pool.decimals_a = ctx.accounts.mint_a.decimals;
+        pool.decimals_b = ctx.accounts.mint_b.decimals;
+        pool.reserve_a = 0;
+        pool.reserve_b = 0;
+        pool.lp_supply = 0;
+        pool.creator = ctx.accounts.creator.key();
+        pool.creator_fee_bps = creator_fee_bps;
+        pool.creator_fees_a = 0;
+        pool.creator_fees_b = 0;
+        pool.bump = ctx.bumps.pool;
+
+        emit!(PoolCreated { pool: pool.key(), mint_a: a, mint_b: b, creator: pool.creator, creator_fee_bps });
+        Ok(())
+    }
+
+    pub fn add_liquidity(ctx: Context<Liquidity>, max_a: u64, max_b: u64, min_lp: u64) -> Result<()> {
+        require!(max_a > 0 && max_b > 0, LaunchpadError::ZeroAmount);
+        let (reserve_a, reserve_b, lp_supply) = {
+            let p = &ctx.accounts.pool;
+            (p.reserve_a, p.reserve_b, p.lp_supply)
+        };
+
+        let (amount_a, amount_b, lp) = quote_deposit(reserve_a, reserve_b, lp_supply, max_a, max_b, min_lp)?;
+
+        let user_ai = ctx.accounts.user.to_account_info();
+        take_in(
+            &ctx.accounts.token_program_a.to_account_info(),
+            &ctx.accounts.mint_a.to_account_info(),
+            &ctx.accounts.user_a.to_account_info(),
+            &ctx.accounts.vault_a.to_account_info(),
+            &user_ai, amount_a, ctx.accounts.pool.decimals_a, &[],
+        )?;
+        take_in(
+            &ctx.accounts.token_program_b.to_account_info(),
+            &ctx.accounts.mint_b.to_account_info(),
+            &ctx.accounts.user_b.to_account_info(),
+            &ctx.accounts.vault_b.to_account_info(),
+            &user_ai, amount_b, ctx.accounts.pool.decimals_b, &[],
+        )?;
+
+        // The first deposit's MIN_LIQUIDITY is never minted: it is counted in
+        // lp_supply but exists nowhere, so it is burned by construction and the
+        // first depositor's share is simply (lp - MIN) / lp.
+        let to_user = if lp_supply == 0 { lp - MIN_LIQUIDITY } else { lp };
+        let pool_key = ctx.accounts.pool.key();
+        let bump = ctx.accounts.pool.bump;
+        let mint_a_key = ctx.accounts.pool.mint_a;
+        let mint_b_key = ctx.accounts.pool.mint_b;
+        let seeds: &[&[u8]] = &[POOL_SEED, mint_a_key.as_ref(), mint_b_key.as_ref(), &[bump]];
+
+        mint_lp(
+            &ctx.accounts.lp_token_program.to_account_info(),
+            &ctx.accounts.lp_mint.to_account_info(),
+            &ctx.accounts.user_lp.to_account_info(),
+            &ctx.accounts.pool.to_account_info(),
+            seeds, to_user,
+        )?;
+
+        let pool = &mut ctx.accounts.pool;
+        pool.reserve_a = add(pool.reserve_a, amount_a)?;
+        pool.reserve_b = add(pool.reserve_b, amount_b)?;
+        pool.lp_supply = add(pool.lp_supply, lp)?;
+
+        emit!(LiquidityChanged {
+            pool: pool_key, user: ctx.accounts.user.key(), is_deposit: true,
+            amount_a, amount_b, lp_amount: lp,
+            reserve_a: pool.reserve_a, reserve_b: pool.reserve_b,
+        });
+        Ok(())
+    }
+
+    pub fn remove_liquidity(ctx: Context<Liquidity>, lp_amount: u64, min_a: u64, min_b: u64) -> Result<()> {
+        require!(lp_amount > 0, LaunchpadError::ZeroAmount);
+        let (reserve_a, reserve_b, lp_supply, bump, mint_a_key, mint_b_key) = {
+            let p = &ctx.accounts.pool;
+            (p.reserve_a, p.reserve_b, p.lp_supply, p.bump, p.mint_a, p.mint_b)
+        };
+        require!(lp_supply > 0, LaunchpadError::EmptyPool);
+        require!(lp_amount <= lp_supply - MIN_LIQUIDITY, LaunchpadError::InsufficientLiquidity);
+
+        let amount_a = math::mul_div_floor(lp_amount, reserve_a, lp_supply).ok_or(LaunchpadError::MathOverflow)?;
+        let amount_b = math::mul_div_floor(lp_amount, reserve_b, lp_supply).ok_or(LaunchpadError::MathOverflow)?;
+        require!(amount_a > 0 && amount_b > 0, LaunchpadError::ZeroAmount);
+        require!(amount_a >= min_a && amount_b >= min_b, LaunchpadError::SlippageExceeded);
+
+        burn(
+            CpiContext::new(
+                ctx.accounts.lp_token_program.to_account_info(),
+                Burn {
+                    mint: ctx.accounts.lp_mint.to_account_info(),
+                    from: ctx.accounts.user_lp.to_account_info(),
+                    authority: ctx.accounts.user.to_account_info(),
+                },
+            ),
+            lp_amount,
+        )?;
+
+        let seeds: &[&[u8]] = &[POOL_SEED, mint_a_key.as_ref(), mint_b_key.as_ref(), &[bump]];
+        let pool_ai = ctx.accounts.pool.to_account_info();
+        pay_out(
+            &ctx.accounts.token_program_a.to_account_info(),
+            &ctx.accounts.mint_a.to_account_info(),
+            &ctx.accounts.vault_a.to_account_info(),
+            &ctx.accounts.user_a.to_account_info(),
+            &pool_ai, amount_a, ctx.accounts.pool.decimals_a, seeds,
+        )?;
+        pay_out(
+            &ctx.accounts.token_program_b.to_account_info(),
+            &ctx.accounts.mint_b.to_account_info(),
+            &ctx.accounts.vault_b.to_account_info(),
+            &ctx.accounts.user_b.to_account_info(),
+            &pool_ai, amount_b, ctx.accounts.pool.decimals_b, seeds,
+        )?;
+
+        let pool_key = ctx.accounts.pool.key();
+        let pool = &mut ctx.accounts.pool;
+        pool.reserve_a = sub(pool.reserve_a, amount_a)?;
+        pool.reserve_b = sub(pool.reserve_b, amount_b)?;
+        pool.lp_supply = sub(pool.lp_supply, lp_amount)?;
+
+        emit!(LiquidityChanged {
+            pool: pool_key, user: ctx.accounts.user.key(), is_deposit: false,
+            amount_a, amount_b, lp_amount,
+            reserve_a: pool.reserve_a, reserve_b: pool.reserve_b,
+        });
+        Ok(())
+    }
+
+    pub fn swap(ctx: Context<Swap>, amount_in: u64, min_amount_out: u64, a_to_b: bool) -> Result<()> {
+        require!(amount_in > 0, LaunchpadError::ZeroAmount);
+        let (reserve_a, reserve_b, fee_bps, bump, mint_a_key, mint_b_key, dec_a, dec_b) = {
+            let p = &ctx.accounts.pool;
+            (p.reserve_a, p.reserve_b, p.creator_fee_bps, p.bump, p.mint_a, p.mint_b, p.decimals_a, p.decimals_b)
+        };
+        let (reserve_in, reserve_out) = if a_to_b { (reserve_a, reserve_b) } else { (reserve_b, reserve_a) };
+        require!(reserve_in > 0 && reserve_out > 0, LaunchpadError::EmptyPool);
+
+        let (amount_out, fee, lp_fee) = math::quote(amount_in, reserve_in, reserve_out, fee_bps)
+            .ok_or(LaunchpadError::MathOverflow)?;
+        // Everything but the creator's cut stays in the vault. The LP fee is
+        // inside this and is NOT priced against, so k grows and each LP token
+        // is worth more afterwards. That is the whole payment mechanism.
+        let net_in = sub(amount_in, fee)?;
+        require!(net_in > 0, LaunchpadError::ZeroAmount);
+        require!(amount_out > 0, LaunchpadError::InsufficientLiquidity);
+        require!(amount_out < reserve_out, LaunchpadError::InsufficientLiquidity);
+        require!(amount_out >= min_amount_out, LaunchpadError::SlippageExceeded);
+
+        let side_a = Side {
+            prog: ctx.accounts.token_program_a.to_account_info(),
+            mint: ctx.accounts.mint_a.to_account_info(),
+            user: ctx.accounts.user_a.to_account_info(),
+            vault: ctx.accounts.vault_a.to_account_info(),
+            decimals: dec_a,
+        };
+        let side_b = Side {
+            prog: ctx.accounts.token_program_b.to_account_info(),
+            mint: ctx.accounts.mint_b.to_account_info(),
+            user: ctx.accounts.user_b.to_account_info(),
+            vault: ctx.accounts.vault_b.to_account_info(),
+            decimals: dec_b,
+        };
+        let (src, dst) = if a_to_b { (&side_a, &side_b) } else { (&side_b, &side_a) };
+
+        take_in(
+            &src.prog, &src.mint, &src.user, &src.vault,
+            &ctx.accounts.user.to_account_info(), amount_in, src.decimals, &[],
+        )?;
+
+        let seeds: &[&[u8]] = &[POOL_SEED, mint_a_key.as_ref(), mint_b_key.as_ref(), &[bump]];
+        pay_out(
+            &dst.prog, &dst.mint, &dst.vault, &dst.user,
+            &ctx.accounts.pool.to_account_info(), amount_out, dst.decimals, seeds,
+        )?;
+
+        let pool_key = ctx.accounts.pool.key();
+        let pool = &mut ctx.accounts.pool;
+        if a_to_b {
+            pool.reserve_a = add(pool.reserve_a, net_in)?;
+            pool.reserve_b = sub(pool.reserve_b, amount_out)?;
+            pool.creator_fees_a = add(pool.creator_fees_a, fee)?;
+        } else {
+            pool.reserve_b = add(pool.reserve_b, net_in)?;
+            pool.reserve_a = sub(pool.reserve_a, amount_out)?;
+            pool.creator_fees_b = add(pool.creator_fees_b, fee)?;
+        }
+
+        emit!(Swapped {
+            pool: pool_key, user: ctx.accounts.user.key(), a_to_b,
+            amount_in, amount_out, creator_fee: fee, lp_fee,
+            reserve_a: pool.reserve_a, reserve_b: pool.reserve_b,
+        });
+        Ok(())
+    }
+
+    pub fn claim_creator_fees(ctx: Context<ClaimFees>) -> Result<()> {
+        let (fees_a, fees_b, bump, mint_a_key, mint_b_key, dec_a, dec_b) = {
+            let p = &ctx.accounts.pool;
+            (p.creator_fees_a, p.creator_fees_b, p.bump, p.mint_a, p.mint_b, p.decimals_a, p.decimals_b)
+        };
+        require!(fees_a > 0 || fees_b > 0, LaunchpadError::NoFeesToClaim);
+        let seeds: &[&[u8]] = &[POOL_SEED, mint_a_key.as_ref(), mint_b_key.as_ref(), &[bump]];
+
+        let pool_ai = ctx.accounts.pool.to_account_info();
+        pay_out(
+            &ctx.accounts.token_program_a.to_account_info(),
+            &ctx.accounts.mint_a.to_account_info(),
+            &ctx.accounts.vault_a.to_account_info(),
+            &ctx.accounts.creator_a.to_account_info(),
+            &pool_ai, fees_a, dec_a, seeds,
+        )?;
+        pay_out(
+            &ctx.accounts.token_program_b.to_account_info(),
+            &ctx.accounts.mint_b.to_account_info(),
+            &ctx.accounts.vault_b.to_account_info(),
+            &ctx.accounts.creator_b.to_account_info(),
+            &pool_ai, fees_b, dec_b, seeds,
+        )?;
+
+        let pool_key = ctx.accounts.pool.key();
+        let pool = &mut ctx.accounts.pool;
+        pool.creator_fees_a = 0;
+        pool.creator_fees_b = 0;
+        emit!(FeesClaimed { pool: pool_key, creator: pool.creator, amount_a: fees_a, amount_b: fees_b });
+        Ok(())
+    }
+
 }
 
 pub const GLOBAL_SEED: &[u8] = b"global";
 pub const BONDING_CURVE_SEED: &[u8] = b"bonding_curve";
-pub const POOL_SEED: &[u8] = b"pool";
 
-fn add(a: u64, b: u64) -> Result<u64> {
-    a.checked_add(b).ok_or(LaunchpadError::MathOverflow.into())
-}
-fn sub(a: u64, b: u64) -> Result<u64> {
-    a.checked_sub(b).ok_or(LaunchpadError::MathOverflow.into())
-}
 
 pub mod curve {
     pub fn tokens_out_for_sol_in(sol_in: u64, virtual_sol: u64, virtual_token: u64, real_token: u64) -> Option<u64> {
@@ -647,94 +899,22 @@ pub struct PrepareMigration<'info> {
     pub system_program: Program<'info, System>,
 }
 
-/// Pass-through accounts for `polyx_swap::create_pool`. They are unchecked here
-/// on purpose: PolyxSwap's own `CreatePool` constraints validate every one of
-/// The PolyxSwap accounts both graduation steps pass straight through. Declared
-/// once: they are unchecked here because PolyxSwap's own constraints validate
-/// every one of them when the CPI runs, and a second copy of those checks would
-/// only be a second place to get them wrong.
-#[derive(Accounts)]
-pub struct SwapPool<'info> {
-    /// CHECK: validated by PolyxSwap.
-    #[account(mut)]
-    pub pool: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    pub mint_a: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    pub mint_b: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    #[account(mut)]
-    pub lp_mint: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    #[account(mut)]
-    pub vault_a: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    #[account(mut)]
-    pub vault_b: UncheckedAccount<'info>,
-}
-
-impl<'info> SwapPool<'info> {
-    fn infos(&self) -> [AccountInfo<'info>; 6] {
-        [
-            self.pool.to_account_info(),
-            self.mint_a.to_account_info(),
-            self.mint_b.to_account_info(),
-            self.lp_mint.to_account_info(),
-            self.vault_a.to_account_info(),
-            self.vault_b.to_account_info(),
-        ]
-    }
-}
-
-#[derive(Accounts)]
-pub struct SwapTokenPrograms<'info> {
-    /// CHECK: validated by PolyxSwap.
-    pub token_program_a: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    pub token_program_b: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    pub lp_token_program: UncheckedAccount<'info>,
-}
-
-impl<'info> SwapTokenPrograms<'info> {
-    fn infos(&self) -> [AccountInfo<'info>; 3] {
-        [
-            self.token_program_a.to_account_info(),
-            self.token_program_b.to_account_info(),
-            self.lp_token_program.to_account_info(),
-        ]
-    }
-}
-
+/// Opens the coin/wSOL pool. Reuses CreatePool, so a graduated pool is created
+/// under exactly the same constraints as any other pool.
 #[derive(Accounts)]
 pub struct OpenPool<'info> {
     #[account(seeds = [BONDING_CURVE_SEED, bonding_curve.mint.as_ref()], bump = bonding_curve.bump)]
     pub bonding_curve: Box<Account<'info, BondingCurve>>,
-
-    pub p: SwapPool<'info>,
-    /// CHECK: address-constrained; recorded by PolyxSwap, never read here.
-    #[account(address = bonding_curve.creator)]
-    pub creator: UncheckedAccount<'info>,
-
-    #[account(mut)]
-    pub payer: Signer<'info>,
-
-    pub tp: SwapTokenPrograms<'info>,
-    pub associated_token_program: Program<'info, AssociatedToken>,
-    pub system_program: Program<'info, System>,
-    pub polyx_swap_program: Program<'info, polyx_swap::program::PolyxSwap>,
+    /// The pool to open. `creator` is recorded from the curve, not signed for.
+    pub amm: CreatePool<'info>,
 }
 
 #[derive(Accounts)]
 pub struct SeedPool<'info> {
-    #[account(
-        mut, seeds = [BONDING_CURVE_SEED, bonding_curve.mint.as_ref()], bump = bonding_curve.bump,
-    )]
+    #[account(mut, seeds = [BONDING_CURVE_SEED, bonding_curve.mint.as_ref()], bump = bonding_curve.bump)]
     pub bonding_curve: Box<Account<'info, BondingCurve>>,
     #[account(address = bonding_curve.mint)]
     pub mint: Box<InterfaceAccount<'info, Mint>>,
-
-    // Typed, because the deposit amounts are read off them.
     #[account(
         mut,
         associated_token::mint = mint,
@@ -751,33 +931,253 @@ pub struct SeedPool<'info> {
         associated_token::token_program = token_program_wsol,
     )]
     pub curve_wsol: Box<InterfaceAccount<'info, TokenAccount>>,
-
-    pub p: SwapPool<'info>,
-    /// CHECK: validated by PolyxSwap (token::authority = user).
+    #[account(
+        mut,
+        seeds = [POOL_SEED, pool.mint_a.as_ref(), pool.mint_b.as_ref()], bump = pool.bump,
+        has_one = mint_a, has_one = mint_b, has_one = vault_a, has_one = vault_b,
+    )]
+    pub pool: Box<Account<'info, Pool>>,
+    pub mint_a: Box<InterfaceAccount<'info, Mint>>,
+    pub mint_b: Box<InterfaceAccount<'info, Mint>>,
     #[account(mut)]
-    pub user_a: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap (token::authority = user).
+    pub vault_a: Box<InterfaceAccount<'info, TokenAccount>>,
     #[account(mut)]
-    pub user_b: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap as the curve's ATA for lp_mint.
-    #[account(mut)]
-    pub curve_lp: UncheckedAccount<'info>,
-    /// CHECK: validated by PolyxSwap.
-    #[account(mut)]
-    pub pool_lp_locked: UncheckedAccount<'info>,
-
+    pub vault_b: Box<InterfaceAccount<'info, TokenAccount>>,
     #[account(mut)]
     pub payer: Signer<'info>,
-
     /// Token program the coin's mint lives on (Token-2022 for our launches).
     pub token_program_coin: Program<'info, Token2022>,
     /// Token program wrapped SOL lives on (legacy SPL Token).
     pub token_program_wsol: Program<'info, Token>,
-    pub tp: SwapTokenPrograms<'info>,
     pub associated_token_program: Program<'info, AssociatedToken>,
     pub system_program: Program<'info, System>,
-    pub polyx_swap_program: Program<'info, polyx_swap::program::PolyxSwap>,
 }
+
+#[derive(Accounts)]
+pub struct CreatePool<'info> {
+    #[account(
+        init, payer = payer, space = Pool::LEN,
+        seeds = [POOL_SEED, mint_a.key().as_ref(), mint_b.key().as_ref()], bump
+    )]
+    pub pool: Box<Account<'info, Pool>>,
+
+    pub mint_a: Box<InterfaceAccount<'info, Mint>>,
+    pub mint_b: Box<InterfaceAccount<'info, Mint>>,
+
+    #[account(
+        init, payer = payer,
+        mint::decimals = 6, mint::authority = pool, mint::token_program = lp_token_program,
+        seeds = [LP_MINT_SEED, pool.key().as_ref()], bump
+    )]
+    pub lp_mint: Box<InterfaceAccount<'info, Mint>>,
+
+    #[account(
+        init, payer = payer,
+        associated_token::mint = mint_a, associated_token::authority = pool,
+        associated_token::token_program = token_program_a,
+    )]
+    pub vault_a: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(
+        init, payer = payer,
+        associated_token::mint = mint_b, associated_token::authority = pool,
+        associated_token::token_program = token_program_b,
+    )]
+    pub vault_b: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    /// Recorded as the pool's fee payee. Not a signer: see create_pool.
+    /// CHECK: stored only; never read from or written to.
+    pub creator: UncheckedAccount<'info>,
+    #[account(mut)]
+    pub payer: Signer<'info>,
+
+    pub token_program_a: Interface<'info, TokenInterface>,
+    pub token_program_b: Interface<'info, TokenInterface>,
+    pub lp_token_program: Interface<'info, TokenInterface>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
+    /// CHECK: seeds-constrained; create_pool requires it to be empty.
+    #[account(seeds = [BONDING_CURVE_SEED, mint_a.key().as_ref()], bump)]
+    pub curve_a: UncheckedAccount<'info>,
+    /// CHECK: seeds-constrained; create_pool requires it to be empty.
+    #[account(seeds = [BONDING_CURVE_SEED, mint_b.key().as_ref()], bump)]
+    pub curve_b: UncheckedAccount<'info>,
+}
+
+#[derive(Accounts)]
+pub struct Liquidity<'info> {
+    #[account(
+        mut, seeds = [POOL_SEED, pool.mint_a.as_ref(), pool.mint_b.as_ref()], bump = pool.bump,
+        has_one = mint_a, has_one = mint_b, has_one = lp_mint,
+        has_one = vault_a, has_one = vault_b,
+    )]
+    pub pool: Box<Account<'info, Pool>>,
+
+    pub mint_a: Box<InterfaceAccount<'info, Mint>>,
+    pub mint_b: Box<InterfaceAccount<'info, Mint>>,
+    #[account(mut)]
+    pub lp_mint: Box<InterfaceAccount<'info, Mint>>,
+
+    #[account(mut)]
+    pub vault_a: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(mut)]
+    pub vault_b: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    #[account(mut, token::mint = mint_a, token::authority = user)]
+    pub user_a: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(mut, token::mint = mint_b, token::authority = user)]
+    pub user_b: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(
+        init_if_needed, payer = payer,
+        associated_token::mint = lp_mint, associated_token::authority = user,
+        associated_token::token_program = lp_token_program,
+    )]
+    pub user_lp: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    pub user: Signer<'info>,
+    /// Pays rent for any account this instruction has to create. Split from
+    /// `user` so a PDA depositor never has to dip into its own rent exemption.
+    #[account(mut)]
+    pub payer: Signer<'info>,
+
+    pub token_program_a: Interface<'info, TokenInterface>,
+    pub token_program_b: Interface<'info, TokenInterface>,
+    pub lp_token_program: Interface<'info, TokenInterface>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
+}
+
+#[derive(Accounts)]
+pub struct Swap<'info> {
+    #[account(
+        mut, seeds = [POOL_SEED, pool.mint_a.as_ref(), pool.mint_b.as_ref()], bump = pool.bump,
+        has_one = mint_a, has_one = mint_b, has_one = vault_a, has_one = vault_b,
+    )]
+    pub pool: Box<Account<'info, Pool>>,
+
+    pub mint_a: Box<InterfaceAccount<'info, Mint>>,
+    pub mint_b: Box<InterfaceAccount<'info, Mint>>,
+
+    #[account(mut)]
+    pub vault_a: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(mut)]
+    pub vault_b: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    #[account(mut, token::mint = mint_a, token::authority = user)]
+    pub user_a: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(mut, token::mint = mint_b, token::authority = user)]
+    pub user_b: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    pub user: Signer<'info>,
+
+    pub token_program_a: Interface<'info, TokenInterface>,
+    pub token_program_b: Interface<'info, TokenInterface>,
+}
+
+#[derive(Accounts)]
+pub struct ClaimFees<'info> {
+    #[account(
+        mut, seeds = [POOL_SEED, pool.mint_a.as_ref(), pool.mint_b.as_ref()], bump = pool.bump,
+        has_one = mint_a, has_one = mint_b, has_one = vault_a, has_one = vault_b,
+    )]
+    pub pool: Box<Account<'info, Pool>>,
+
+    pub mint_a: Box<InterfaceAccount<'info, Mint>>,
+    pub mint_b: Box<InterfaceAccount<'info, Mint>>,
+
+    #[account(mut)]
+    pub vault_a: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(mut)]
+    pub vault_b: Box<InterfaceAccount<'info, TokenAccount>>,
+
+    #[account(
+        init_if_needed, payer = payer,
+        associated_token::mint = mint_a, associated_token::authority = creator,
+        associated_token::token_program = token_program_a,
+    )]
+    pub creator_a: Box<InterfaceAccount<'info, TokenAccount>>,
+    #[account(
+        init_if_needed, payer = payer,
+        associated_token::mint = mint_b, associated_token::authority = creator,
+        associated_token::token_program = token_program_b,
+    )]
+    pub creator_b: Box<InterfaceAccount<'info, TokenAccount>>,
+    /// CHECK: address-constrained to the pool's creator; receives tokens only.
+    #[account(address = pool.creator)]
+    pub creator: UncheckedAccount<'info>,
+
+    #[account(mut)]
+    pub payer: Signer<'info>,
+
+    pub token_program_a: Interface<'info, TokenInterface>,
+    pub token_program_b: Interface<'info, TokenInterface>,
+    pub associated_token_program: Program<'info, AssociatedToken>,
+    pub system_program: Program<'info, System>,
+}
+
+#[account]
+pub struct Pool {
+    pub mint_a: Pubkey,
+    pub mint_b: Pubkey,
+    pub vault_a: Pubkey,
+    pub vault_b: Pubkey,
+    pub lp_mint: Pubkey,
+    pub reserve_a: u64,
+    pub reserve_b: u64,
+    pub lp_supply: u64,
+    pub creator: Pubkey,
+    pub creator_fees_a: u64,
+    pub creator_fees_b: u64,
+    pub creator_fee_bps: u16,
+    pub decimals_a: u8,
+    pub decimals_b: u8,
+    pub bump: u8,
+}
+impl Pool {
+    pub const LEN: usize = 8 + 32 * 6 + 8 * 5 + 2 + 1 + 1 + 1;
+}
+
+#[event]
+pub struct PoolCreated {
+    pub pool: Pubkey,
+    pub mint_a: Pubkey,
+    pub mint_b: Pubkey,
+    pub creator: Pubkey,
+    pub creator_fee_bps: u16,
+}
+
+#[event]
+pub struct LiquidityChanged {
+    pub pool: Pubkey,
+    pub user: Pubkey,
+    pub is_deposit: bool,
+    pub amount_a: u64,
+    pub amount_b: u64,
+    pub lp_amount: u64,
+    pub reserve_a: u64,
+    pub reserve_b: u64,
+}
+
+#[event]
+pub struct Swapped {
+    pub pool: Pubkey,
+    pub user: Pubkey,
+    pub a_to_b: bool,
+    pub amount_in: u64,
+    pub amount_out: u64,
+    pub creator_fee: u64,
+    pub lp_fee: u64,
+    pub reserve_a: u64,
+    pub reserve_b: u64,
+}
+
+#[event]
+pub struct FeesClaimed {
+    pub pool: Pubkey,
+    pub creator: Pubkey,
+    pub amount_a: u64,
+    pub amount_b: u64,
+}
+
 
 #[account]
 pub struct Global {
@@ -896,6 +1296,22 @@ pub enum LaunchpadError {
     BadParams,
     #[msg("Graduation threshold must sit just under the curve's sellout point")]
     GraduationOffCurve,
+    #[msg("Pool has no liquidity")]
+    EmptyPool,
+    #[msg("Not enough liquidity in the pool for this trade")]
+    InsufficientLiquidity,
+    #[msg("Deposit is too small to mint any LP")]
+    InsufficientLiquidityMinted,
+    #[msg("A pool needs two different mints")]
+    IdenticalMints,
+    #[msg("mint_a must sort before mint_b; pass the pair in canonical order")]
+    MintsNotSorted,
+    #[msg("No creator fees have accrued")]
+    NoFeesToClaim,
+    #[msg("This pool already holds liquidity")]
+    AlreadySeeded,
+    #[msg("A Polyx launch coin's pool can only be opened by graduation")]
+    LaunchCoinPool,
 }
 
 #[cfg(test)]

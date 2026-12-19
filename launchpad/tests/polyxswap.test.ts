@@ -11,7 +11,7 @@ import {
 import { assert } from "chai";
 
 anchor.setProvider(anchor.AnchorProvider.env());
-const swap: any = (anchor.workspace as any).PolyxSwap;
+const swap: any = (anchor.workspace as any).PolyxLaunchpad;
 const provider = anchor.getProvider() as anchor.AnchorProvider;
 const connection = provider.connection;
 const me = provider.wallet.publicKey;
@@ -46,7 +46,6 @@ describe("polyxswap", () => {
   const liquidityAccounts = () => ({
     pool, mintA, mintB, lpMint, vaultA, vaultB,
     userA: myA, userB: myB, userLp: myLp,
-    poolLpLocked: ata(lpMint, pool),
     user: me,
     payer: me,
     tokenProgramA: TOKEN_PROGRAM_ID,
@@ -176,7 +175,7 @@ describe("polyxswap", () => {
     assert.equal(p.lpSupply.toString(), "0");
   });
 
-  it("takes the first deposit as given and burns the minimum to the pool", async () => {
+  it("takes the first deposit as given and never mints the minimum", async () => {
     const a = 100_000 * UNIT;
     const b = 400_000 * UNIT;
     await swap.methods
@@ -191,9 +190,9 @@ describe("polyxswap", () => {
     const expectedLp = 200_000 * UNIT;
     assert.equal(p.lpSupply.toString(), expectedLp.toString());
 
-    const locked = await connection.getTokenAccountBalance(ata(lpMint, pool));
-    assert.equal(locked.value.amount, MIN_LIQUIDITY.toString(),
-      "MIN_LIQUIDITY must be held by the pool, where nothing can redeem it");
+    const supply = await connection.getTokenSupply(lpMint);
+    assert.equal(supply.value.amount, (expectedLp - MIN_LIQUIDITY).toString(),
+      "MIN_LIQUIDITY is counted in lp_supply but never minted, so no token can redeem it");
     const mine = await connection.getTokenAccountBalance(myLp);
     assert.equal(mine.value.amount, (expectedLp - MIN_LIQUIDITY).toString(),
       "the depositor gets the rest, and lp_supply covers both");

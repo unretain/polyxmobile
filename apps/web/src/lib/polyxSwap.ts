@@ -20,7 +20,7 @@ import { deriveKeypairFromMnemonic } from "./mobileWallet";
 import { LAUNCHPAD_RPC, LAUNCHPAD_CLUSTER, isLaunchpadMainnet } from "./polyxLaunchpad";
 
 export const POLYX_SWAP_PROGRAM_ID = new PublicKey(
-  process.env.NEXT_PUBLIC_POLYX_SWAP_PROGRAM || "95FPuPeiECjEgNNPpix3gf6Q6FyBesidGm9yos7szFA"
+  process.env.NEXT_PUBLIC_POLYX_SWAP_PROGRAM || "CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4"
 );
 
 export const SWAP_RPC = LAUNCHPAD_RPC;
@@ -224,6 +224,9 @@ const ro = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: false 
 const rw = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: true });
 const sg = (pubkey: PublicKey, isWritable = true) => ({ pubkey, isSigner: true, isWritable });
 
+const curvePda = (mint: PublicKey) =>
+  PublicKey.findProgramAddressSync([Buffer.from("bonding_curve"), mint.toBuffer()], POLYX_SWAP_PROGRAM_ID)[0];
+
 const poolMetas = (c: PairContext) =>
   [rw(c.pool), ro(c.mintA), ro(c.mintB), rw(c.lpMint), rw(c.vaultA), rw(c.vaultB)];
 const tpMetas = (c: PairContext) => [ro(c.programA), ro(c.programB), ro(TOKEN_PROGRAM_ID)];
@@ -251,7 +254,6 @@ function liquidityKeys(
   return [
     ...poolMetas(c),
     rw(userA), rw(userB), rw(userLp),
-    rw(ata(c.lpMint, c.pool, TOKEN_PROGRAM_ID, true)),
     sg(user, false), sg(payer),
     ...tpMetas(c),
     ...tailMetas,
@@ -455,6 +457,9 @@ export async function createPool(
           sg(wallet.publicKey),
           ...tpMetas(c),
           ...tailMetas,
+          // The program refuses a pool for a Polyx launch coin; these let it check.
+          ro(curvePda(c.mintA)),
+          ro(curvePda(c.mintB)),
         ],
         data: Buffer.concat([DISC.createPool, u16(bps)]),
       })
