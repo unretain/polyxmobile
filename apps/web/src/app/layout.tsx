@@ -3,6 +3,7 @@ import { Inter } from "next/font/google";
 import { ToastProvider } from "@/components/ui/Toast";
 import { DemoInterceptor } from "@/components/DemoInterceptor";
 import { Splash } from "@/components/layout/Splash";
+import { FeelProvider } from "@/components/FeelProvider";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
@@ -87,6 +88,7 @@ export default function RootLayout({
         />
       </head>
       <body className={`${inter.variable} font-sans`}>
+        <FeelProvider />
         <DemoInterceptor />
         <Splash />
         <ToastProvider>{children}</ToastProvider>

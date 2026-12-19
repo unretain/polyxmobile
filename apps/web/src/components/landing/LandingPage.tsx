@@ -14,6 +14,7 @@ import { MiniCandlestickChart } from "@/components/charts/MiniCandlestickChart";
 import { PriceTicker } from "@/components/layout/PriceTicker";
 import type { OHLCV } from "@/stores/pulseStore";
 import { MAJORS, type MajorQuote } from "@/lib/majors";
+import { feel } from "@/lib/feel";
 
 // Background component with theme support
 function StarBackground({ isDark }: { isDark: boolean }) {
@@ -115,7 +116,7 @@ function MajorsPanel({ isDark, onOpen }: { isDark: boolean; onOpen: (address: st
                 hold.current.timer = setTimeout(() => {
                   hold.current.fired = true;
                   setSelected(m.symbol);
-                  navigator.vibrate?.(8);
+                  feel("press");
                 }, HOLD_MS);
               }}
               onPointerMove={(e) => {

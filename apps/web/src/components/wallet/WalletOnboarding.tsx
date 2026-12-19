@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Copy, Check, Eye, EyeOff, ChevronRight, AlertTriangle, Download, Plus } from "lucide-react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
+import { feel } from "@/lib/feel";
 import { generateWalletWithMnemonic, formatMnemonicForDisplay, deriveKeypairFromMnemonic, validateMnemonic } from "@/lib/mobileWallet";
 
 interface WalletOnboardingProps {
@@ -129,6 +130,13 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
     if (/\s$/.test(value) && parts.length === 1) importRefs.current[i + 1]?.focus();
   };
   const [importError, setImportError] = useState("");
+  useEffect(() => { if (importError) feel("error"); }, [importError]);
+  // Land the success tap as the swirl closes and the check draws (globals.css timings).
+  useEffect(() => {
+    if (step !== "complete") return;
+    const t = setTimeout(() => feel("success"), 1000);
+    return () => clearTimeout(t);
+  }, [step]);
   const [importing, setImporting] = useState(false);
 
   // Register wallet with backend (encrypted storage)

@@ -10,6 +10,7 @@ import { Loader2, RefreshCw, RotateCcw, Pencil, X } from "lucide-react";
 import { useThemeStore } from "@/stores/themeStore";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/utils";
+import { feel, noteTrade } from "@/lib/feel";
 import { executeSwap as executeClientSwap, executeClientPumpSwap, getPriorityFeeSol, setPriorityFeeSol } from "@/lib/mobileSwap";
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
@@ -177,6 +178,9 @@ export function SwapWidget({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [isBuy, setIsBuy] = useState(true);
+  // A landed trade gets the success haptic + chime; a failure buzzes.
+  useEffect(() => { if (success) { feel("success"); noteTrade(); } }, [success]);
+  useEffect(() => { if (error) feel("error"); }, [error]);
   const [tradingSource, setTradingSource] = useState<"jupiter" | "pumpfun" | null>(null);
   // Sell mode: percentage vs absolute amount toggle
   const [sellMode, setSellMode] = useState<"percent" | "amount">("percent");
