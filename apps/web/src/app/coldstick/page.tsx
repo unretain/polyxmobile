@@ -444,9 +444,6 @@ export default function ThreeXWalletPage() {
                 <Nfc className="w-10 h-10 text-[#D4785A]" />
               </div>
               <h2 className="text-2xl font-bold mb-2">3x Wallet</h2>
-              <p className={`text-sm ${isDark ? "text-white/60" : "text-gray-500"}`}>
-                Access your Polyx 3x cold storage wallet
-              </p>
             </div>
 
             <div className="space-y-3">
@@ -533,9 +530,6 @@ export default function ThreeXWalletPage() {
                 <Lock className="w-8 h-8 text-[#D4785A]" />
               </div>
               <h2 className="text-xl font-bold mb-2">Set Passphrase</h2>
-              <p className={`text-sm ${isDark ? "text-white/60" : "text-gray-500"}`}>
-                This passphrase encrypts your private key
-              </p>
             </div>
 
             <div className={`rounded-xl border p-4 ${cardClass}`}>
@@ -596,14 +590,6 @@ export default function ThreeXWalletPage() {
               )}
             </div>
 
-            <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-xl p-4">
-              <div className="flex items-start gap-3">
-                <AlertTriangle className="w-5 h-5 text-yellow-400 flex-shrink-0" />
-                <p className="text-sm text-yellow-400">
-                  Remember this passphrase! Without it, you cannot access your funds.
-                </p>
-              </div>
-            </div>
 
             <button
               onClick={handleConfirmPassphrase}
@@ -662,24 +648,8 @@ export default function ThreeXWalletPage() {
                 <Check className="w-10 h-10 text-green-500" />
               </div>
               <h2 className="text-2xl font-bold mb-2">Wallet Created!</h2>
-              <p className={`text-sm ${isDark ? "text-white/60" : "text-gray-500"}`}>
-                Your wallet is now stored on your NFC sticker
-              </p>
             </div>
 
-            <div className="bg-yellow-500/10 border border-yellow-500/30 rounded-xl p-4">
-              <div className="flex items-start gap-3">
-                <AlertTriangle className="w-5 h-5 text-yellow-400 flex-shrink-0" />
-                <div>
-                  <p className="text-sm text-yellow-400 font-medium mb-1">
-                    Keep this sticker safe!
-                  </p>
-                  <p className="text-xs text-yellow-400/80">
-                    This NFC sticker is the only copy of your encrypted wallet. If lost, your funds cannot be recovered.
-                  </p>
-                </div>
-              </div>
-            </div>
 
             <button
               onClick={goHome}
@@ -762,9 +732,6 @@ export default function ThreeXWalletPage() {
           <div className="space-y-6">
             <div className="text-center">
               <h2 className="text-xl font-bold mb-2">Send SOL</h2>
-              <p className={`text-sm ${isDark ? "text-white/60" : "text-gray-500"}`}>
-                Enter your passphrase to unlock the wallet
-              </p>
             </div>
 
             {txSignature ? (
@@ -872,9 +839,6 @@ export default function ThreeXWalletPage() {
           <div className="space-y-6">
             <div className="text-center">
               <h2 className="text-xl font-bold mb-2">Receive SOL</h2>
-              <p className={`text-sm ${isDark ? "text-white/60" : "text-gray-500"}`}>
-                Share this address or QR code to receive funds
-              </p>
             </div>
 
             <div className={`rounded-xl border p-6 text-center ${cardClass}`}>

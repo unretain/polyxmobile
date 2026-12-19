@@ -637,17 +637,6 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
                 </p>
               </div>
 
-              <div className="bg-[#D4785A]/10 border border-[#D4785A]/30 rounded-xl p-4">
-                <div className="flex items-start gap-3">
-                  <AlertTriangle className="w-5 h-5 text-[#D4785A] flex-shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-sm text-white font-medium mb-1">Important</p>
-                    <p className="text-sm text-white/60">
-                      Your recovery phrase is the only way to restore your wallet. Never share it with anyone.
-                    </p>
-                  </div>
-                </div>
-              </div>
 
               <button
                 onClick={() => setStep("show-phrase")}
@@ -663,20 +652,9 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
             <div className="space-y-5">
               <div className="text-center mb-2">
                 <h2 className="text-xl font-bold text-white mb-2">Your Recovery Phrase</h2>
-                <p className="text-sm text-white/60">
-                  Write these 12 words down in order and store them safely.
-                </p>
               </div>
 
               {/* Security Warning */}
-              <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-3">
-                <div className="flex items-start gap-2">
-                  <AlertTriangle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-                  <p className="text-xs text-red-400">
-                    Never share your recovery phrase. Anyone with these words can steal your funds.
-                  </p>
-                </div>
-              </div>
 
               {/* Phrase Grid */}
               <div className="relative">
@@ -759,9 +737,6 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
             <div className="space-y-5">
               <div className="text-center mb-2">
                 <h2 className="text-xl font-bold text-white mb-2">Verify Your Phrase</h2>
-                <p className="text-sm text-white/60">
-                  Enter the following words from your recovery phrase.
-                </p>
               </div>
 
               <div className="space-y-3">

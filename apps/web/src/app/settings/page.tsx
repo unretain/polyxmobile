@@ -93,12 +93,7 @@ export default function SettingsPage() {
             )}
           </div>
           <ChevronRight className={`h-4 w-4 ${subText}`} />
-        </Link>
-        {accounts.length > 1 && (
-          <p className={`px-1 text-xs ${subText} flex items-center gap-1.5`}>
-            <Users className="h-3 w-3" /> Switching lives on the Wallet page, under Account
-          </p>
-        )}
+        </Link>
       </div>
 
       {/* Trading */}
@@ -123,7 +118,6 @@ export default function SettingsPage() {
             ))}
           </div>
         </div>
-        <p className={`px-1 text-xs ${subText}`}>Applied to every swap and launch. 0 means exactly 0.</p>
       </div>
 
       {/* Appearance */}

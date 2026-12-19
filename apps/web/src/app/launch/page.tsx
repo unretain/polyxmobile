@@ -139,9 +139,6 @@ export default function LaunchPage() {
           <Check className="h-12 w-12 mx-auto text-up" />
           <div>
             <p className="text-lg font-semibold">{name} is live</p>
-            <p className={`mt-1 text-sm ${isDark ? "text-white/50" : "text-gray-500"}`}>
-              ${symbol.toUpperCase()} is trading on its bonding curve now
-            </p>
           </div>
 
           <button

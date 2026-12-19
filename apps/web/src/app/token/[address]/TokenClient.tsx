@@ -1391,7 +1391,6 @@ export default function TokenClient() {
               <div className={`border-t pt-4 space-y-1 ${isDark ? 'border-white/10' : 'border-black/10'}`}>
                 <p className={`text-xs ${isDark ? 'text-white/50' : 'text-black/50'}`}>DEX Liquidity</p>
                 <p className={`text-lg font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>${formatNumber(token?.liquidity ?? 0)}</p>
-                <p className={`text-[10px] ${isDark ? 'text-white/30' : 'text-black/30'}`}>Solana DEX pools</p>
               </div>
             </div>
           </div>

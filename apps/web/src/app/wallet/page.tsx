@@ -246,9 +246,6 @@ export default function WalletPage() {
         <div className={`${card} p-6`}>
           <div className="text-center space-y-4">
             <div>
-              <p className={`text-sm mb-2 ${isDark ? "text-white/50" : "text-black/50"}`}>
-                Send SOL or SPL tokens to this address
-              </p>
               <div className={`p-4 rounded-xl ${isDark ? "bg-black/30" : "bg-gray-100"}`}>
                 <code className="text-sm font-mono break-all text-[#D4785A]">{wallet.publicKey}</code>
               </div>
@@ -261,9 +258,6 @@ export default function WalletPage() {
             >
               {copied ? (<><Check className="h-5 w-5" />Copied!</>) : (<><Copy className="h-5 w-5" />Copy Address</>)}
             </button>
-            <p className={`text-xs ${isDark ? "text-white/30" : "text-black/30"}`}>
-              Only send Solana (SOL) or SPL tokens to this address. Sending other assets may result in permanent loss.
-            </p>
           </div>
         </div>
       )}
@@ -398,9 +392,6 @@ export default function WalletPage() {
           <div className={`absolute inset-0 backdrop-blur-sm ${isDark ? "bg-black/60" : "bg-black/40"}`} onClick={() => setExportOpen(false)} />
           <div className={`relative w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border shadow-2xl p-5 space-y-4 ${isDark ? "bg-[#111] border-white/10" : "bg-white border-gray-200"}`}>
             <h2 className={`text-lg font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>Recovery phrase</h2>
-            <p className={`text-xs ${isDark ? "text-white/40" : "text-gray-500"}`}>
-              Anyone with these words controls this wallet. Never share them, never type them into another site.
-            </p>
             <button
               onClick={async () => {
                 if (!revealed) {

@@ -156,9 +156,6 @@ export default function SwapPage() {
     <div className={`mx-auto max-w-md space-y-4 ${isDark ? "text-white" : "text-gray-900"}`}>
       <div className="px-1 pt-1">
         <h1 className="text-lg md:text-2xl font-bold">PolyxSwap</h1>
-        <p className={`text-xs md:text-sm ${muted}`}>
-          Our own AMM. No protocol fee, anyone can add liquidity and earn on it
-        </p>
       </div>
 
       {!isLaunchpadMainnet() && (
@@ -347,10 +344,6 @@ export default function SwapPage() {
                 <label className={label}>Add liquidity</label>
                 <span className={`text-[10px] ${muted}`}>taken in the pool&apos;s own ratio</span>
               </div>
-              <p className={`mt-1 text-[11px] leading-relaxed ${muted}`}>
-                Enter a ceiling for each side. The program scales the deposit down to the ratio the pool
-                already holds, so adding liquidity cannot move the price. The unused remainder comes back.
-              </p>
             </div>
             <div className="grid grid-cols-2 gap-2">
               <div>
@@ -412,10 +405,6 @@ export default function SwapPage() {
               isDark={isDark}
               idle={<>Withdraw liquidity</>}
             />
-            <p className={`text-[11px] leading-relaxed ${muted}`}>
-              The LP created when a coin graduated is held by the bonding curve and can never be
-              withdrawn. This only ever moves liquidity you added yourself.
-            </p>
           </div>
         </div>
       )}
@@ -434,11 +423,6 @@ export default function SwapPage() {
         </a>
       )}
 
-      <p className={`px-1 text-[11px] leading-relaxed ${isDark ? "text-white/30" : "text-gray-400"}`}>
-        PolyxSwap takes no protocol fee — we earn nothing from your trade. {LP_FEE_BPS / 100}% goes to
-        whoever supplied the liquidity you just traded against, and a pool's opener may set a creator fee
-        of up to {MAX_CREATOR_FEE_BPS / 100}% on top, which goes to them. Trades are signed on this device.
-      </p>
     </div>
   );
 }
