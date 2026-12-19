@@ -8,7 +8,7 @@ import { MobileHeader } from "@/components/layout/MobileHeader";
 import { useThemeStore } from "@/stores/themeStore";
 import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
-import { TrendingList } from "@/components/trending/TrendingList";
+import { PolyxCoinPanel } from "@/components/landing/PolyxCoinPanel";
 import { MiniCandlestickChart } from "@/components/charts/MiniCandlestickChart";
 import { PriceTicker } from "@/components/layout/PriceTicker";
 import type { OHLCV } from "@/stores/pulseStore";
@@ -113,7 +113,7 @@ export function LandingPage() {
   const router = useRouter();
   const { wallet, _hasHydrated } = useMobileWalletStore();
   const [isWalletOnboardingOpen, setIsWalletOnboardingOpen] = useState(false);
-  const [tab, setTab] = useState<"trending" | "majors">("trending");
+  const [tab, setTab] = useState<"polyx" | "majors">("polyx");
 
   // Auto-show wallet onboarding on first load if no wallet (after hydration)
   useEffect(() => {
@@ -131,11 +131,11 @@ export function LandingPage() {
   };
 
   return (
-    <div className={`min-h-screen overflow-x-hidden transition-colors duration-300 ${isDark ? 'text-white' : 'text-black'}`}>
+    <div className={`min-h-screen flex flex-col overflow-x-hidden transition-colors duration-300 ${isDark ? 'text-white' : 'text-black'}`}>
       <StarBackground isDark={isDark} />
       <MobileHeader />
 
-      <main className="relative z-10 pt-20 md:pt-24 pb-10 px-4 md:px-8">
+      <main className="relative z-10 flex-1 pt-20 md:pt-24 pb-6 px-4 md:px-8">
         <div className="max-w-3xl mx-auto">
           {/* Brand + tabs on one line */}
           <div className="mb-4 px-1 flex items-center justify-between">
@@ -147,24 +147,24 @@ export function LandingPage() {
             <div className={`flex items-center p-0.5 rounded-xl border ${
               isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
             }`}>
-              {(["trending", "majors"] as const).map((t) => (
+              {(["polyx", "majors"] as const).map((t) => (
                 <button
                   key={t}
                   onClick={() => setTab(t)}
-                  className={`px-3 py-1.5 rounded-[10px] text-xs font-medium capitalize transition-colors ${
+                  className={`px-3 py-1.5 rounded-[10px] text-xs font-medium transition-colors ${
                     tab === t
                       ? 'bg-[#D4785A]/15 text-[#D4785A]'
                       : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
                   }`}
                 >
-                  {t}
+                  {t === "polyx" ? "$POLYX" : "Majors"}
                 </button>
               ))}
             </div>
           </div>
 
-          {tab === "trending" ? (
-            <TrendingList heightClass="h-[60dvh]" />
+          {tab === "polyx" ? (
+            <PolyxCoinPanel isDark={isDark} />
           ) : (
             <MajorsPanel isDark={isDark} onOpen={openToken} />
           )}
@@ -181,27 +181,26 @@ export function LandingPage() {
         </div>
       </main>
 
-      {/* Footer */}
-      <footer className={`relative z-10 border-t py-4 px-4 md:px-8 ${isDark ? 'border-white/5' : 'border-black/10'}`}>
-        <div className="max-w-3xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+      {/* Footer: one row. Ticker takes the slack and scrolls; links stay pinned right. */}
+      <footer className={`relative z-10 border-t px-4 md:px-8 ${isDark ? 'border-white/5' : 'border-black/10'}`}>
+        <div className={`max-w-3xl mx-auto h-11 flex items-center gap-4 text-xs ${isDark ? 'text-white/40' : 'text-black/40'}`}>
           <a
             href="https://x.com/solana"
             target="_blank"
             rel="noopener noreferrer"
-            className={`flex items-center gap-1.5 text-xs transition-colors ${isDark ? 'text-white/40 hover:text-white/60' : 'text-black/40 hover:text-black/60'}`}
+            className={`hidden sm:flex items-center gap-1.5 shrink-0 transition-colors ${isDark ? 'hover:text-white/60' : 'hover:text-black/60'}`}
           >
             <span>Backed by</span>
             <Image src="/solana-logo.png" alt="Solana" width={14} height={14} className="rounded-sm" />
             <span className={isDark ? 'text-white/60' : 'text-black/60'}>Solana</span>
           </a>
-
-          <div className={`flex items-center gap-4 text-xs ${isDark ? 'text-white/40' : 'text-black/40'}`}>
+          <div className="flex-1 min-w-0">
+            <PriceTicker isDark={isDark} />
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
             <a href="/privacy" className={`transition-colors ${isDark ? 'hover:text-white' : 'hover:text-black'}`}>Privacy</a>
             <a href="/tos" className={`transition-colors ${isDark ? 'hover:text-white' : 'hover:text-black'}`}>Terms</a>
           </div>
-        </div>
-        <div className="max-w-3xl mx-auto mt-3 flex justify-center">
-          <PriceTicker isDark={isDark} />
         </div>
       </footer>
 
