@@ -12,7 +12,6 @@ const NAV = [
   { href: "/pulse", label: "Pulse" },
   { href: "/dashboard", label: "Trending" },
   { href: "/launch", label: "Launch" },
-  { href: "/swap", label: "Swap" },
   { href: "/portfolio", label: "Portfolio" },
   { href: "/coldstick", label: "3x Wallet" },
 ];
