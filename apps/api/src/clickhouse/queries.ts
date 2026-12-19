@@ -189,7 +189,8 @@ export function filterSql(f: PairFilters, sol: number, opts: { feesExpr?: string
     parts.push(`${expr} ${op} {${key}:Float64}`);
     p[key] = val;
   };
-  const liq = `coalesce(lt.real_sol, 0) * 2 * ${sol || 0}`;
+  // Curve value: real SOL + its token balance (reserves + 206.9M migration set-aside) at the last price.
+  const liq = `(coalesce(lt.real_sol, 0) + (coalesce(lt.real_tok, 0) + 206900000000000) / 1e6 * coalesce(lt.last_price_sol, 0)) * ${sol || 0}`;
   const vol = `coalesce(lt.vol_sol, 0) * ${sol || 0}`;
   const mc  = `coalesce(lt.mcap_sol, 0) * ${sol || 0}`;
   const curve = `greatest(0, least(100, (1 - coalesce(lt.real_tok, 0) / ${INITIAL_REAL_TOKEN_RAW}) * 100))`;
