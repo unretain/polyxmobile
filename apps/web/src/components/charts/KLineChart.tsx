@@ -429,7 +429,7 @@ interface KLineChartProps {
   /** Controlled Line/Candle mode, when set, overrides the internal toggle. */
   chartType?: ChartType;
   /** The user's own buys/sells on this coin, rendered as B/S bubbles on the chart. */
-  userTrades?: { time: number; type: "buy" | "sell" }[];
+  userTrades?: { time: number; type: "buy" | "sell"; dev?: boolean }[];
   /** Volume-weighted average entry, in the same units as the y-axis (market cap USD). */
   avgEntry?: number | null;
   /** Volume-weighted average exit, same units. */
@@ -491,7 +491,7 @@ export function KLineChart({
   const { isDark } = useThemeStore();
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<Chart | null>(null);
-  const [bubbles, setBubbles] = useState<{ x: number; y: number; type: "buy" | "sell" }[]>([]);
+  const [bubbles, setBubbles] = useState<{ x: number; y: number; type: "buy" | "sell"; dev?: boolean }[]>([]);
   const [internalChartType, setInternalChartType] = useState<ChartType>("candle");
   const chartType = chartTypeProp ?? internalChartType;
   const [chartReady, setChartReady] = useState(false);
@@ -796,7 +796,7 @@ export function KLineChart({
 
     const compute = () => {
       const cands = barsRef.current;
-      const out: { x: number; y: number; type: "buy" | "sell" }[] = [];
+      const out: { x: number; y: number; type: "buy" | "sell"; dev?: boolean }[] = [];
       if (cands.length) {
         for (const t of userTrades || []) {
           // Snap to the nearest candle by time, a trade's timestamp often runs a
@@ -817,7 +817,7 @@ export function KLineChart({
           ) as { x?: number; y?: number };
           if (px?.x == null || px?.y == null) continue;
           // Both buy and sell bubbles sit ABOVE the candle (anchored to the high).
-          out.push({ x: px.x, y: px.y - 16, type: t.type });
+          out.push({ x: px.x, y: px.y - 16, type: t.type, dev: t.dev });
         }
       }
       // Stack bubbles landing on the same candle so a buy + sell on one bar don't
@@ -1059,24 +1059,21 @@ export function KLineChart({
             style={{
               left: `${b.x}px`,
               top: `${b.y}px`,
-              width: 20,
-              height: 20,
+              width: b.dev ? 24 : 20,
+              height: b.dev ? 24 : 20,
               transform: "translate(-50%, -50%)",
               fontFamily: "Inter, system-ui, sans-serif",
               fontWeight: 700,
-              fontSize: 11,
+              fontSize: b.dev ? 9 : 11,
               lineHeight: 1,
               color: "#ffffff",
-              background:
-                b.type === "buy"
-                  ? "radial-gradient(circle at 35% 30%, #5cf08a, #16a34a 68%, #12833c)"
-                  : "radial-gradient(circle at 35% 30%, #fb8a8a, #dc2626 68%, #b01c1c)",
-              boxShadow:
-                "inset 1px 1px 1.5px rgba(255,255,255,0.55), inset -1.5px -1.5px 2px rgba(0,0,0,0.45), 0 1px 2px rgba(0,0,0,0.55)",
-              border: "1px solid rgba(0,0,0,0.25)",
+              // Flat 2D chips: solid fill, thin white ring, no bevel or shadow.
+              background: b.type === "buy" ? "#22a55b" : "#e5484d",
+              border: "1px solid #ffffff",
+              borderRadius: 9999,
             }}
           >
-            {b.type === "buy" ? "B" : "S"}
+            {b.dev ? (b.type === "buy" ? "DB" : "DS") : b.type === "buy" ? "B" : "S"}
           </div>
         ))}
       </div>

@@ -90,6 +90,7 @@ export interface PulseToken {
   feesPaidSol?: number;
   // The same total split the way Axiom's tooltip shows it, so each bucket can be
   // checked against theirs: network+priority (meta.fee), Jito bribes, terminal fees.
+  dev?: string; // creator wallet, from the CreateEvent (drives the DB/DS chart markers)
   feesPrioritySol?: number;
   feesBribeSol?: number;
   feesPlatformSol?: number;
@@ -662,6 +663,7 @@ function usd(token: PulseToken): PulseToken {
   return {
     ...token,
     source: polyxMints.has(token.address) ? "polyx" : token.mayhem ? "mayhem" : token.source,
+    dev: devOf.get(token.address),
     marketCap: token.marketCapSol * p,
     price: (token.priceSol || 0) * p,
     migrationMc: MIGRATION_MC_SOL * p,

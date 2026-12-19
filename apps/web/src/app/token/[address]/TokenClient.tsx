@@ -381,14 +381,21 @@ export default function TokenClient() {
     const tracked = trades
       .filter((t) => t.wallet && t.wallet !== userWallet && trackedSet.has(t.wallet))
       .map((t) => ({ time: Math.floor(t.timestamp / 1000), type: t.type as "buy" | "sell" }));
+    // The dev's own buys and sells: DB / DS on the chart.
+    const devWallet = (pulseToken as { dev?: string } | null)?.dev;
+    const dev = devWallet
+      ? trades
+          .filter((t) => t.wallet === devWallet)
+          .map((t) => ({ time: Math.floor(t.timestamp / 1000), type: t.type as "buy" | "sell", dev: true }))
+      : [];
     const seen = new Set<string>();
-    return [...local, ...feed, ...tracked].filter((m) => {
+    return [...dev, ...local, ...feed, ...tracked].filter((m) => {
       const k = `${m.time}:${m.type}`;
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
     });
-  }, [isDemo, demoTrades, address, trades, userWallet, loggedTrades]);
+  }, [isDemo, demoTrades, address, trades, userWallet, loggedTrades, pulseToken]);
   const [tradesLoading, setTradesLoading] = useState(false);
   const [chartType, setChartType] = useState<ChartType>("candle");
   const [chartPeriod, setChartPeriod] = useState<string | null>(null); // Loaded from localStorage
