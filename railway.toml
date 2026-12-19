@@ -4,7 +4,7 @@ buildCommand = "cd apps/web && npm install && npx prisma generate && npm run bui
 watchPatterns = ["apps/web/**"]
 
 [deploy]
-startCommand = "cd apps/web && npm run start"
+startCommand = "cd apps/web && (npx prisma db push --skip-generate || echo \"prisma db push failed\") && npm run start"
 healthcheckPath = "/"
 healthcheckTimeout = 300
 restartPolicyType = "on_failure"
