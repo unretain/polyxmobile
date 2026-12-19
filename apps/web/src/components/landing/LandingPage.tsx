@@ -10,6 +10,7 @@ import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { TrendingList } from "@/components/trending/TrendingList";
 import { MiniCandlestickChart } from "@/components/charts/MiniCandlestickChart";
+import { PriceTicker } from "@/components/layout/PriceTicker";
 import type { OHLCV } from "@/stores/pulseStore";
 
 // Background component with theme support
@@ -197,9 +198,10 @@ export function LandingPage() {
           <div className={`flex items-center gap-4 text-xs ${isDark ? 'text-white/40' : 'text-black/40'}`}>
             <a href="/privacy" className={`transition-colors ${isDark ? 'hover:text-white' : 'hover:text-black'}`}>Privacy</a>
             <a href="/tos" className={`transition-colors ${isDark ? 'hover:text-white' : 'hover:text-black'}`}>Terms</a>
-            <a href="https://x.com/tradeonpolyx" target="_blank" rel="noopener noreferrer" className={`transition-colors ${isDark ? 'hover:text-white' : 'hover:text-black'}`}>@tradeonpolyx</a>
-            <a href="https://x.com/unretains" target="_blank" rel="noopener noreferrer" className={`transition-colors ${isDark ? 'hover:text-white' : 'hover:text-black'}`}>@unretains</a>
           </div>
+        </div>
+        <div className="max-w-3xl mx-auto mt-3 flex justify-center">
+          <PriceTicker isDark={isDark} />
         </div>
       </footer>
 
