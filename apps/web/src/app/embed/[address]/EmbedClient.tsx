@@ -11,7 +11,7 @@ const Chart3D = dynamic(
     ssr: false,
     loading: () => (
       <div className="w-full h-full flex items-center justify-center bg-[#0a0a0a]">
-        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#FF6B4A] border-t-transparent" />
+        <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4785A] border-t-transparent" />
       </div>
     ),
   }
@@ -219,7 +219,7 @@ export default function EmbedClient() {
     return (
       <div className={`h-screen w-screen flex items-center justify-center ${isDark ? 'bg-[#0a0a0a]' : 'bg-gray-50'}`}>
         <div className="text-center">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#FF6B4A] border-t-transparent mx-auto mb-4" />
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4785A] border-t-transparent mx-auto mb-4" />
           <p className={`text-sm ${isDark ? 'text-white/40' : 'text-gray-400'}`}>Validating...</p>
         </div>
       </div>
@@ -279,7 +279,7 @@ export default function EmbedClient() {
                   onClick={() => handleTimeframeChange(tf.value)}
                   className={`px-2 py-1 text-xs font-medium rounded transition-colors ${
                     currentTimeframe === tf.value
-                      ? 'bg-[#FF6B4A] text-white'
+                      ? 'bg-[#D4785A] text-white'
                       : isDark
                         ? 'text-white/60 hover:text-white hover:bg-white/10'
                         : 'text-gray-500 hover:text-gray-900 hover:bg-black/5'
@@ -292,7 +292,7 @@ export default function EmbedClient() {
           )}
 
           <div className="text-right">
-            <div className={`text-lg font-bold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>
+            <div className={`text-lg font-semibold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>
               ${tokenData.price?.toFixed(tokenData.price < 0.01 ? 6 : 2)}
             </div>
             {tokenData.priceChange24h !== undefined && (
@@ -321,7 +321,7 @@ export default function EmbedClient() {
           />
         ) : (
           <div className={`w-full h-full flex items-center justify-center ${isDark ? 'bg-[#0a0a0a]' : 'bg-gray-50'}`}>
-            <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#FF6B4A] border-t-transparent" />
+            <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4785A] border-t-transparent" />
           </div>
         )}
       </div>
@@ -343,9 +343,9 @@ export default function EmbedClient() {
             }`}
           >
             Powered by
-            <span className="font-medium">[poly<span className="text-[#FF6B4A]">x</span>]</span>
+            <span className="font-medium">[poly<span className="text-[#D4785A]">x</span>]</span>
             {license.plan === "FREE" && (
-              <span className="ml-2 px-1.5 py-0.5 rounded text-[10px] bg-[#FF6B4A]/10 text-[#FF6B4A]">
+              <span className="ml-2 px-1.5 py-0.5 rounded text-[10px] bg-[#D4785A]/10 text-[#D4785A]">
                 Get Pro - No Watermark
               </span>
             )}

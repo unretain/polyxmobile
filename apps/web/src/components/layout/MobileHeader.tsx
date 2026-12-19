@@ -44,7 +44,7 @@ export function MobileHeader() {
           <Link href="/" className={`flex items-center px-3 py-1.5 rounded-full border backdrop-blur-sm ${
             isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
           }`}>
-            <span className={`font-medium text-sm ${isDark ? 'text-white' : 'text-black'}`}>[poly<span className="text-[#FF6B4A]">x</span>]</span>
+            <span className={`font-medium text-sm ${isDark ? 'text-white' : 'text-black'}`}>[poly<span className="text-[#D4785A]">x</span>]</span>
           </Link>
 
           {/* Right Actions */}
@@ -90,14 +90,14 @@ export function MobileHeader() {
                   onClick={handleNavClick}
                   className={`flex items-center justify-between px-4 py-2.5 rounded-xl text-sm transition-colors ${
                     isActive(href)
-                      ? 'text-[#FF6B4A] font-semibold ' + (isDark ? 'bg-white/5' : 'bg-black/5')
+                      ? 'text-[#D4785A] font-semibold ' + (isDark ? 'bg-white/5' : 'bg-black/5')
                       : isDark
                         ? 'text-white/70 font-medium hover:bg-white/5'
                         : 'text-black/70 font-medium hover:bg-black/5'
                   }`}
                 >
                   {label}
-                  {isActive(href) && <span className="h-1.5 w-1.5 rounded-full bg-[#FF6B4A]" />}
+                  {isActive(href) && <span className="h-1.5 w-1.5 rounded-full bg-[#D4785A]" />}
                 </Link>
               ))}
             </nav>
@@ -109,7 +109,7 @@ export function MobileHeader() {
                   onClick={() => setMobileMenuOpen(false)}
                   className={`flex items-center gap-3 px-4 py-2.5 rounded-xl transition-colors ${isDark ? 'bg-white/5 hover:bg-white/10' : 'bg-black/5 hover:bg-black/10'}`}
                 >
-                  <SettingsIcon className="h-4 w-4 text-[#FF6B4A]" />
+                  <SettingsIcon className="h-4 w-4 text-[#D4785A]" />
                   <span className={`text-sm ${isDark ? 'text-white/70' : 'text-black/70'}`}>Settings</span>
                   <span className={`ml-auto text-xs ${isDark ? 'text-white/40' : 'text-black/40'}`}>→</span>
                 </Link>
@@ -120,7 +120,7 @@ export function MobileHeader() {
                     isDark ? 'bg-white/5 hover:bg-white/10' : 'bg-black/5 hover:bg-black/10'
                   }`}
                 >
-                  <Wallet className="h-4 w-4 text-[#FF6B4A]" />
+                  <Wallet className="h-4 w-4 text-[#D4785A]" />
                   <span className={`font-mono text-sm ${isDark ? 'text-white/60' : 'text-black/60'}`}>
                     {shortenAddress(wallet.publicKey)}
                   </span>

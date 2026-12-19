@@ -4,7 +4,7 @@
 // The canonical source for the generated native assets is apps/web/assets/logo.svg -
 // edit both together, or the app and the site drift apart.
 
-const ORANGE = "#FF6B4A";
+const ORANGE = "#D4785A";
 
 // Native asset geometry. @capacitor/assets composites the logo onto a 2732px splash
 // canvas at logoSplashTargetWidth px wide, so the tile covers SPLASH_TILE/SPLASH of it.

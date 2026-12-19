@@ -89,7 +89,7 @@ export function EmailAuthModal({ isOpen, onClose }: { isOpen: boolean; onClose: 
       <div className="relative w-full sm:max-w-sm rounded-t-3xl sm:rounded-2xl border border-white/10 bg-[#111] shadow-2xl p-5 space-y-4">
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
-            <Mail className="h-5 w-5 text-[#FF6B4A]" />
+            <Mail className="h-5 w-5 text-[#D4785A]" />
             <h2 className="text-lg font-semibold text-white">Sign in with email</h2>
           </div>
           <button onClick={onClose} className="p-1.5 rounded-full hover:bg-white/10 text-white/60">
@@ -106,13 +106,13 @@ export function EmailAuthModal({ isOpen, onClose }: { isOpen: boolean; onClose: 
               onKeyDown={(e) => { if (e.key === "Enter") send(); }}
               placeholder="you@email.com"
               autoFocus
-              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-white/30 outline-none focus:border-[#FF6B4A]/50 transition-colors"
+              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-white/30 outline-none focus:border-[#D4785A]/50 transition-colors"
             />
             {error && <p className="text-sm text-down">{error}</p>}
             <button
               onClick={send}
               disabled={busy}
-              className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] text-white font-semibold py-3 rounded-xl transition-colors disabled:opacity-50"
+              className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-3 rounded-xl transition-colors disabled:opacity-50"
             >
               {busy ? "Sending..." : "Send code"}
             </button>
@@ -128,13 +128,13 @@ export function EmailAuthModal({ isOpen, onClose }: { isOpen: boolean; onClose: 
               onKeyDown={(e) => { if (e.key === "Enter" && code.length === 6) verify(); }}
               placeholder="000000"
               autoFocus
-              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-center text-xl font-semibold tracking-[0.4em] placeholder-white/20 outline-none focus:border-[#FF6B4A]/50 transition-colors"
+              className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white text-center text-xl font-semibold tracking-[0.4em] placeholder-white/20 outline-none focus:border-[#D4785A]/50 transition-colors"
             />
             {error && <p className="text-sm text-down text-center">{error}</p>}
             <button
               onClick={verify}
               disabled={busy || code.length !== 6}
-              className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] text-white font-semibold py-3 rounded-xl transition-colors disabled:opacity-50"
+              className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-3 rounded-xl transition-colors disabled:opacity-50"
             >
               {busy ? "Verifying..." : "Verify"}
             </button>

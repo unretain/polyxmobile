@@ -119,7 +119,7 @@ export default function LaunchPage() {
 
   const card = `rounded-2xl border ${isDark ? "bg-white/[0.04] border-white/10" : "bg-white border-black/10"}`;
   const label = `text-[11px] font-semibold uppercase tracking-[0.14em] ${isDark ? "text-white/50" : "text-black/50"}`;
-  const input = `mt-1.5 w-full px-3.5 py-2.5 text-sm rounded-xl border outline-none transition-colors focus:border-[#FF6B4A]/50 ${
+  const input = `mt-1.5 w-full px-3.5 py-2.5 text-sm rounded-xl border outline-none transition-colors focus:border-[#D4785A]/50 ${
     isDark ? "bg-white/5 border-white/10 text-white placeholder-white/25" : "bg-white border-gray-200 text-gray-900 placeholder-gray-400"
   }`;
 
@@ -143,7 +143,7 @@ export default function LaunchPage() {
         </div>
       )}
       {!configured && (
-        <div className="rounded-xl border border-[#FF6B4A]/30 bg-[#FF6B4A]/5 px-3.5 py-2.5 text-sm text-[#FF6B4A]">
+        <div className="rounded-xl border border-[#D4785A]/30 bg-[#D4785A]/5 px-3.5 py-2.5 text-sm text-[#D4785A]">
           Launching is not switched on yet. It needs an IPFS key (PINATA_JWT) on the server.
         </div>
       )}
@@ -170,7 +170,7 @@ export default function LaunchPage() {
           <div className="flex gap-2">
             <button
               onClick={() => router.push(`/token/${result.mint}?source=pulse`)}
-              className="flex-1 py-3 rounded-xl text-sm font-semibold bg-[#FF6B4A] text-white hover:bg-[#FF8F6B] transition-colors"
+              className="flex-1 py-3 rounded-xl text-sm font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors"
             >
               Open chart
             </button>
@@ -193,7 +193,7 @@ export default function LaunchPage() {
             <button
               onClick={() => fileRef.current?.click()}
               className={`relative h-24 w-24 shrink-0 rounded-2xl border border-dashed overflow-hidden flex flex-col items-center justify-center gap-1 transition-colors ${
-                isDark ? "border-white/20 hover:border-[#FF6B4A]/50 text-white/40" : "border-gray-300 hover:border-[#FF6B4A]/50 text-gray-400"
+                isDark ? "border-white/20 hover:border-[#D4785A]/50 text-white/40" : "border-gray-300 hover:border-[#D4785A]/50 text-gray-400"
               }`}
             >
               {preview ? (
@@ -298,7 +298,7 @@ export default function LaunchPage() {
           <button
             onClick={launch}
             disabled={busy}
-            className="w-full py-3 rounded-xl text-sm font-semibold bg-[#FF6B4A] text-white hover:bg-[#FF8F6B] transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full py-3 rounded-xl text-sm font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {phase === "uploading" ? (
               <><Loader2 className="h-4 w-4 animate-spin" /> Uploading metadata…</>

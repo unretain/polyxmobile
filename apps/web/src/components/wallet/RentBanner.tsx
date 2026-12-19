@@ -52,9 +52,9 @@ export function RentBanner() {
 
   return (
     <div className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 ${
-      isDark ? "border-[#FF6B4A]/25 bg-[#FF6B4A]/5" : "border-[#FF6B4A]/30 bg-[#FF6B4A]/5"
+      isDark ? "border-[#D4785A]/25 bg-[#D4785A]/5" : "border-[#D4785A]/30 bg-[#D4785A]/5"
     }`}>
-      <Coins className="h-4 w-4 shrink-0 text-[#FF6B4A]" />
+      <Coins className="h-4 w-4 shrink-0 text-[#D4785A]" />
       <p className={`flex-1 text-sm ${isDark ? "text-white/70" : "text-gray-700"}`}>
         <span className="font-mono font-semibold">{sol.toFixed(4)} SOL</span> rent to recover
         <span className={isDark ? "text-white/40" : "text-gray-400"}> · {count} empty token account{count > 1 ? "s" : ""}</span>
@@ -62,7 +62,7 @@ export function RentBanner() {
       <button
         onClick={claim}
         disabled={claiming}
-        className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#FF6B4A] text-white hover:bg-[#FF8F6B] transition-colors disabled:opacity-50 flex items-center gap-1.5"
+        className="px-3.5 py-1.5 rounded-full text-xs font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors disabled:opacity-50 flex items-center gap-1.5"
       >
         {claiming ? <Loader2 className="h-3 w-3 animate-spin" /> : null}
         Claim

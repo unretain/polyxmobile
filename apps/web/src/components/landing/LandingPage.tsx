@@ -141,7 +141,7 @@ export function LandingPage() {
           <div className="mb-4 px-1 flex items-center justify-between">
             <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
               <span className={isDark ? 'text-white' : 'text-black'}>[poly</span>
-              <span className="text-[#FF6B4A]">x</span>
+              <span className="text-[#D4785A]">x</span>
               <span className={isDark ? 'text-white' : 'text-black'}>]</span>
             </h1>
             <div className={`flex items-center p-0.5 rounded-xl border ${
@@ -153,7 +153,7 @@ export function LandingPage() {
                   onClick={() => setTab(t)}
                   className={`px-3 py-1.5 rounded-[10px] text-xs font-medium capitalize transition-colors ${
                     tab === t
-                      ? 'bg-[#FF6B4A]/15 text-[#FF6B4A]'
+                      ? 'bg-[#D4785A]/15 text-[#D4785A]'
                       : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
                   }`}
                 >
@@ -173,7 +173,7 @@ export function LandingPage() {
           {_hasHydrated && !wallet && (
             <button
               onClick={() => setIsWalletOnboardingOpen(true)}
-              className="mt-4 w-full py-3 rounded-xl text-sm font-semibold bg-[#FF6B4A] text-white hover:bg-[#FF8F6B] transition-colors"
+              className="mt-4 w-full py-3 rounded-xl text-sm font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors"
             >
               Create a wallet to start trading
             </button>

@@ -106,7 +106,7 @@ export function TokenCard({ token }: TokenCardProps) {
     <Link
       ref={cardRef}
       href={`/token/${token.address}`}
-      className={`group flex flex-col gap-3 border p-4 transition-all hover:border-[#FF6B4A]/30 hover:bg-[#FF6B4A]/5 card-shine ${
+      className={`group flex flex-col gap-3 border p-4 transition-all hover:border-[#D4785A]/30 hover:bg-[#D4785A]/5 card-shine ${
         isDark
           ? 'border-white/5 bg-[#111]'
           : 'border-black/10 bg-white'
@@ -139,7 +139,7 @@ export function TokenCard({ token }: TokenCardProps) {
             <p className={`text-xs truncate max-w-[100px] ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{token.name}</p>
           </div>
         </div>
-        <ExternalLink className={`h-4 w-4 opacity-0 transition-opacity group-hover:opacity-100 group-hover:text-[#FF6B4A] ${
+        <ExternalLink className={`h-4 w-4 opacity-0 transition-opacity group-hover:opacity-100 group-hover:text-[#D4785A] ${
           isDark ? 'text-white/20' : 'text-black/20'
         }`} />
       </div>

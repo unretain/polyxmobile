@@ -90,7 +90,7 @@ function CheckoutWithStatus({ apiKey: _apiKey, orderId, clientSecret, receiptEma
                 borderPrimary: "rgba(255,255,255,0.12)",
                 textPrimary: "#ffffff",
                 textSecondary: "rgba(255,255,255,0.55)",
-                accent: "#FF6B4A",
+                accent: "#D4785A",
                 danger: "#f87171",
               }
             : {
@@ -98,7 +98,7 @@ function CheckoutWithStatus({ apiKey: _apiKey, orderId, clientSecret, receiptEma
                 borderPrimary: "rgba(0,0,0,0.12)",
                 textPrimary: "#111111",
                 textSecondary: "rgba(0,0,0,0.55)",
-                accent: "#FF6B4A",
+                accent: "#D4785A",
                 danger: "#dc2626",
               },
         },

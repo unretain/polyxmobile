@@ -13,7 +13,7 @@ interface ChartGridProps {
 
 export function ChartGrid({ width, height, depth, isDark = true }: ChartGridProps) {
   const gridColor = new THREE.Color(isDark ? "#1a1a1a" : "#e5e7eb");
-  const accentColor = new THREE.Color("#FF6B4A");
+  const accentColor = new THREE.Color("#D4785A");
 
   // Generate floor grid lines
   const floorLines = useMemo(() => {

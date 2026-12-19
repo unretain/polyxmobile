@@ -175,7 +175,7 @@ export function SwapPanel() {
       <div className={box}>
         <div className="flex items-center justify-between mb-2">
           <span className={cn("text-xs", muted)}>Pay</span>
-          <button onClick={setMax} className={cn("text-xs transition-colors hover:text-[#FF6B4A]", muted)}>
+          <button onClick={setMax} className={cn("text-xs transition-colors hover:text-[#D4785A]", muted)}>
             {inputBalance.toFixed(inputToken.decimals === 9 ? 4 : 2)} {inputToken.symbol}
           </button>
         </div>
@@ -234,7 +234,7 @@ export function SwapPanel() {
             1 {inputToken.symbol} = {rate.toLocaleString(undefined, { maximumFractionDigits: 4 })} {outputToken.symbol}
           </span>
           {quote && quote.impact > 0.5 && (
-            <span className={quote.impact > 5 ? "text-down" : "text-[#FF6B4A]"}>
+            <span className={quote.impact > 5 ? "text-down" : "text-[#D4785A]"}>
               {quote.impact.toFixed(2)}% impact
             </span>
           )}
@@ -250,7 +250,7 @@ export function SwapPanel() {
         disabled={swapping || quoting || !quote || !wallet}
         className={cn(
           "mt-1 flex w-full items-center justify-center gap-2 rounded-xl py-3 text-sm font-semibold transition-colors",
-          "bg-[#FF6B4A] text-white hover:bg-[#FF8F6B]",
+          "bg-[#D4785A] text-white hover:bg-[#DE8A6E]",
           "disabled:cursor-not-allowed disabled:opacity-50"
         )}
       >

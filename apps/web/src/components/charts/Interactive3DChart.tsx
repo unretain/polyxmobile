@@ -85,7 +85,7 @@ function ChartGrid3D({ width, height, depth }: { width: number; height: number; 
       {[0.25, 0.5, 0.75, 1].map((y) => (
         <mesh key={`h-${y}`} position={[width / 2, y * height, -depth / 2]}>
           <planeGeometry args={[width, 0.01]} />
-          <meshBasicMaterial color="#FF6B4A" transparent opacity={0.15} />
+          <meshBasicMaterial color="#D4785A" transparent opacity={0.15} />
         </mesh>
       ))}
 
@@ -93,7 +93,7 @@ function ChartGrid3D({ width, height, depth }: { width: number; height: number; 
       {[0.25, 0.5, 0.75, 1].map((x) => (
         <mesh key={`v-${x}`} position={[x * width, height / 2, -depth / 2]} rotation={[0, 0, Math.PI / 2]}>
           <planeGeometry args={[height, 0.01]} />
-          <meshBasicMaterial color="#FF6B4A" transparent opacity={0.1} />
+          <meshBasicMaterial color="#D4785A" transparent opacity={0.1} />
         </mesh>
       ))}
 
@@ -105,7 +105,7 @@ function ChartGrid3D({ width, height, depth }: { width: number; height: number; 
             new THREE.Vector3(0, 0, -z * depth / 2),
             new THREE.Vector3(width, 0, -z * depth / 2),
           ]}
-          color="#FF6B4A"
+          color="#D4785A"
           lineWidth={1}
           transparent
           opacity={0.1}
@@ -272,7 +272,7 @@ function ChartScene({
 
       <ambientLight intensity={0.5} />
       <directionalLight position={[5, 10, 5]} intensity={0.8} />
-      <pointLight position={[-5, 5, -5]} intensity={0.3} color="#FF6B4A" />
+      <pointLight position={[-5, 5, -5]} intensity={0.3} color="#D4785A" />
       <pointLight position={[CHART_WIDTH, CHART_HEIGHT, 5]} intensity={0.2} color="#22c55e" />
 
       <ChartGrid3D width={CHART_WIDTH} height={CHART_HEIGHT} depth={CHART_DEPTH} />
@@ -380,7 +380,7 @@ export function Interactive3DChart({
     return (
       <div className={`h-full w-full flex items-center justify-center ${isDark ? 'bg-[#0a0a0a]' : 'bg-gray-50'}`}>
         <div className="flex flex-col items-center gap-3">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#FF6B4A] border-t-transparent" />
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4785A] border-t-transparent" />
           <span className={`text-sm ${isDark ? 'text-white/50' : 'text-gray-500'}`}>Loading chart...</span>
         </div>
       </div>

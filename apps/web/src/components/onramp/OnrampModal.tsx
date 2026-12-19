@@ -146,7 +146,7 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
 
   const label = `text-xs uppercase tracking-wide ${isDark ? "text-white/40" : "text-gray-500"}`;
   const inputCls = cn(
-    "mt-1 w-full px-3 py-2.5 text-sm rounded-xl border outline-none transition-colors focus:border-[#FF6B4A]/60",
+    "mt-1 w-full px-3 py-2.5 text-sm rounded-xl border outline-none transition-colors focus:border-[#D4785A]/60",
     isDark
       ? "bg-white/5 border-white/10 text-white placeholder-white/30"
       : "bg-white border-gray-200 text-gray-900 placeholder-gray-400"
@@ -180,12 +180,12 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
           )}
         >
           <div className="flex items-center gap-2">
-            <CreditCard className="h-5 w-5 text-[#FF6B4A]" />
+            <CreditCard className="h-5 w-5 text-[#D4785A]" />
             <h2 className={`text-lg font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>
               Buy USDC
             </h2>
             {sandbox && (
-              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-semibold uppercase tracking-wide text-[#FF6B4A] bg-[#FF6B4A]/10">
+              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-semibold uppercase tracking-wide text-[#D4785A] bg-[#D4785A]/10">
                 test mode
               </span>
             )}
@@ -218,21 +218,21 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
                   href={`https://solscan.io/tx/${chainTx}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-sm text-[#FF6B4A] hover:underline"
+                  className="inline-flex items-center gap-1.5 text-sm text-[#D4785A] hover:underline"
                 >
                   View transaction <ExternalLink className="h-3.5 w-3.5" />
                 </a>
               )}
               <button
                 onClick={handleClose}
-                className="w-full py-3 rounded-xl text-sm font-semibold bg-[#FF6B4A] text-white hover:bg-[#FF8F6B] transition-colors"
+                className="w-full py-3 rounded-xl text-sm font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors"
               >
                 Done
               </button>
             </div>
           ) : step === "waiting" ? (
             <div className="py-6 space-y-4 text-center">
-              <Loader2 className="h-10 w-10 mx-auto animate-spin text-[#FF6B4A]" />
+              <Loader2 className="h-10 w-10 mx-auto animate-spin text-[#D4785A]" />
               <div>
                 <p className={`font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>
                   {statusLine}
@@ -260,7 +260,7 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
                 </button>
                 <button
                   onClick={handleClose}
-                  className="flex-1 py-3 rounded-xl text-sm font-semibold bg-[#FF6B4A] text-white hover:bg-[#FF8F6B] transition-colors"
+                  className="flex-1 py-3 rounded-xl text-sm font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors"
                 >
                   Close
                 </button>
@@ -306,7 +306,7 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
                       className={cn(
                         "py-2 text-sm font-medium rounded-xl border transition-colors",
                         amount === preset && !customAmount
-                          ? "border-[#FF6B4A] bg-[#FF6B4A]/15 text-[#FF6B4A]"
+                          ? "border-[#D4785A] bg-[#D4785A]/15 text-[#D4785A]"
                           : isDark
                           ? "border-white/10 text-white/60 hover:border-white/20"
                           : "border-gray-200 text-gray-600 hover:border-gray-300"
@@ -331,7 +331,7 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
               </div>
 
               <div className={cn("flex items-start gap-2 text-xs px-3 py-2 rounded-xl border", isDark ? "border-white/10 text-white/40 bg-white/5" : "border-gray-200 text-gray-500 bg-gray-50")}>
-                <ShieldCheck className="h-4 w-4 shrink-0 text-[#FF6B4A]" />
+                <ShieldCheck className="h-4 w-4 shrink-0 text-[#D4785A]" />
                 <span>
                   MoonPay is the regulated provider and shows its exact price and fees before you pay.
                   Card, Apple Pay and Google Pay. USDC goes straight to your Polyx wallet.
@@ -349,7 +349,7 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
                 disabled={isCreating || !wallet?.publicKey || !effectiveAmount}
                 className={cn(
                   "w-full py-3 text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2",
-                  "bg-[#FF6B4A] text-white hover:bg-[#FF8F6B]",
+                  "bg-[#D4785A] text-white hover:bg-[#DE8A6E]",
                   "disabled:opacity-50 disabled:cursor-not-allowed"
                 )}
               >

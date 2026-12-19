@@ -146,7 +146,7 @@ export default function SwapPage() {
 
   const card = `rounded-2xl border ${isDark ? "bg-white/[0.04] border-white/10" : "bg-white border-black/10"}`;
   const label = `text-[11px] font-semibold uppercase tracking-[0.14em] ${isDark ? "text-white/50" : "text-black/50"}`;
-  const input = `mt-1.5 w-full px-3.5 py-2.5 text-sm rounded-xl border outline-none transition-colors focus:border-[#FF6B4A]/50 ${
+  const input = `mt-1.5 w-full px-3.5 py-2.5 text-sm rounded-xl border outline-none transition-colors focus:border-[#D4785A]/50 ${
     isDark ? "bg-white/5 border-white/10 text-white placeholder-white/25" : "bg-white border-gray-200 text-gray-900 placeholder-gray-400"
   }`;
   const muted = isDark ? "text-white/50" : "text-gray-500";
@@ -189,7 +189,7 @@ export default function SwapPage() {
             </p>
           )}
           {poolMissing && !loadingPool && (
-            <p className="mt-1.5 text-[11px] text-[#FF6B4A]">
+            <p className="mt-1.5 text-[11px] text-[#D4785A]">
               No PolyxSwap pool for this token. Coins get one when they graduate off the curve.
             </p>
           )}
@@ -265,7 +265,7 @@ export default function SwapPage() {
                   setSolToToken((v) => !v);
                   setAmount("");
                 }}
-                className={`flex items-center gap-1 text-[11px] ${muted} hover:text-[#FF6B4A] transition-colors`}
+                className={`flex items-center gap-1 text-[11px] ${muted} hover:text-[#D4785A] transition-colors`}
               >
                 <ArrowDown className="h-3 w-3" /> flip
               </button>
@@ -296,7 +296,7 @@ export default function SwapPage() {
             <div className="text-[11px] space-y-1">
               <div className="flex justify-between">
                 <span className={muted}>Price impact</span>
-                <span className={quote.priceImpact > 0.05 ? "text-[#FF6B4A] font-mono" : "font-mono"}>
+                <span className={quote.priceImpact > 0.05 ? "text-[#D4785A] font-mono" : "font-mono"}>
                   {(quote.priceImpact * 100).toFixed(2)}%
                 </span>
               </div>
@@ -462,7 +462,7 @@ function ActionButton({
     "w-full py-3 rounded-xl text-sm font-semibold transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed";
   const skin =
     variant === "primary"
-      ? "bg-[#FF6B4A] text-white hover:bg-[#FF8F6B]"
+      ? "bg-[#D4785A] text-white hover:bg-[#DE8A6E]"
       : isDark
         ? "border border-white/10 text-white/70 hover:bg-white/5"
         : "border border-gray-200 text-gray-600 hover:bg-gray-50";

@@ -38,7 +38,7 @@ type ChartType = "candle" | "line";
 // pump.fun tokens have a fixed 1B supply, so market cap = price * 1e9.
 const DEFAULT_SUPPLY = 1_000_000_000;
 
-const ACCENT = "#FF6B4A";
+const ACCENT = "#D4785A";
 const UP = "#22c55e";
 const DOWN = "#ef4444";
 
@@ -142,7 +142,7 @@ function ensureOverlays() {
           styles: {
             color,
             size: 10,
-            family: "Helvetica Neue",
+            family: "Inter, system-ui, sans-serif",
             weight: "bold",
             backgroundColor: "transparent",
             borderSize: 0,
@@ -174,7 +174,7 @@ function ensureOverlays() {
           },
           styles: {
             style: "stroke_fill",
-            color: "rgba(255, 107, 74, 0.15)",
+            color: "rgba(212, 120, 90, 0.15)",
             borderColor: ACCENT,
             borderSize: 1,
           },
@@ -197,7 +197,7 @@ function ensureOverlays() {
           attrs: { x: c.x, y: c.y, r },
           styles: {
             style: "stroke_fill",
-            color: "rgba(255, 107, 74, 0.12)",
+            color: "rgba(212, 120, 90, 0.12)",
             borderColor: ACCENT,
             borderSize: 1,
           },
@@ -333,8 +333,12 @@ const PERIODS: Record<Timeframe, Period> = {
   "1M": { type: "month", span: 1 },
 };
 
+// The library defaults every canvas label to "Helvetica Neue", which Windows does not
+// have, so they fell back to the browser's serif. Every label names Inter explicitly.
+const FONT = "Inter, system-ui, sans-serif";
+
 function buildStyles(isDark: boolean, chartType: ChartType): DeepPartial<Styles> {
-  const grid = isDark ? "rgba(255, 107, 74, 0.1)" : "rgba(0, 0, 0, 0.1)";
+  const grid = isDark ? "rgba(212, 120, 90, 0.1)" : "rgba(0, 0, 0, 0.1)";
   const border = isDark ? "rgba(255, 255, 255, 0.1)" : "rgba(0, 0, 0, 0.1)";
   const text = isDark ? "#888888" : "#333333";
 
@@ -362,15 +366,15 @@ function buildStyles(isDark: boolean, chartType: ChartType): DeepPartial<Styles>
         lineColor: ACCENT,
         smooth: false,
         backgroundColor: [
-          { offset: 0, color: "rgba(255, 107, 74, 0.28)" },
-          { offset: 1, color: "rgba(255, 107, 74, 0.01)" },
+          { offset: 0, color: "rgba(212, 120, 90, 0.28)" },
+          { offset: 1, color: "rgba(212, 120, 90, 0.01)" },
         ],
-        point: { show: true, color: ACCENT, radius: 4, rippleColor: "rgba(255, 107, 74, 0.3)", rippleRadius: 8 },
+        point: { show: true, color: ACCENT, radius: 4, rippleColor: "rgba(212, 120, 90, 0.3)", rippleRadius: 8 },
       },
       priceMark: {
         show: true,
-        high: { show: true, color: text },
-        low: { show: true, color: text },
+        high: { show: true, color: text, textFamily: FONT },
+        low: { show: true, color: text, textFamily: FONT },
         // The last-price mark takes its colour from the up/down/noChange trio
         // rather than a single `color`; pinning all three to the accent keeps the
         // accent-coloured price line the old chart had.
@@ -380,7 +384,7 @@ function buildStyles(isDark: boolean, chartType: ChartType): DeepPartial<Styles>
           downColor: ACCENT,
           noChangeColor: ACCENT,
           line: { show: true, style: "dashed" },
-          text: { color: "#ffffff" },
+          text: { color: "#ffffff", family: FONT },
         },
       },
       // The page renders its own controls at the top-left; KLineChart's default
@@ -391,25 +395,25 @@ function buildStyles(isDark: boolean, chartType: ChartType): DeepPartial<Styles>
       show: true,
       axisLine: { show: true, color: border },
       tickLine: { show: true, color: border },
-      tickText: { show: true, color: text },
+      tickText: { show: true, color: text, family: FONT },
     },
     yAxis: {
       show: true,
       axisLine: { show: true, color: border },
       tickLine: { show: true, color: border },
-      tickText: { show: true, color: text },
+      tickText: { show: true, color: text, family: FONT },
     },
     crosshair: {
       show: true,
       horizontal: {
         show: true,
         line: { show: true, style: "dashed", color: ACCENT },
-        text: { color: "#ffffff", backgroundColor: ACCENT },
+        text: { color: "#ffffff", backgroundColor: ACCENT, family: FONT },
       },
       vertical: {
         show: true,
         line: { show: true, style: "dashed", color: ACCENT },
-        text: { color: "#ffffff", backgroundColor: ACCENT },
+        text: { color: "#ffffff", backgroundColor: ACCENT, family: FONT },
       },
     },
   };
@@ -835,7 +839,7 @@ export function KLineChart({
   const toolBtn = (active: boolean, essential = true) =>
     `${essential ? "flex" : "hidden md:flex"} items-center justify-center h-7 w-7 rounded-md transition-colors ${
       active
-        ? "bg-[#FF6B4A]/15 text-[#FF6B4A]"
+        ? "bg-[#D4785A]/15 text-[#D4785A]"
         : isDark
         ? "text-white/50 hover:bg-white/10 hover:text-white/80"
         : "text-gray-500 hover:bg-black/5 hover:text-gray-800"
@@ -918,7 +922,7 @@ export function KLineChart({
           />
           <button
             onClick={commitText}
-            className="px-2 py-1 text-[10px] font-medium bg-[#FF6B4A] text-white"
+            className="px-2 py-1 text-[10px] font-medium bg-[#D4785A] text-white"
           >
             Add
           </button>
@@ -934,7 +938,7 @@ export function KLineChart({
                 onClick={() => onTimeframeChange(tf.value)}
                 className={`px-1.5 py-1 text-[9px] font-medium transition-colors ${
                   timeframe === tf.value
-                    ? "bg-[#FF6B4A] text-white"
+                    ? "bg-[#D4785A] text-white"
                     : isDark
                     ? "bg-white/10 text-white/60 hover:bg-white/20"
                     : "bg-black/5 text-gray-500 hover:bg-black/10"
@@ -955,7 +959,7 @@ export function KLineChart({
               onClick={() => setIndicatorMenuOpen((o) => !o)}
               className={`flex items-center gap-1 px-2 py-1 text-[10px] font-medium transition-colors ${
                 activeIndicators.length
-                  ? "bg-[#FF6B4A] text-white"
+                  ? "bg-[#D4785A] text-white"
                   : isDark
                   ? "bg-white/10 text-white/60 hover:bg-white/20"
                   : "bg-black/5 text-gray-500 hover:bg-black/10"
@@ -997,7 +1001,7 @@ export function KLineChart({
                           }`}
                         >
                           {name}
-                          {on && <span className="text-[#FF6B4A]">●</span>}
+                          {on && <span className="text-[#D4785A]">●</span>}
                         </button>
                       );
                     })}
@@ -1015,7 +1019,7 @@ export function KLineChart({
                 onClick={() => setInternalChartType(t)}
                 className={`px-2 py-1 text-[10px] font-medium transition-colors ${
                   chartType === t
-                    ? "bg-[#FF6B4A] text-white"
+                    ? "bg-[#D4785A] text-white"
                     : isDark
                     ? "bg-white/10 text-white/60 hover:bg-white/20"
                     : "bg-black/5 text-gray-500 hover:bg-black/10"
@@ -1066,7 +1070,7 @@ export function KLineChart({
       {isLoading && (!data || data.length === 0) && (
         <div className={`absolute inset-0 flex items-center justify-center ${isDark ? "bg-[#0a0a0a]" : "bg-white"}`}>
           <div className="flex flex-col items-center gap-3">
-            <div className="h-8 w-8 animate-spin border-2 border-[#FF6B4A] border-t-transparent" />
+            <div className="h-8 w-8 animate-spin border-2 border-[#D4785A] border-t-transparent" />
             <span className={`text-sm ${isDark ? "text-white/50" : "text-gray-500"}`}>Loading chart...</span>
           </div>
         </div>

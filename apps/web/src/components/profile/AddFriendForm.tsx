@@ -66,7 +66,7 @@ export function AddFriendForm() {
             onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z]/g, ""))}
             placeholder="Enter username..."
             maxLength={9}
-            className={`w-full pl-10 pr-3 py-2 rounded-lg border outline-none focus:border-[#FF6B4A]/50 text-sm ${
+            className={`w-full pl-10 pr-3 py-2 rounded-lg border outline-none focus:border-[#D4785A]/50 text-sm ${
               isDark
                 ? "bg-white/5 text-white border-white/10 placeholder:text-white/30"
                 : "bg-white text-gray-900 border-gray-200 placeholder:text-gray-400"
@@ -94,7 +94,7 @@ export function AddFriendForm() {
               ? isDark
                 ? "bg-white/10 text-white/40 cursor-not-allowed"
                 : "bg-gray-100 text-gray-400 cursor-not-allowed"
-              : "bg-[#FF6B4A] text-white hover:bg-[#FF8F6B]"
+              : "bg-[#D4785A] text-white hover:bg-[#DE8A6E]"
           }`}
         >
           {sending ? (

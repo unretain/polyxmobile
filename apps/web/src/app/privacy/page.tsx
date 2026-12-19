@@ -192,7 +192,7 @@ export default function PrivacyPolicyPage() {
             <h2 className="text-xl font-semibold mb-4">14. Contact Us</h2>
             <p className="leading-relaxed opacity-70">
               If you have any questions about this Privacy Policy or our data practices, please contact us at{" "}
-              <a href="mailto:support@polyx.xyz" className="text-[#FF6B4A] hover:underline">
+              <a href="mailto:support@polyx.xyz" className="text-[#D4785A] hover:underline">
                 support@polyx.xyz
               </a>
             </p>

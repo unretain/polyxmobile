@@ -89,7 +89,7 @@ function TrendingTokenCard({ token, index, isVisible }: { token: Token; index: n
   return (
     <Link
       href={`/token/${token.address}`}
-      className={`group flex min-w-[280px] flex-col gap-2 border p-3 transition-all hover:bg-[#FF6B4A]/10 hover:border-[#FF6B4A]/30 ${
+      className={`group flex min-w-[280px] flex-col gap-2 border p-3 transition-all hover:bg-[#D4785A]/10 hover:border-[#D4785A]/30 ${
         isDark
           ? 'border-white/5 bg-white/5'
           : 'border-black/10 bg-white'
@@ -202,8 +202,8 @@ export function TrendingTokens() {
       <div className={`flex items-center gap-3 px-4 py-3 border-b bg-gradient-to-r to-transparent ${
         isDark ? 'border-white/5 from-white/5' : 'border-black/5 from-black/5'
       }`}>
-        <div className="p-2 bg-[#FF6B4A]/20">
-          <Flame className="h-5 w-5 text-[#FF6B4A]" />
+        <div className="p-2 bg-[#D4785A]/20">
+          <Flame className="h-5 w-5 text-[#D4785A]" />
         </div>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">

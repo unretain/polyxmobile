@@ -158,7 +158,7 @@ export function SocialIcons({
           type="button"
           onClick={openTab(website)}
           aria-label="Website"
-          className={`transition-colors hover:text-[#FF6B4A] ${dim}`}
+          className={`transition-colors hover:text-[#D4785A] ${dim}`}
         >
           <WebIcon />
         </button>

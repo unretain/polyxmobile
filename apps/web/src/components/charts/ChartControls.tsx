@@ -40,12 +40,10 @@ export function ChartControls({ period, chartType, onPeriodChange, showPulseOpti
           className={cn(
             "px-2 md:px-3 py-1 md:py-1.5 text-xs md:text-sm font-medium transition-colors relative flex-shrink-0 whitespace-nowrap",
             period === p.value
-              ? "bg-[#FF6B4A] text-white"
+              ? "bg-[#D4785A] text-white"
               : isDark
                 ? "text-white/60 hover:bg-white/10 hover:text-white"
                 : "text-gray-600 hover:bg-gray-200 hover:text-gray-900",
-            // Highlight 1s option with a different color when available
-            ["1s", "5s", "15s", "30s"].includes(p.value) && period !== p.value && "text-[#FF6B4A]/70 hover:text-[#FF6B4A]",
             // Disabled state when loading
             isLoading && "opacity-50 cursor-wait"
           )}

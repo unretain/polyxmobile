@@ -62,7 +62,7 @@ export function DrawingToolbar({
             title={tool.label}
             className={`p-1.5 rounded transition-all ${
               (tool.type === "select" && !activeTool) || activeTool === tool.type
-                ? "bg-[#FF6B4A] text-white"
+                ? "bg-[#D4785A] text-white"
                 : isDark
                   ? "text-white/50 hover:text-white hover:bg-white/10"
                   : "text-gray-500 hover:text-gray-900 hover:bg-gray-200"
@@ -130,7 +130,7 @@ export function DrawingToolbar({
             title={tool.label}
             className={`p-1.5 rounded transition-all flex-shrink-0 ${
               (tool.type === "select" && !activeTool) || activeTool === tool.type
-                ? "bg-[#FF6B4A] text-white"
+                ? "bg-[#D4785A] text-white"
                 : isDark
                   ? "text-white/60 hover:text-white hover:bg-white/10"
                   : "text-gray-600 hover:text-gray-900 hover:bg-gray-200"
@@ -200,7 +200,7 @@ export function DrawingToolbar({
             onMouseLeave={() => setHoveredTool(null)}
             className={`p-2 rounded transition-all ${
               (tool.type === "select" && !activeTool) || activeTool === tool.type
-                ? "bg-[#FF6B4A] text-white"
+                ? "bg-[#D4785A] text-white"
                 : isDark
                   ? "text-white/60 hover:text-white hover:bg-white/10"
                   : "text-gray-600 hover:text-gray-900 hover:bg-gray-200"

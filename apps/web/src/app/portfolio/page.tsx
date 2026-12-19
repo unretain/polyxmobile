@@ -375,8 +375,8 @@ export default function PortfolioPage() {
     } else {
       // Default gradient background
       const gradient = ctx.createLinearGradient(0, 0, width, height);
-      gradient.addColorStop(0, "#FF6B4A");
-      gradient.addColorStop(0.5, "#FF8F6B");
+      gradient.addColorStop(0, "#D4785A");
+      gradient.addColorStop(0.5, "#DE8A6E");
       gradient.addColorStop(1, "#FFB088");
       ctx.fillStyle = gradient;
       ctx.fillRect(0, 0, width, height);
@@ -397,7 +397,7 @@ export default function PortfolioPage() {
     ctx.textAlign = "left";
     ctx.fillStyle = "white";
     ctx.fillText("[poly", 40, 60);
-    ctx.fillStyle = "#FF6B4A";
+    ctx.fillStyle = "#D4785A";
     ctx.fillText("x", 40 + ctx.measureText("[poly").width, 60);
     ctx.fillStyle = "white";
     ctx.fillText("]", 40 + ctx.measureText("[polyx").width, 60);
@@ -492,7 +492,7 @@ export default function PortfolioPage() {
                   setSelectedDayForShare(null);
                   setShowShareModal(true);
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#FF6B4A] text-white text-xs font-medium"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4785A] text-white text-xs font-medium"
               >
                 <Share2 className="w-3.5 h-3.5" />
                 Share
@@ -514,7 +514,7 @@ export default function PortfolioPage() {
                 className={cn(
                   "px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors",
                   period === p
-                    ? "bg-[#FF6B4A] text-white"
+                    ? "bg-[#D4785A] text-white"
                     : isDark
                     ? "bg-white/10 text-white/60 hover:bg-white/20"
                     : "bg-black/5 text-gray-500 hover:bg-black/10"
@@ -553,7 +553,7 @@ export default function PortfolioPage() {
 
           {isLoading ? (
             <div className="flex items-center justify-center py-20">
-              <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#FF6B4A] border-t-transparent" />
+              <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4785A] border-t-transparent" />
             </div>
           ) : activeTab === "overview" ? (
             <>
@@ -721,7 +721,7 @@ export default function PortfolioPage() {
                   style={{
                     background: customBgImage
                       ? `url(${customBgImage}) center/cover`
-                      : "linear-gradient(135deg, #FF6B4A 0%, #FF8F6B 50%, #FFB088 100%)"
+                      : "linear-gradient(135deg, #D4785A 0%, #DE8A6E 50%, #FFB088 100%)"
                   }}
                 >
                   {/* Overlay */}
@@ -731,7 +731,7 @@ export default function PortfolioPage() {
                   <div className="relative h-full flex flex-col justify-between p-4 text-white">
                     {/* Logo */}
                     <div className="flex items-center gap-2">
-                      <span className="text-xl font-bold">[poly<span className="text-[#FF6B4A]">x</span>]</span>
+                      <span className="text-xl font-bold">[poly<span className="text-[#D4785A]">x</span>]</span>
                     </div>
 
                     {/* PnL Display */}
@@ -787,7 +787,7 @@ export default function PortfolioPage() {
                       className={cn(
                         "px-2 py-1 text-xs rounded transition-colors",
                         !customBgImage
-                          ? "bg-[#FF6B4A] text-white"
+                          ? "bg-[#D4785A] text-white"
                           : isDark ? "bg-white/5 text-white/60 hover:bg-white/10" : "bg-gray-100 text-gray-600"
                       )}
                     >
@@ -798,7 +798,7 @@ export default function PortfolioPage() {
                       className={cn(
                         "px-2 py-1 text-xs rounded transition-colors flex items-center gap-1",
                         customBgImage
-                          ? "bg-[#FF6B4A] text-white"
+                          ? "bg-[#D4785A] text-white"
                           : isDark ? "bg-white/5 text-white/60 hover:bg-white/10" : "bg-gray-100 text-gray-600"
                       )}
                     >
@@ -824,7 +824,7 @@ export default function PortfolioPage() {
                   <button
                     onClick={handleDownloadCard}
                     disabled={isGeneratingCard}
-                    className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#FF6B4A] hover:bg-[#ff5a35] text-white transition-colors disabled:opacity-50"
+                    className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#D4785A] hover:bg-[#ff5a35] text-white transition-colors disabled:opacity-50"
                   >
                     {isGeneratingCard ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -859,7 +859,7 @@ function StatCard({
   return (
     <div className={`p-3 rounded-xl border ${isDark ? "bg-white/5 border-white/10" : "bg-white border-gray-200"}`}>
       <div className="flex items-center gap-2 mb-1">
-        <span className={isDark ? "text-[#FF6B4A]" : "text-[#FF6B4A]"}>{icon}</span>
+        <span className={isDark ? "text-[#D4785A]" : "text-[#D4785A]"}>{icon}</span>
         <span className={`text-xs ${isDark ? "text-white/50" : "text-gray-500"}`}>{label}</span>
       </div>
       <p className={cn(
@@ -1088,7 +1088,7 @@ function PositionCard({ position, isDark }: { position: Position; isDark: boolea
               target="_blank"
               rel="noopener noreferrer"
               onClick={(e) => e.stopPropagation()}
-              className="text-[#FF6B4A]"
+              className="text-[#D4785A]"
             >
               <ExternalLink className="w-3 h-3" />
             </a>

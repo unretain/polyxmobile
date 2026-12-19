@@ -22,12 +22,12 @@ import { formatNumber } from "@/lib/utils";
  * than 15 minutes so fresh runners surface next to established ones.
  */
 
-type AgeFilter = "all" | "1h" | "6h" | "24h";
+type AgeFilter = "all" | "1h" | "6h";
 const AGE_FILTERS: Array<{ id: AgeFilter; label: string; maxAgeMs: number }> = [
-  { id: "all", label: "All", maxAgeMs: Infinity },
+  // Trending is about now: "All" still means the last day, never days-old coins.
+  { id: "all", label: "All", maxAgeMs: 24 * 60 * 60 * 1000 },
   { id: "1h", label: "<1h", maxAgeMs: 60 * 60 * 1000 },
   { id: "6h", label: "<6h", maxAgeMs: 6 * 60 * 60 * 1000 },
-  { id: "24h", label: "<24h", maxAgeMs: 24 * 60 * 60 * 1000 },
 ];
 
 const MIN_MCAP_USD = 10_000;
@@ -107,7 +107,7 @@ function TrendingRow({ token, rank, isDark, onOpen }: {
         <div className="flex items-center gap-1.5">
           <span className={`font-semibold text-sm truncate ${isDark ? 'text-white' : 'text-gray-900'}`}>{token.symbol}</span>
           {token.source === "polyx" && (
-            <span className="shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold uppercase tracking-wide text-[#FF6B4A] bg-[#FF6B4A]/10">
+            <span className="shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold uppercase tracking-wide text-[#D4785A] bg-[#D4785A]/10">
               polyx
             </span>
           )}
@@ -169,7 +169,8 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", onNeedWall
     }
     const maxAge = AGE_FILTERS.find((f) => f.id === age)!.maxAgeMs;
     const now = Date.now();
-    const inWindow = Array.from(seen.values()).filter((t) => now - t.createdAt <= maxAge);
+    // Mayhem launches are hidden here just as they are on Pulse by default.
+    const inWindow = Array.from(seen.values()).filter((t) => t.source !== "mayhem" && now - t.createdAt <= maxAge);
     const strict = inWindow.filter(passesQualityBar);
     // The fee bar assumes durable, whole-life fee totals. When those degrade
     // (ClickHouse unreachable, a just-restarted feed, fallback data with no fee
@@ -197,7 +198,7 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", onNeedWall
               onClick={() => setAge(f.id)}
               className={`px-2.5 py-1 rounded-[10px] text-xs font-medium transition-colors ${
                 age === f.id
-                  ? 'bg-[#FF6B4A]/15 text-[#FF6B4A]'
+                  ? 'bg-[#D4785A]/15 text-[#D4785A]'
                   : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
               }`}
             >

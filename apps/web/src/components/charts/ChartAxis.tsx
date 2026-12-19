@@ -147,7 +147,7 @@ export function ChartAxis({
       {/* Y-axis (Price) */}
       <mesh position={[-0.5, chartHeight / 2, 0]}>
         <boxGeometry args={[0.03, chartHeight, 0.03]} />
-        <meshBasicMaterial color="#FF6B4A" transparent opacity={0.4} />
+        <meshBasicMaterial color="#D4785A" transparent opacity={0.4} />
       </mesh>
 
       {/* Price/Market Cap labels */}
@@ -167,7 +167,7 @@ export function ChartAxis({
       {/* X-axis (Time) */}
       <mesh position={[chartWidth / 2, 0, 0]}>
         <boxGeometry args={[chartWidth, 0.03, 0.03]} />
-        <meshBasicMaterial color="#FF6B4A" transparent opacity={0.4} />
+        <meshBasicMaterial color="#D4785A" transparent opacity={0.4} />
       </mesh>
 
       {/* Date labels - positioned below X axis, in front of volume bars */}

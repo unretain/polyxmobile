@@ -18,7 +18,7 @@ export function TokenSearch() {
         placeholder="Search tokens..."
         value={searchQuery}
         onChange={(e) => setSearchQuery(e.target.value)}
-        className={`h-10 w-full rounded-lg border pl-10 pr-4 text-sm focus:outline-none focus:ring-1 focus:ring-[#FF6B4A] focus:border-[#FF6B4A] sm:w-64 ${
+        className={`h-10 w-full rounded-lg border pl-10 pr-4 text-sm focus:outline-none focus:ring-1 focus:ring-[#D4785A] focus:border-[#D4785A] sm:w-64 ${
           isDark
             ? 'border-white/10 bg-white/5 text-white placeholder:text-white/40'
             : 'border-black/10 bg-white text-gray-900 placeholder:text-gray-400'

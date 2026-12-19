@@ -140,7 +140,7 @@ export function FriendRequests() {
                     className="w-10 h-10 rounded-full object-cover"
                   />
                 ) : (
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#FF6B4A] to-[#FF8F6B] flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#D4785A] to-[#DE8A6E] flex items-center justify-center">
                     <User className="h-5 w-5 text-white" />
                   </div>
                 )}
@@ -217,7 +217,7 @@ export function FriendRequests() {
                     className="w-10 h-10 rounded-full object-cover"
                   />
                 ) : (
-                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#FF6B4A] to-[#FF8F6B] flex items-center justify-center">
+                  <div className="w-10 h-10 rounded-full bg-gradient-to-br from-[#D4785A] to-[#DE8A6E] flex items-center justify-center">
                     <User className="h-5 w-5 text-white" />
                   </div>
                 )}

@@ -117,14 +117,14 @@ function MiniGrid({ width, height }: { width: number; height: number }) {
       {[0, 1, 2, 3, 4].map((i) => (
         <mesh key={`grid-h-${i}`} position={[width / 2, (i / 4) * height, -0.5]}>
           <planeGeometry args={[width, 0.02]} />
-          <meshBasicMaterial color="#FF6B4A" transparent opacity={0.15} />
+          <meshBasicMaterial color="#D4785A" transparent opacity={0.15} />
         </mesh>
       ))}
       {/* Vertical grid lines */}
       {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => (
         <mesh key={`grid-v-${i}`} position={[(i / 8) * width, height / 2, -0.5]} rotation={[0, 0, Math.PI / 2]}>
           <planeGeometry args={[height, 0.02]} />
-          <meshBasicMaterial color="#FF6B4A" transparent opacity={0.1} />
+          <meshBasicMaterial color="#D4785A" transparent opacity={0.1} />
         </mesh>
       ))}
     </group>
@@ -338,7 +338,7 @@ export function Mini3DChart({
       {/* Coral swirl background */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[200px] h-[200px]">
-          <div className={`absolute inset-0 bg-gradient-conic from-[#FF6B4A]/25 via-[#FF8F6B]/10 via-[#FF6B4A]/15 to-[#FF6B4A]/25 blur-[40px] animate-slow-spin ${isDark ? '' : 'opacity-50'}`} />
+          <div className={`absolute inset-0 bg-gradient-conic from-[#D4785A]/25 via-[#DE8A6E]/10 via-[#D4785A]/15 to-[#D4785A]/25 blur-[40px] animate-slow-spin ${isDark ? '' : 'opacity-50'}`} />
         </div>
         <div className={`absolute inset-0 ${isDark ? 'bg-[#0a0a0a]/40' : 'bg-white/40'}`} />
       </div>

@@ -46,11 +46,11 @@ export default function SettingsPage() {
         <p className={label}>Account</p>
         {email ? (
           <div className="flex items-center gap-3 px-1">
-            <Mail className="h-4 w-4 text-[#FF6B4A]" />
+            <Mail className="h-4 w-4 text-[#D4785A]" />
             <span className={`text-sm truncate ${rowText}`}>{email}</span>
             <button
               onClick={() => setEmailAuthOpen(true)}
-              className={`ml-auto text-xs ${subText} hover:text-[#FF6B4A] transition-colors`}
+              className={`ml-auto text-xs ${subText} hover:text-[#D4785A] transition-colors`}
             >
               Change
             </button>
@@ -62,7 +62,7 @@ export default function SettingsPage() {
               isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5"
             }`}
           >
-            <Mail className="h-4 w-4 text-[#FF6B4A]" />
+            <Mail className="h-4 w-4 text-[#D4785A]" />
             <span className={`text-sm ${rowText}`}>Sign in with email</span>
             <ChevronRight className={`ml-auto h-4 w-4 ${subText}`} />
           </button>
@@ -78,7 +78,7 @@ export default function SettingsPage() {
             isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5"
           }`}
         >
-          <KeyRound className="h-4 w-4 text-[#FF6B4A]" />
+          <KeyRound className="h-4 w-4 text-[#D4785A]" />
           <div className="flex-1 min-w-0">
             <p className={`text-sm ${rowText}`}>Export phrase, add or switch wallets</p>
             {wallet && (
@@ -110,7 +110,7 @@ export default function SettingsPage() {
                 onClick={() => { setTip(v); setPriorityFeeSol(v); }}
                 className={`px-2.5 py-1 rounded-full text-xs border transition-colors ${
                   tip === v
-                    ? "border-[#FF6B4A]/40 text-[#FF6B4A] bg-[#FF6B4A]/10"
+                    ? "border-[#D4785A]/40 text-[#D4785A] bg-[#D4785A]/10"
                     : isDark ? "border-white/10 text-white/40" : "border-black/10 text-black/40"
                 }`}
               >
@@ -131,7 +131,7 @@ export default function SettingsPage() {
             isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5"
           }`}
         >
-          {isDark ? <Moon className="h-4 w-4 text-[#FF6B4A]" /> : <Sun className="h-4 w-4 text-[#FF6B4A]" />}
+          {isDark ? <Moon className="h-4 w-4 text-[#D4785A]" /> : <Sun className="h-4 w-4 text-[#D4785A]" />}
           <span className={`text-sm ${rowText}`}>{isDark ? "Dark" : "Light"} theme</span>
           <span className={`ml-auto text-xs ${subText}`}>Tap to switch</span>
         </button>
@@ -150,7 +150,7 @@ export default function SettingsPage() {
               isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5"
             }`}
           >
-            <span className="h-4 w-4 flex items-center justify-center text-[13px] font-bold text-[#FF6B4A]">𝕏</span>
+            <span className="h-4 w-4 flex items-center justify-center text-[13px] font-bold text-[#D4785A]">𝕏</span>
             <span className={`text-sm ${rowText}`}>{s.handle}</span>
             <span className={`text-xs ${subText}`}>{s.note}</span>
             <ExternalLink className={`ml-auto h-4 w-4 ${subText}`} />

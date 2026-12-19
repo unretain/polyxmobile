@@ -131,7 +131,7 @@ function TipControl({ isDark }: { isDark: boolean }) {
           className={cn(
             "px-2 py-1 rounded-full text-[10px] font-mono border transition-colors",
             tip === v
-              ? "border-[#FF6B4A]/40 text-[#FF6B4A] bg-[#FF6B4A]/10"
+              ? "border-[#D4785A]/40 text-[#D4785A] bg-[#D4785A]/10"
               : isDark ? "border-white/10 text-white/40 hover:text-white/70" : "border-black/10 text-gray-400 hover:text-gray-600"
           )}
         >
@@ -749,7 +749,7 @@ export function SwapWidget({
                 ))}
                 <button
                   onClick={saveCustomPercents}
-                  className="px-2 py-2 rounded-lg text-xs bg-[#FF6B4A] text-white"
+                  className="px-2 py-2 rounded-lg text-xs bg-[#D4785A] text-white"
                 >
                   ✓
                 </button>
@@ -847,7 +847,7 @@ export function SwapWidget({
           isDark ? "border-white/10" : "border-black/10"
         )}>
           <div>
-            <div className={cn("text-[9px] uppercase", isDark ? "text-white/30" : "text-gray-400")}>Holding</div>
+            <div className={cn("text-[10px] uppercase tracking-[0.12em]", isDark ? "text-white/30" : "text-gray-400")}>Holding</div>
             <div className={cn("text-xs font-mono", isDark ? "text-white/60" : "text-gray-600")}>
               {tokenStats ? (
                 tokenStats.holding >= 1000000 ? `${(tokenStats.holding / 1000000).toFixed(1)}M` :
@@ -857,7 +857,7 @@ export function SwapWidget({
             </div>
           </div>
           <div>
-            <div className={cn("text-[9px] uppercase", isDark ? "text-white/30" : "text-gray-400")}>PnL</div>
+            <div className={cn("text-[10px] uppercase tracking-[0.12em]", isDark ? "text-white/30" : "text-gray-400")}>PnL</div>
             <div className={cn(
               "text-xs font-mono",
               tokenStats && tokenStats.pnlPercent !== 0
@@ -1057,8 +1057,8 @@ export function SwapWidget({
                         className={cn(
                           "flex-1 py-1.5 px-2 text-xs font-mono text-center outline-none",
                           isDark
-                            ? "text-white bg-white/10 border border-white/20 focus:border-[#FF6B4A]"
-                            : "text-gray-900 bg-gray-100 border border-gray-300 focus:border-[#FF6B4A]"
+                            ? "text-white bg-white/10 border border-white/20 focus:border-[#D4785A]"
+                            : "text-gray-900 bg-gray-100 border border-gray-300 focus:border-[#D4785A]"
                         )}
                         min="1"
                         max="100"
@@ -1068,7 +1068,7 @@ export function SwapWidget({
                   <div className="flex gap-2">
                     <button
                       onClick={saveCustomPercents}
-                      className="flex-1 py-1.5 rounded-lg text-xs bg-[#FF6B4A] text-white hover:bg-[#FF6B4A]/80 transition-colors"
+                      className="flex-1 py-1.5 rounded-lg text-xs bg-[#D4785A] text-white hover:bg-[#D4785A]/80 transition-colors"
                     >
                       Save
                     </button>
@@ -1187,7 +1187,7 @@ export function SwapWidget({
                   quote.priceImpactPct > 5
                     ? "text-down"
                     : quote.priceImpactPct > 1
-                    ? "text-[#FF6B4A]"
+                    ? "text-[#D4785A]"
                     : "text-[#7FD39B]"
                 )}
               >
@@ -1253,19 +1253,19 @@ export function SwapWidget({
             isDark ? "border-white/5" : "border-black/5"
           )}>
             <div>
-              <div className={cn("text-[10px] uppercase", isDark ? "text-white/30" : "text-gray-400")}>Bought</div>
+              <div className={cn("text-[10px] uppercase tracking-[0.12em]", isDark ? "text-white/30" : "text-gray-400")}>Bought</div>
               <div className={cn("text-xs font-mono", isDark ? "text-white/50" : "text-gray-500")}>
                 {tokenStats ? `${fmtSol(tokenStats.solSpent)} SOL` : "0 SOL"}
               </div>
             </div>
             <div>
-              <div className={cn("text-[10px] uppercase", isDark ? "text-white/30" : "text-gray-400")}>Sold</div>
+              <div className={cn("text-[10px] uppercase tracking-[0.12em]", isDark ? "text-white/30" : "text-gray-400")}>Sold</div>
               <div className={cn("text-xs font-mono", isDark ? "text-white/50" : "text-gray-500")}>
                 {tokenStats ? `${fmtSol(tokenStats.solReceived)} SOL` : "0 SOL"}
               </div>
             </div>
             <div>
-              <div className={cn("text-[10px] uppercase", isDark ? "text-white/30" : "text-gray-400")}>Holding</div>
+              <div className={cn("text-[10px] uppercase tracking-[0.12em]", isDark ? "text-white/30" : "text-gray-400")}>Holding</div>
               <div className={cn("text-xs font-mono", isDark ? "text-white/50" : "text-gray-500")}>
                 {tokenStats ? (tokenStats.holding >= 1000000 ? `${(tokenStats.holding / 1000000).toFixed(1)}M` :
                   tokenStats.holding >= 1000 ? `${(tokenStats.holding / 1000).toFixed(1)}K` :
@@ -1273,7 +1273,7 @@ export function SwapWidget({
               </div>
             </div>
             <div>
-              <div className={cn("text-[10px] uppercase", isDark ? "text-white/30" : "text-gray-400")}>PnL</div>
+              <div className={cn("text-[10px] uppercase tracking-[0.12em]", isDark ? "text-white/30" : "text-gray-400")}>PnL</div>
               {/* SOL and % on separate lines. Together they overflowed a quarter-width
                   column and wrapped into the row below it. */}
               <div className={cn(
