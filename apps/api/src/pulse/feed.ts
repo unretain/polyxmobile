@@ -143,10 +143,21 @@ const MIGRATED_HOURS = Number(process.env.PULSE_MIGRATED_HOURS || 24);
 // market cap and $0 liquidity for hours while it actually traded at $14M on the AMM.
 const MIGRATED_WATCH_MINUTES = Number(process.env.PULSE_MIGRATED_WATCH_MINUTES || 360);
 
+// "New" means launched within this window. Without it, a feed that stops
+// delivering creates (eviction only happens on insert) shows the last coins it saw
+// as new pairs forever, which is how 3-day-old coins ended up in the column.
+const NEW_PAIRS_MAX_AGE_MS = Number(process.env.PULSE_NEW_PAIRS_MAX_AGE_MIN || 60) * 60_000;
+// pump.fun sees transactions every second; this long without one means the stream
+// is half-open (connected, delivering nothing) and must be torn down.
+const STALL_MS = Number(process.env.PULSE_STALL_SECONDS || 120) * 1000;
+
 const state = {
   connected: false,
   connecting: false,
   stream: null as any,
+  lastDataAt: 0,
+  lastCreateAt: 0,
+  stallReconnects: 0,
   reconnectAttempts: 0,
   solPrice: 0,
   solPriceAt: 0,
@@ -613,6 +624,7 @@ async function classifyMints() {
           return;
         }
         t.supply = rawSupply / 10 ** dec;
+        supplyCache.set(mint, t.supply);
         // Token-2022 ownership is NOT a Mayhem signal: pump.fun now mints every
         // new coin under Token-2022 (checked against 10 consecutive live pairs,
         // all of them Token-2022). What still separates them is supply. A
@@ -706,6 +718,7 @@ function handleTransaction(update: any) {
         if (state.newTokens.has(mint) || state.graduatingTokens.has(mint) || state.graduatedTokens.has(mint)) continue;
         const token = newToken(mint, name.trim(), symbol.trim(), uri.trim());
         state.newTokens.set(mint, token);
+        state.lastCreateAt = Date.now();
         recordToken({ mint, name: name.trim(), symbol: symbol.trim(), uri: uri.trim(), image: "", creator: "", created_at: chDateTime(Date.now()), created_slot: 0 });
         if (uri.trim()) resolveImage(mint, uri.trim());
         if (state.newTokens.size > MAX_NEW_TOKENS) {
@@ -1228,10 +1241,15 @@ async function connect(endpoint: string, token?: string) {
     // event loop — see the bounded candle memory (MAX_1S) and cheap decode hot path.
     commitmentLevel = CommitmentLevel.PROCESSED;
     const client = new Client(endpoint, token || undefined, { "grpc.max_receive_message_length": 64 * 1024 * 1024 });
-    state.stream = await client.subscribe();
-    state.stream.on("data", (u: any) => { try { handleTransaction(u); } catch {} });
-    state.stream.on("error", (e: Error) => { console.error("[pulse] stream error:", e.message); teardown(endpoint, token); });
-    state.stream.on("end", () => { console.warn("[pulse] stream ended"); teardown(endpoint, token); });
+    const stream = await client.subscribe();
+    state.stream = stream;
+    state.lastDataAt = Date.now();
+    // A replaced stream can still emit error/end after the watchdog swapped it out;
+    // without this check that late event tears down the NEW connection.
+    const current = () => state.stream === stream;
+    stream.on("data", (u: any) => { if (!current()) return; state.lastDataAt = Date.now(); try { handleTransaction(u); } catch {} });
+    stream.on("error", (e: Error) => { if (!current()) return; console.error("[pulse] stream error:", e.message); teardown(endpoint, token); });
+    stream.on("end", () => { if (!current()) return; console.warn("[pulse] stream ended"); teardown(endpoint, token); });
     // Bonding-curve firehose + PumpSwap trades scoped to tokens we already track
     // (post-migration). maybeResubscribe() re-writes this as new tokens migrate.
     await writeSubscription();
@@ -1673,6 +1691,20 @@ export function startPulseFeed() {
     console.log(`[pulse] creates=${s.creates} trades=${s.trades} ps=${s.pumpswap} grads=${s.graduations} new=${state.newTokens.size} grad-ing=${state.graduatingTokens.size} watch=${pumpswapWatchMints().length} conn=${state.connected} feedLag=${medianFeedLag().toFixed(1)}s`);
   }, 60000);
   connect(endpoint, process.env.GRPC_TOKEN);
+  // Half-open stream watchdog. Errors and ends already reconnect; a stream that stays
+  // "connected" while delivering nothing did not, and froze the feed for days.
+  setInterval(() => {
+    if (!state.connected || !state.stream || !state.lastDataAt) return;
+    const idle = Date.now() - state.lastDataAt;
+    if (idle < STALL_MS) return;
+    state.stallReconnects++;
+    console.error(`[pulse] no gRPC data for ${Math.round(idle / 1000)}s — reconnecting (stall #${state.stallReconnects})`);
+    const dead = state.stream;
+    state.stream = null; // detach first so its late events are ignored
+    try { dead.cancel?.(); } catch {}
+    try { dead.destroy?.(); } catch {}
+    teardown(endpoint, process.env.GRPC_TOKEN);
+  }, 30_000);
   // Seed final stretch from ClickHouse ~20s after boot (once CH + SOL price are ready),
   // then keep it topped up every 3 min so it survives restarts and storm gaps.
   setTimeout(() => { backfillGraduatingFromCH().catch(() => {}); }, 20000);
@@ -1680,10 +1712,63 @@ export function startPulseFeed() {
 }
 
 export function isPulseConnected() { return state.connected; }
+
+/** For /health: whether the feed is actually moving, not just connected. */
+export function getFeedHealth() {
+  const ago = (t: number) => (t ? Math.round((Date.now() - t) / 1000) : null);
+  return {
+    configured: Boolean(process.env.GRPC_ENDPOINT),
+    connected: state.connected,
+    lastDataSecondsAgo: ago(state.lastDataAt),
+    lastCreateSecondsAgo: ago(state.lastCreateAt),
+    stallReconnects: state.stallReconnects,
+    newPairs: state.newTokens.size,
+    stalled: state.connected && Boolean(state.lastDataAt) && Date.now() - state.lastDataAt > STALL_MS,
+  };
+}
+
+// ---- Mayhem tagging for rows that never passed through classifyMints -------------
+// ClickHouse stores no supply, and supply is the only Mayhem signal, so every row it
+// served came out as a standard coin. A mint's supply is fixed at launch, so it is
+// read once and cached for the life of the process.
+const supplyCache = new Map<string, number>();
+
+function isMayhemSupply(supply: number) {
+  return Math.abs(supply - TOTAL_SUPPLY) / TOTAL_SUPPLY > 0.02;
+}
+
+export async function tagMayhem<T extends { address: string; source?: string }>(rows: T[]): Promise<T[]> {
+  const unknown = [...new Set(rows.map((r) => r.address))]
+    .filter((m) => !supplyCache.has(m) && !classifyFailed.has(m))
+    .slice(0, 100);
+  if (unknown.length) {
+    try {
+      const rpcUrl = process.env.SOLANA_RPC_URL || "https://solana-rpc.publicnode.com";
+      const infos = await new Connection(rpcUrl, "confirmed").getMultipleParsedAccounts(
+        unknown.map((m) => new PublicKey(m)), { commitment: "confirmed" }
+      );
+      infos.value.forEach((info, i) => {
+        const parsed: any = info?.data && "parsed" in (info.data as any) ? (info.data as any).parsed : null;
+        const dec = Number(parsed?.info?.decimals);
+        const raw = Number(parsed?.info?.supply);
+        if (!parsed || !Number.isFinite(dec) || !Number.isFinite(raw) || raw <= 0) { classifyFailed.add(unknown[i]); return; }
+        supplyCache.set(unknown[i], raw / 10 ** dec);
+      });
+    } catch { /* RPC blip: untagged this round, retried next call */ }
+  }
+  return rows.map((r) => {
+    const live = anyToken(r.address);
+    const supply = supplyCache.get(r.address) ?? live?.supply;
+    return supply !== undefined && isMayhemSupply(supply) ? { ...r, source: "mayhem" } : r;
+  });
+}
 export function getSolPrice() { return state.solPrice; }
 
 export function getNewPairs(limit = 50): PulseToken[] {
-  return Array.from(state.newTokens.values()).sort((a, b) => b.createdAt - a.createdAt).slice(0, limit).map(usd);
+  const cutoff = Date.now() - NEW_PAIRS_MAX_AGE_MS;
+  return Array.from(state.newTokens.values())
+    .filter((t) => t.createdAt >= cutoff)
+    .sort((a, b) => b.createdAt - a.createdAt).slice(0, limit).map(usd);
 }
 export function getGraduating(limit = 20): PulseToken[] {
   return Array.from(state.graduatingTokens.values()).sort((a, b) => b.marketCapSol - a.marketCapSol).slice(0, limit).map(usd);
@@ -1842,7 +1927,8 @@ export async function getSnapshotDurable() {
     try {
       // Memoised at 1s: this runs on the broadcast tick, so it is one query per
       // second for every connected client, not one per client.
-      if (!newPairs.length) newPairs = (await memo("ws:np", 1000, () => chNewPairs(60, sol))) as any;
+      if (!newPairs.length) newPairs = (await memo("ws:np", 1000, async () =>
+        tagMayhem(await chNewPairs(60, sol, { maxAgeMin: NEW_PAIRS_MAX_AGE_MS / 60_000 })))) as any;
       // ALWAYS take final stretch from ClickHouse too, for the same reason migrated is
       // taken from there: memory only holds what has traded since THIS process started,
       // so an in-memory coin's feesPaidSol/buys/sells are a fraction of its real
@@ -1850,13 +1936,13 @@ export async function getSnapshotDurable() {
       // fee floor wipe the whole column while the HTTP fetch — reading the durable
       // numbers — still had 23 coins above it. Socket and HTTP have to agree or a
       // filter's result depends on which arrived last.
-      const chGrad2 = (await memo("ws:gi", 1000, () => chGraduatingPairs(60, sol))) as any[];
+      const chGrad2 = (await memo("ws:gi", 1000, async () => tagMayhem(await chGraduatingPairs(60, sol)))) as any[];
       if (chGrad2?.length) graduating = chGrad2;
       // ALWAYS take migrated from ClickHouse, not just when memory is empty. Memory
       // only holds what has migrated since this process started, so the socket was
       // overwriting the client's fuller HTTP list with a short one every second —
       // which is what made coins disappear from the column after ~40 minutes.
-      const chGrad = (await memo("ws:ge", 1000, () => chGraduatedPairs(60, sol))) as any[];
+      const chGrad = (await memo("ws:ge", 1000, async () => tagMayhem(await chGraduatedPairs(60, sol)))) as any[];
       if (chGrad?.length) graduated = chGrad;
       authoritative = true;
     } catch { /* CH blip — fall back to whatever memory has */ }

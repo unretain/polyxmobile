@@ -15,7 +15,7 @@ import { feedRoutes } from "./routes/feed";
 import { setupWebSocket } from "./websocket";
 import { pulseSyncService } from "./services/pulseSync";
 import { requireInternalApiKey, rateLimit } from "./middleware/auth";
-import { startPulseFeed } from "./pulse/feed";
+import { startPulseFeed, getFeedHealth } from "./pulse/feed";
 import { initClickHouseSchema } from "./clickhouse/client";
 import { startChWriter } from "./clickhouse/writer";
 import * as imgCache from "./pulse/imagecache";
@@ -63,7 +63,8 @@ app.use(express.json());
 
 // Health check (public, no auth required)
 app.get("/health", (req, res) => {
-  res.json({ status: "ok", timestamp: new Date().toISOString() });
+  // `pulse` says whether the gRPC feed is actually delivering, not just connected.
+  res.json({ status: "ok", timestamp: new Date().toISOString(), pulse: getFeedHealth() });
 });
 
 // Public image proxy (no auth): coin logos live on IPFS gateways that browsers block
