@@ -131,10 +131,10 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
   };
   const [importError, setImportError] = useState("");
   useEffect(() => { if (importError) feel("error"); }, [importError]);
-  // Land the success tap as the swirl closes and the check draws (globals.css timings).
+  // Land the success tap on the pop, right as the check finishes drawing (globals.css timings).
   useEffect(() => {
     if (step !== "complete") return;
-    const t = setTimeout(() => feel("success"), 1000);
+    const t = setTimeout(() => feel("success"), 1300);
     return () => clearTimeout(t);
   }, [step]);
   const [importing, setImporting] = useState(false);
