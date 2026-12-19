@@ -679,7 +679,7 @@ async function classifyMints() {
         // other sizes, 2B most often. HEURISTIC, not an on-chain flag: pump.fun
         // publishes no program id, curve math or launch-type field, so if this
         // ever mislabels a coin the rule is what needs revisiting.
-        t.mayhem = Math.abs(t.supply - TOTAL_SUPPLY) / TOTAL_SUPPLY > 0.02;
+        t.mayhem = t.mayhem || Math.abs(t.supply - TOTAL_SUPPLY) / TOTAL_SUPPLY > 0.02;
         // Restate market cap on the real supply.
         t.marketCapSol = (t.priceSol || 0) * t.supply;
       });
@@ -765,6 +765,13 @@ function handleTransaction(update: any) {
         const mint = b58(data.slice(o, o + 32));
         if (state.newTokens.has(mint) || state.graduatingTokens.has(mint) || state.graduatedTokens.has(mint)) continue;
         const token = newToken(mint, name.trim(), symbol.trim(), uri.trim());
+        // create_v2's CreateEvent ends with token_program (32) + is_mayhem_mode (1):
+        // mint, bonding_curve, user, creator (4x32), timestamp (8), 4 reserve/supply
+        // u64s (32), token_program (32) -> the flag sits 200 bytes past the mint.
+        // Verified 2026-12-19: DIYMARS (Mayhem) = 01, CRONJOB (standard) = 00. The
+        // supply heuristic can't see it this early: Mayhem's extra 1B is minted after
+        // the create, so the coin flashed onto Pulse as a normal launch first.
+        if (data.length > o + 200 && data[o + 200] === 1) token.mayhem = true;
         state.newTokens.set(mint, token);
         state.lastCreateAt = Date.now();
         recordToken({ mint, name: name.trim(), symbol: symbol.trim(), uri: uri.trim(), image: "", creator: "", created_at: chDateTime(Date.now()), created_slot: 0 });
@@ -1811,7 +1818,7 @@ export async function tagMayhem<T extends { address: string; source?: string }>(
   return rows.map((r) => {
     const live = anyToken(r.address);
     const supply = supplyCache.get(r.address) ?? live?.supply;
-    return supply !== undefined && isMayhemSupply(supply) ? { ...r, source: "mayhem" } : r;
+    return live?.mayhem || (supply !== undefined && isMayhemSupply(supply)) ? { ...r, source: "mayhem" } : r;
   });
 }
 export function getSolPrice() { return state.solPrice; }
