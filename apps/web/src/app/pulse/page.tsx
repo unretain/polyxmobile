@@ -254,7 +254,6 @@ function TokenColumn({ title, subtitle, tokens, emptyMessage, showProgress, isDa
               </span>
             )}
           </div>
-          <p className={`text-xs truncate ${isDark ? 'text-white/50' : 'text-gray-500'}`}>{subtitle}</p>
         </div>
 
         {/* Instant-buy amount for THIS column. Per column on purpose: what you throw
@@ -503,10 +502,7 @@ export default function PulsePage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 flex-shrink-0 px-1 pt-1">
         <div className="flex items-center gap-3">
           <div>
-            <h1 className={`text-lg md:text-2xl font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>Pulse</h1>
-            <p className={`text-xs md:text-sm ${isDark ? 'text-white/50' : 'text-gray-500'}`}>
-              Real-time pump.fun token discovery • <span className={isDark ? 'text-white/80' : 'text-gray-700'}>{totalTokens}</span> tokens
-            </p>
+            <h1 className={`text-lg md:text-2xl font-semibold ${isDark ? 'text-white' : 'text-gray-900'}`}>Pulse</h1>
           </div>
         </div>
 
