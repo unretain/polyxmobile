@@ -446,10 +446,19 @@ export async function GET(req: NextRequest) {
 
     // Fetch token metadata from database
     const tokenMints = positionsArray.map(p => p.mint);
-    const tokenMetadata = await prisma.token.findMany({
-      where: { address: { in: tokenMints } },
-      select: { address: true, name: true, symbol: true, logoUri: true },
-    });
+    // Names and logos are decoration: a database outage must not take the whole
+    // portfolio down with it (it did: Supabase unreachable meant a spinner, then nothing).
+    // Capped at 1.5s: Prisma takes ~5s just to discover the database is down.
+    type Meta = { address: string; name: string; symbol: string; logoUri: string | null };
+    const tokenMetadata: Meta[] = await Promise.race([
+      prisma.token
+        .findMany({
+          where: { address: { in: tokenMints } },
+          select: { address: true, name: true, symbol: true, logoUri: true },
+        })
+        .catch(() => [] as Meta[]),
+      new Promise<Meta[]>((r) => setTimeout(() => r([]), 1500)),
+    ]);
     const tokenMap = new Map(tokenMetadata.map(t => [t.address, t]));
 
     // Find tokens missing from database
@@ -466,7 +475,7 @@ export async function GET(req: NextRequest) {
                 accept: "application/json",
                 "X-API-Key": config.moralisApiKey,
               },
-              signal: AbortSignal.timeout(5000),
+              signal: AbortSignal.timeout(2500),
             }
           );
 
