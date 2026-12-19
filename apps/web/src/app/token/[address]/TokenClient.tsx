@@ -37,7 +37,7 @@ function ChartLoadingSpinner() {
 import { type ChartType } from "@/stores/chartStore";
 import { CandlestickChart, LineChart, Check } from "lucide-react";
 import { SwapWidget } from "@/components/trading";
-import { HoldersPanel } from "@/components/token/HoldersPanel";
+import { HoldersPanel, BubblemapsFrame } from "@/components/token/HoldersPanel";
 import { Socket } from "socket.io-client";
 import { ensureRealtimeSocket } from "@/stores/pulseStore";
 import { imgSrc } from "@/lib/imgSrc";
@@ -346,7 +346,7 @@ export default function TokenClient() {
   // True once our feed has actually served candles for this coin.
   const [servedByPulse, setServedByPulse] = useState(fromPulse);
   const [pulseToken, setPulseToken] = useState<PulseTokenData | null>(null);
-  const [panel, setPanel] = useState<"trade" | "holders" | "bubbles">("trade");
+  const [panel, setPanel] = useState<"trade" | "trades" | "holders" | "bubbles">("trade");
   const [pulseTokenLoading, setPulseTokenLoading] = useState(false);
   const [hasMounted, setHasMounted] = useState(false);
   const [ohlcv, setOhlcv] = useState<OHLCV[]>([]);
@@ -381,14 +381,21 @@ export default function TokenClient() {
     const tracked = trades
       .filter((t) => t.wallet && t.wallet !== userWallet && trackedSet.has(t.wallet))
       .map((t) => ({ time: Math.floor(t.timestamp / 1000), type: t.type as "buy" | "sell" }));
+    // The dev's own buys and sells: DB / DS on the chart.
+    const devWallet = (pulseToken as { dev?: string } | null)?.dev;
+    const dev = devWallet
+      ? trades
+          .filter((t) => t.wallet === devWallet)
+          .map((t) => ({ time: Math.floor(t.timestamp / 1000), type: t.type as "buy" | "sell", dev: true }))
+      : [];
     const seen = new Set<string>();
-    return [...local, ...feed, ...tracked].filter((m) => {
+    return [...dev, ...local, ...feed, ...tracked].filter((m) => {
       const k = `${m.time}:${m.type}`;
       if (seen.has(k)) return false;
       seen.add(k);
       return true;
     });
-  }, [isDemo, demoTrades, address, trades, userWallet, loggedTrades]);
+  }, [isDemo, demoTrades, address, trades, userWallet, loggedTrades, pulseToken]);
   const [tradesLoading, setTradesLoading] = useState(false);
   const [chartType, setChartType] = useState<ChartType>("candle");
   const [chartPeriod, setChartPeriod] = useState<string | null>(null); // Loaded from localStorage
@@ -1096,7 +1103,7 @@ export default function TokenClient() {
   // Trade / Holders / Bubbles share the buy box's slot; only coins from the live feed have a holder book.
   const panelTabs = live ? (
     <div className={`mb-3 flex gap-1 rounded-full p-1 ${isDark ? "bg-white/[0.04]" : "bg-black/[0.04]"}`}>
-      {([["trade", "Trade"], ["holders", "Holders"], ["bubbles", "Bubbles"]] as const).map(([v, l]) => (
+      {([["trade", "Swap"], ["trades", "Trades"], ["holders", "Holders"], ["bubbles", "Bubbles"]] as const).map(([v, l]) => (
         <button
           key={v}
           onClick={() => setPanel(v)}
@@ -1112,7 +1119,15 @@ export default function TokenClient() {
   const sidePanel = (compact: boolean) =>
     panel === "trade" || !live
       ? <SwapWidget {...swapProps} {...(compact ? { compactMobile: true } : {})} />
-      : <HoldersPanel address={address} mode={panel} isDark={isDark} />;
+      : panel === "trades"
+        ? (
+          <div className={`h-[420px] overflow-auto rounded-2xl border ${isDark ? "border-white/10" : "border-black/10"}`}>
+            <TradesTable trades={trades} isLoading={tradesLoading} symbol={token?.symbol || "TOKEN"} isDark={isDark} />
+          </div>
+        )
+        : panel === "holders"
+          ? <HoldersPanel address={address} isDark={isDark} />
+          : <BubblemapsFrame address={address} isDark={isDark} />;
   const skeleton = `animate-pulse ${isDark ? "bg-white/[0.06]" : "bg-black/[0.06]"}`;
   const iconBtn = `p-2 rounded-full transition-colors ${
     isDark ? "text-white/50 hover:bg-white/10 hover:text-white" : "text-black/50 hover:bg-black/5 hover:text-black"
@@ -1279,15 +1294,6 @@ export default function TokenClient() {
           </div>
         )}
 
-        {/* Desktop: the tape */}
-        {live && (
-          <div className="mt-6 hidden md:block">
-            <div className="mb-2 text-sm font-medium">Trades</div>
-            <div className="max-h-[360px] overflow-auto">
-              <TradesTable trades={trades} isLoading={tradesLoading} symbol={token?.symbol || "TOKEN"} isDark={isDark} />
-            </div>
-          </div>
-        )}
       </div>
 
       {/* Desktop: the trade panel stays beside the chart */}
