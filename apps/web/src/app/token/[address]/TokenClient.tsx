@@ -12,27 +12,16 @@ import {
   ArrowLeft,
   ExternalLink,
   Copy,
-  TrendingUp,
-  TrendingDown,
   Globe,
   Twitter,
-  RefreshCw,
 } from "lucide-react";
-import { formatPrice, formatNumber, formatPercent, shortenAddress, cn } from "@/lib/utils";
+import { formatPercent, shortenAddress, cn } from "@/lib/utils";
 import { useTokenStore } from "@/stores/tokenStore";
 import { usePulseStore, getTrackedWallets, type OHLCV } from "@/stores/pulseStore";
 import { useThemeStore } from "@/stores/themeStore";
-import { ChartControls } from "@/components/charts/ChartControls";
+import { MAJORS, MAJOR_RANGES, type MajorQuote, type MajorRange } from "@/lib/majors";
 
 // Dynamic imports for heavy chart components
-const Chart3D = dynamic(
-  () => import("@/components/charts/Chart3D").then((mod) => mod.Chart3D),
-  { ssr: false, loading: () => <ChartLoadingSpinner /> }
-);
-const Line3DChart = dynamic(
-  () => import("@/components/charts/Line3DChart").then((mod) => mod.Line3DChart),
-  { ssr: false, loading: () => <ChartLoadingSpinner /> }
-);
 const KLineChart = dynamic(
   () => import("@/components/charts/KLineChart").then((mod) => mod.KLineChart),
   { ssr: false, loading: () => <ChartLoadingSpinner /> }
@@ -40,13 +29,13 @@ const KLineChart = dynamic(
 
 function ChartLoadingSpinner() {
   return (
-    <div className="h-full w-full flex items-center justify-center bg-black/20">
-      <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4785A] border-t-transparent" />
+    <div className="h-full w-full flex items-center justify-center">
+      <div className="h-6 w-6 animate-spin rounded-full border-2 border-white/25 border-t-transparent" />
     </div>
   );
 }
-import { type ChartType, LINE_PERIODS, CANDLE_PERIODS, PULSE_PERIOD } from "@/stores/chartStore";
-import { BarChart3, LineChart } from "lucide-react";
+import { type ChartType } from "@/stores/chartStore";
+import { CandlestickChart, LineChart, Check } from "lucide-react";
 import { SwapWidget } from "@/components/trading";
 import { Socket } from "socket.io-client";
 import { ensureRealtimeSocket } from "@/stores/pulseStore";
@@ -155,6 +144,48 @@ function getChartConfig(chartType: ChartType, period: string, isPulse: boolean) 
     }
     return BIRDEYE_LINE_CONFIG[period] || BIRDEYE_LINE_CONFIG["24h"];
   }
+}
+
+// Timeframes shown under the chart. Pump coins get the fast tiers; anything
+// else (no feed) starts at a minute.
+const PULSE_TIMEFRAMES = [
+  { value: "1s", label: "1s" },
+  { value: "5s", label: "5s" },
+  { value: "15s", label: "15s" },
+  { value: "1m", label: "1m" },
+  { value: "5m", label: "5m" },
+  { value: "15m", label: "15m" },
+  { value: "1h", label: "1h" },
+  { value: "4h", label: "4h" },
+];
+const DASHBOARD_TIMEFRAMES = [
+  { value: "1m", label: "1m" },
+  { value: "5m", label: "5m" },
+  { value: "15m", label: "15m" },
+  { value: "1h", label: "1h" },
+  { value: "4h", label: "4h" },
+  { value: "1d", label: "1d" },
+  { value: "1w", label: "1w" },
+];
+type ChartTf = "1s" | "5s" | "15s" | "30s" | "1m" | "5m" | "15m" | "1h" | "4h" | "1d" | "1w" | "1M";
+// Axis label granularity for each majors range (30m bars at 1D, 4h at 1W/1M, 4d at 1Y).
+const MAJOR_AXIS_TF: Record<MajorRange, ChartTf> = { "1d": "15m", "1w": "4h", "1m": "4h", "1y": "1d" };
+
+// Compact dollars: $16.9K, $2.4M. A dash when there is nothing real to show.
+function usd(v: number | null | undefined): string {
+  if (!v || !isFinite(v) || v <= 0) return "–";
+  if (v >= 1e9) return `$${(v / 1e9).toFixed(1)}B`;
+  if (v >= 1e6) return `$${(v / 1e6).toFixed(1)}M`;
+  if (v >= 1e3) return `$${(v / 1e3).toFixed(1)}K`;
+  if (v >= 1) return `$${v.toFixed(2)}`;
+  return `$${v.toPrecision(3)}`;
+}
+
+// A major's price in full: $47,214.00, or significant digits under a dollar.
+function fullUsd(v: number): string {
+  return v >= 1
+    ? `$${v.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : `$${v.toPrecision(4)}`;
 }
 
 interface PulseTokenData {
@@ -305,7 +336,12 @@ export default function TokenClient() {
   // point the chart fell through to the provider path, which returns [] for a pump.fun
   // coin, and drew nothing. Our own feed holds every one of these coins, so it is tried
   // first and this flag only seeds the initial guess.
-  const fromPulse = searchParams.get("source") === "pulse";
+  // Majors (SOL, BTC, ...) are priced from CoinGecko, never from the pump.fun feed,
+  // whatever the link says.
+  const major = MAJORS.find((m) => m.address === address) ?? null;
+  const fromPulse = !major && searchParams.get("source") === "pulse";
+  // The y-axis unit: market cap (price x 1B) for pump coins, plain price for majors.
+  const chartSupply = major ? 1 : PUMP_FUN_SUPPLY;
   // True once our feed has actually served candles for this coin.
   const [servedByPulse, setServedByPulse] = useState(fromPulse);
   const [pulseToken, setPulseToken] = useState<PulseTokenData | null>(null);
@@ -354,12 +390,9 @@ export default function TokenClient() {
   const [tradesLoading, setTradesLoading] = useState(false);
   const [chartType, setChartType] = useState<ChartType>("candle");
   const [chartPeriod, setChartPeriod] = useState<string | null>(null); // Loaded from localStorage
-  const [chartMode, setChartMode] = useState<"3d" | "2d">("2d"); // 2D by default; 3D is opt-in
-  const [supplyData, setSupplyData] = useState<{
-    totalSupply: number | null;
-    maxSupply: number | null;
-    circulatingSupply: number | null;
-  } | null>(null);
+  const [majorQuote, setMajorQuote] = useState<MajorQuote | null>(null);
+  const [solUsd, setSolUsd] = useState(0);
+  const [majorRange, setMajorRange] = useState<MajorRange>("1d");
   // State for dashboard token data (from Birdeye API)
   const [dashboardToken, setDashboardToken] = useState<PulseTokenData | null>(null);
   const [dashboardTokenLoading, setDashboardTokenLoading] = useState(false);
@@ -421,14 +454,14 @@ export default function TokenClient() {
       }
       // A fill far outside the loaded window has no candle to sit on.
       if (bestGap > 10 * 60 * 1000) return null;
-      return best.close * PUMP_FUN_SUPPLY;
+      return best.close * chartSupply;
     };
     // Fall back to the executed price when the fill predates the loaded history.
     // NOTE declared before capForTrade, which calls it, a const arrow referenced
     // above its own declaration is a runtime TDZ crash that tsc will not catch.
     const rate = solRateRef.current || 0;
     const executedCap = (t: { solAmount: number; tokenAmount: number }) =>
-      rate > 0 && t.tokenAmount > 0 ? (t.solAmount / t.tokenAmount) * rate * PUMP_FUN_SUPPLY : null;
+      rate > 0 && t.tokenAmount > 0 ? (t.solAmount / t.tokenAmount) * rate * chartSupply : null;
 
     const frozen = frozenCapRef.current;
     const capForTrade = (t: { ts: number; solAmount: number; tokenAmount: number; capUsd?: number }, key: string) => {
@@ -474,7 +507,7 @@ export default function TokenClient() {
     };
     // ohlcv is in here because the level is read off it, but past candles never change,
     // so the value is stable once the history has loaded.
-  }, [isDemo, demoTrades, loggedTrades, address, userWallet, solRateReady, ohlcv]);
+  }, [isDemo, demoTrades, loggedTrades, address, userWallet, solRateReady, ohlcv, chartSupply]);
 
   useEffect(() => {
     const p = pulseToken as any;
@@ -700,31 +733,12 @@ export default function TokenClient() {
     // so switching timeframes never tears down the live connection.
   }, [address, servedByPulse]);
 
-  // Load chart period from localStorage, with source-specific defaults
+  // Timeframe: the last one used, if it is still on offer; else the source default.
   useEffect(() => {
     const storageKey = fromPulse ? "polyx-chart-period-pulse" : "polyx-chart-period-dashboard";
     const saved = localStorage.getItem(storageKey);
-
-    if (saved) {
-      // Validate the saved period is valid for current chart type
-      const validPeriods = fromPulse
-        ? ["1s", "5s", "15s", "30s", "1m", "5m", "15m", "1h", "4h", "1d", "1w"] // Pulse candle periods
-        : ["1m", "5m", "15m", "1h", "4h", "1d", "1w", "1M"]; // Dashboard candle periods
-
-      if (validPeriods.includes(saved)) {
-        setChartPeriod(saved);
-        setChartType("candle");
-        return;
-      }
-    }
-
-    // Default: Pulse = 1s real-time, Dashboard = 24h
-    if (fromPulse) {
-      setChartPeriod("1s");
-      setChartType("candle");
-    } else {
-      setChartPeriod("24h");
-    }
+    const offered = (fromPulse ? PULSE_TIMEFRAMES : DASHBOARD_TIMEFRAMES).map((t) => t.value);
+    setChartPeriod(saved && offered.includes(saved) ? saved : fromPulse ? "1s" : "15m");
   }, [fromPulse]);
 
   // Save chart period to localStorage when it changes
@@ -747,12 +761,36 @@ export default function TokenClient() {
     [getTokenByAddress, address, hasMounted]
   );
 
+  // Majors: name and logo are known up front, numbers come from CoinGecko.
+  const majorToken = useMemo<PulseTokenData | null>(
+    () =>
+      major
+        ? {
+            address,
+            symbol: major.symbol,
+            name: major.name,
+            logoUri: major.logo,
+            price: majorQuote?.price ?? 0,
+            priceChange24h: majorQuote?.change24h ?? 0,
+            volume24h: majorQuote?.volume24h ?? 0,
+            liquidity: 0,
+            marketCap: majorQuote?.marketCap ?? 0,
+            txCount: 0,
+            createdAt: 0,
+          }
+        : null,
+    [major, majorQuote, address]
+  );
+
   // For Pulse tokens: ALWAYS prefer freshly fetched pulseToken (from API) over cached data
   // Cached data (storeToken, cachedPulseToken) may have stale prices/market cap
   // For Dashboard tokens: ALWAYS prefer dashboardToken (fresh Birdeye data) over storeToken (stale DB data)
-  const token = fromPulse
+  const token = major
+    ? majorToken
+    : fromPulse
     ? (pulseToken || storeToken || cachedPulseToken)
     : (dashboardToken || storeToken);
+
 
   // Fetch dashboard token from Birdeye API (for non-pulse tokens)
   // ALWAYS fetch fresh data - don't skip if storeToken exists (it has stale DB data)
@@ -819,7 +857,7 @@ export default function TokenClient() {
 
   // Fetch token data based on source with periodic polling for real-time updates
   useEffect(() => {
-    if (!address) return;
+    if (!address || major) return;
 
     if (fromPulse) {
       // Fetch ONCE on load; live price/market cap/trades arrive over the WebSocket
@@ -838,33 +876,18 @@ export default function TokenClient() {
     };
   }, [address, fromPulse]); // Note: intentionally exclude fetchPulseToken/fetchDashboardToken to avoid infinite loops
 
-  // Fetch supply data for dashboard tokens only (from CoinGecko)
-  useEffect(() => {
-    if (!address || fromPulse) return;
-
-    const fetchSupply = async () => {
-      try {
-        const response = await fetch(`/api/tokens/${address}/supply`);
-        if (response.ok) {
-          const data = await response.json();
-          setSupplyData(data);
-        }
-      } catch (err) {
-        console.error("Failed to fetch supply data:", err);
-      }
-    };
-
-    fetchSupply();
-  }, [address, fromPulse]);
-
   // Fetch OHLCV data based on chart type and period
   // CRITICAL: Dashboard tokens use Birdeye API, Pulse tokens use Moralis API
   // IMPORTANT: Never overwrite existing data with empty array (prevents chart crashes)
   useEffect(() => {
-    if (!address || !chartPeriod) return; // Wait for period to load from localStorage
+    if (!address || !chartPeriod || major) return; // Wait for period to load from localStorage
 
-    const config = getChartConfig(chartType, chartPeriod, fromPulse);
+    // Always candle intervals; Line only changes how the same candles are drawn,
+    // so switching it never refetches.
+    const config = getChartConfig("candle", chartPeriod, fromPulse);
     let isInitialFetch = true;
+    // A slower answer for the timeframe the user just left must not land on this one.
+    let cancelled = false;
 
     const fetchOhlcv = async () => {
       try {
@@ -903,6 +926,7 @@ export default function TokenClient() {
           ohlcvData = await response.json();
         }
 
+        if (cancelled) return;
         // CRITICAL: Only update state if we got valid data
         // Never overwrite existing data with empty array (causes chart crash!)
         if (ohlcvData.length > 0) {
@@ -916,6 +940,7 @@ export default function TokenClient() {
         setChartLoading(false);
         isInitialFetch = false;
       } catch (err) {
+        if (cancelled) return;
         console.error("Failed to fetch OHLCV:", err);
         // On error, don't clear existing data - just stop loading
         setChartLoading(false);
@@ -932,15 +957,16 @@ export default function TokenClient() {
     // ("ohlcv:update"). No polling, the chart stays cached until the user
     // switches timeframe/token or refreshes.
     return () => {
+      cancelled = true;
       if (ohlcvIntervalRef.current) clearInterval(ohlcvIntervalRef.current);
     };
-  }, [address, chartType, chartPeriod, fromPulse]);
+  }, [address, chartPeriod, fromPulse, major]);
 
   // Seed recent trades ONCE from REST; live trades arrive over the WebSocket
   // ("trade" events) and accumulate. Do NOT poll/replace, that was overwriting
   // the socket-accumulated list every 2s and clearing it back to 1-2 rows.
   useEffect(() => {
-    if (!address) return;
+    if (!address || major) return;
     let cancelled = false;
     setTradesLoading(true);
     (async () => {
@@ -959,6 +985,38 @@ export default function TokenClient() {
     })();
     return () => { cancelled = true; };
   }, [address]);
+
+  // Majors: quotes every minute, candles per range, both from CoinGecko.
+  useEffect(() => {
+    if (!major) return;
+    let alive = true;
+    const load = () =>
+      fetch("/api/majors")
+        .then((r) => r.json())
+        .then((d: MajorQuote[]) => {
+          if (!alive || !Array.isArray(d)) return;
+          setMajorQuote(d.find((q) => q.symbol === major.symbol) ?? null);
+          setSolUsd(d.find((q) => q.symbol === "SOL")?.price ?? 0);
+        })
+        .catch(() => {});
+    load();
+    const t = setInterval(load, 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [major]);
+
+  useEffect(() => {
+    if (!major) return;
+    let alive = true;
+    const days = MAJOR_RANGES.find((r) => r.value === majorRange)?.days ?? 1;
+    setOhlcv([]);
+    setChartLoading(true);
+    fetch(`/api/majors/${major.symbol}/ohlc?days=${days}`)
+      .then((r) => r.json())
+      .then((d) => { if (alive) setOhlcv(Array.isArray(d) ? d : []); })
+      .catch(() => {})
+      .finally(() => { if (alive) setChartLoading(false); });
+    return () => { alive = false; };
+  }, [major, majorRange]);
 
   const [copied, setCopied] = useState(false);
 
@@ -981,421 +1039,212 @@ export default function TokenClient() {
   };
 
   const isPositive = (token?.priceChange24h ?? 0) >= 0;
+  const logo = getTokenLogoUrl(token?.logoUri, address);
+  // Coins our feed carries trade live; majors trade through Jupiter (not SOL itself).
+  const live = fromPulse || servedByPulse;
+  const tradable = live || (!!major && major.symbol !== "SOL");
+  const heroReady = major ? (majorQuote?.price ?? 0) > 0 : !!token;
+  const hero = major ? fullUsd(token?.price ?? 0) : usd(token?.marketCap);
+
+  const timeframes: { value: string; label: string }[] = major
+    ? MAJOR_RANGES.map((r) => ({ value: r.value, label: r.label }))
+    : live ? PULSE_TIMEFRAMES : DASHBOARD_TIMEFRAMES;
+  const activeTf = major ? majorRange : chartPeriod;
+  const pickTf = (v: string) => (major ? setMajorRange(v as MajorRange) : setChartPeriod(v));
+
+  const feesPaid = (token as { feesPaidSol?: number } | null)?.feesPaidSol;
+  const stats = major
+    ? [
+        { label: "Market cap", value: usd(token?.marketCap) },
+        { label: "Volume", value: usd(token?.volume24h) },
+      ]
+    : [
+        { label: "Volume", value: usd(token?.volume24h) },
+        { label: "Liquidity", value: usd(token?.liquidity) },
+        { label: "Fees paid", value: typeof feesPaid === "number" ? `${feesPaid.toFixed(2)} SOL` : "–" },
+      ];
+
+  const pulseData = token as PulseTokenData | null;
+  const swapProps = {
+    defaultOutputMint: address,
+    outputSymbol: token?.symbol || "TOKEN",
+    outputDecimals: major?.decimals ?? 6,
+    outputImage: logo || undefined,
+    currentPriceSol: major
+      ? (solUsd > 0 && token?.price ? token.price / solUsd : 0)
+      : (pulseData?.marketCapSol && token?.marketCap && token?.price ? (token.price * pulseData.marketCapSol) / token.marketCap : 0),
+    // Stamped on each fill in the chart's y-axis unit (see chartSupply).
+    currentMarketCapUsd: major ? (token?.price || 0) : (token?.marketCap || 0),
+    isGraduated: major ? true : pulseData?.complete === true || pulseData?.destination === "pumpswap",
+  };
+
+  const muted = isDark ? "text-white/40" : "text-black/45";
+  const skeleton = `animate-pulse ${isDark ? "bg-white/[0.06]" : "bg-black/[0.06]"}`;
+  const iconBtn = `p-2 rounded-full transition-colors ${
+    isDark ? "text-white/50 hover:bg-white/10 hover:text-white" : "text-black/50 hover:bg-black/5 hover:text-black"
+  }`;
 
   return (
-    <div className="flex h-full flex-col gap-4 overflow-hidden">
-      {/* Header */}
-      <div className={`flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between flex-shrink-0 px-3 md:px-4 py-3 backdrop-blur-md border ${
-        isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
-      }`}>
-        <div className="flex items-start gap-3 md:gap-4">
+    <div
+      className={`mx-auto w-full max-w-6xl pb-6 ${isDark ? "text-white" : "text-gray-900"} ${
+        tradable ? "md:grid md:grid-cols-[minmax(0,1fr)_320px] md:gap-8" : ""
+      }`}
+    >
+      <div className="min-w-0">
+        {/* Identity */}
+        <div className="flex items-center gap-3">
           <Link
             href={fromPulse ? "/pulse" : "/dashboard"}
-            // Go back to wherever the user came from (Majors, Trending, Pulse);
-            // the href is only the fallback for a direct link with no history.
+            // Back to wherever the user came from; the href is only the fallback
+            // for a direct link with no history.
             onClick={(e) => {
               if (window.history.length > 1) { e.preventDefault(); window.history.back(); }
             }}
-            className={`p-1.5 md:p-2 transition-colors ${isDark ? 'hover:bg-white/10 text-white' : 'hover:bg-black/10 text-black'}`}
+            aria-label="Back"
+            className={`-ml-2 ${iconBtn}`}
           >
-            <ArrowLeft className="h-4 w-4 md:h-5 md:w-5" />
+            <ArrowLeft className="h-5 w-5" />
           </Link>
-
-          <div className="flex items-center gap-3 md:gap-4">
-            <div className={`relative h-10 w-10 md:h-12 md:w-12 overflow-hidden rounded-full ring-2 ${
-              isDark ? 'bg-white/5 ring-white/10' : 'bg-black/5 ring-black/10'
-            }`}>
-              {getTokenLogoUrl(token?.logoUri, address) ? (
-                <Image
-                  src={getTokenLogoUrl(token?.logoUri, address)!}
-                  alt={token?.symbol || "Token"}
-                  fill
-                  className="object-cover"
-                  unoptimized
-                />
-              ) : (
-                <div className={`flex h-full w-full items-center justify-center text-lg md:text-xl font-bold bg-gradient-to-br from-[#D4785A]/20 ${
-                  isDark ? 'to-white/5 text-white/40' : 'to-black/5 text-black/40'
-                }`}>
-                  {token?.symbol?.charAt(0) ?? "?"}
-                </div>
-              )}
-            </div>
-
-            <div>
-              <div className="flex items-center gap-1.5 md:gap-2 flex-wrap">
-                <h1 className={`text-lg md:text-xl font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>{token?.symbol ?? "Loading..."}</h1>
-                <span className={`hidden md:inline px-2 py-0.5 text-xs ${isDark ? 'bg-white/10 text-white/60' : 'bg-black/10 text-black/60'}`}>
-                  {token?.name}
-                </span>
-              </div>
-
-              <div className="mt-1 flex items-center gap-2 flex-wrap">
-                <button
-                  onClick={handleCopyAddress}
-                  className={`flex items-center gap-1 text-[10px] md:text-xs transition-colors ${
-                    copied ? 'text-[#7FD39B]' : isDark ? 'text-white/50 hover:text-white' : 'text-black/50 hover:text-black'
-                  }`}
-                >
-                  {copied ? "Copied!" : shortenAddress(address, 4)}
-                  <Copy className="h-3 w-3" />
-                </button>
-
-                <a
-                  href={`https://solscan.io/token/${address}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={`hidden md:flex items-center gap-1 text-xs transition-colors ${
-                    isDark ? 'text-white/50 hover:text-white' : 'text-black/50 hover:text-black'
-                  }`}
-                >
-                  Solscan <ExternalLink className="h-3 w-3" />
-                </a>
-
-                <a
-                  href={`https://pump.fun/${address}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={`hidden md:flex items-center gap-1 text-xs transition-colors ${
-                    isDark ? 'text-white/50 hover:text-white' : 'text-black/50 hover:text-black'
-                  }`}
-                >
-                  pump.fun <ExternalLink className="h-3 w-3" />
-                </a>
-              </div>
-            </div>
+          <div className={`relative h-9 w-9 shrink-0 overflow-hidden rounded-full ${isDark ? "bg-white/[0.06]" : "bg-black/[0.06]"}`}>
+            {logo && <Image src={logo} alt={token?.symbol || ""} fill className="object-cover" unoptimized />}
           </div>
-        </div>
-
-        <div className="hidden md:flex items-center gap-2">
+          <div className="min-w-0 flex-1">
+            {token ? (
+              <>
+                <div className="text-base font-semibold leading-tight truncate">{token.symbol}</div>
+                <div className={`text-xs truncate ${muted}`}>{token.name}</div>
+              </>
+            ) : (
+              <>
+                <div className={`h-4 w-20 rounded ${skeleton}`} />
+                <div className={`mt-1.5 h-3 w-28 rounded ${skeleton}`} />
+              </>
+            )}
+          </div>
           {token?.website && (
             <a
               href={token.website.startsWith("http") ? token.website : `https://${token.website}`}
               target="_blank"
               rel="noopener noreferrer"
-              className={`p-2 transition-colors ${isDark ? 'text-white/50 hover:bg-white/10 hover:text-white' : 'text-black/50 hover:bg-black/10 hover:text-black'}`}
-              title="Website"
+              aria-label="Website"
+              className={iconBtn}
             >
-              <Globe className="h-5 w-5" />
+              <Globe className="h-4 w-4" />
             </a>
           )}
           {token?.twitter && (
             <a
-              href={token.twitter.startsWith("http") ? token.twitter : `https://twitter.com/${token.twitter.replace("@", "")}`}
+              href={token.twitter.startsWith("http") ? token.twitter : `https://x.com/${token.twitter.replace("@", "")}`}
               target="_blank"
               rel="noopener noreferrer"
-              className={`p-2 transition-colors ${isDark ? 'text-white/50 hover:bg-white/10 hover:text-white' : 'text-black/50 hover:bg-black/10 hover:text-black'}`}
-              title="Twitter"
+              aria-label="X"
+              className={iconBtn}
             >
-              <Twitter className="h-5 w-5" />
+              <Twitter className="h-4 w-4" />
             </a>
           )}
-          {!token?.website && !token?.twitter && (
-            <span className={`text-xs ${isDark ? 'text-white/50' : 'text-black/50'}`}>No social links</span>
-          )}
+          <button onClick={handleCopyAddress} aria-label="Copy address" className={iconBtn}>
+            {copied ? <Check className="h-4 w-4 text-up" /> : <Copy className="h-4 w-4" />}
+          </button>
         </div>
-      </div>
 
-      {/* Main Content: Chart + Sidebar */}
-      <div className="flex-1 flex flex-col md:flex-row gap-3 md:gap-4 min-h-0 overflow-y-auto md:overflow-hidden px-3 md:px-0">
-        {/* Left: Chart + Trades */}
-        <div className="flex-1 flex flex-col gap-3 md:gap-4 min-w-0 overflow-visible md:overflow-hidden">
-          {/* Stats Row, compact; one glance, five numbers */}
-          <div className="grid gap-1.5 md:gap-2 grid-cols-3 md:grid-cols-5 flex-shrink-0">
-            <div className={`rounded-xl border p-2 ${isDark ? 'border-white/10 bg-white/5' : 'border-black/10 bg-black/5'}`}>
-              <p className={`text-[10px] uppercase tracking-wide ${isDark ? 'text-white/40' : 'text-black/40'}`}>Price</p>
-              <p className={`text-sm font-semibold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>${formatPrice(token?.price ?? 0)}</p>
-              <div className={cn("flex items-center gap-0.5 text-[10px] font-mono font-medium", isPositive ? "text-up" : "text-down")}>
-                {isPositive ? <TrendingUp className="h-2.5 w-2.5" /> : <TrendingDown className="h-2.5 w-2.5" />}
+        {/* The number that matters: market cap for pump coins, price for majors */}
+        <div className="mt-5">
+          {heroReady ? (
+            <>
+              <div className="text-[34px] leading-none font-semibold tracking-tight tabular-nums">{hero}</div>
+              <div className={`mt-2 text-sm font-medium tabular-nums ${isPositive ? "text-up" : "text-down"}`}>
                 {formatPercent(token?.priceChange24h ?? 0)}
               </div>
-            </div>
-
-            <div className={`rounded-xl border p-2 ${isDark ? 'border-white/10 bg-white/5' : 'border-black/10 bg-black/5'}`}>
-              <p className={`text-[10px] uppercase tracking-wide ${isDark ? 'text-white/40' : 'text-black/40'}`}>Mkt Cap</p>
-              <p className={`text-sm font-semibold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>${formatNumber(token?.marketCap ?? 0)}</p>
-            </div>
-
-            <div className={`rounded-xl border p-2 ${isDark ? 'border-white/10 bg-white/5' : 'border-black/10 bg-black/5'}`}>
-              <p className={`text-[10px] uppercase tracking-wide ${isDark ? 'text-white/40' : 'text-black/40'}`}>24h Vol</p>
-              <p className={`text-sm font-semibold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>${formatNumber(token?.volume24h ?? 0)}</p>
-            </div>
-
-            <div className={`rounded-xl border p-2 ${isDark ? 'border-white/10 bg-white/5' : 'border-black/10 bg-black/5'}`}>
-              <p className={`text-[10px] uppercase tracking-wide ${isDark ? 'text-white/40' : 'text-black/40'}`}>Liquidity</p>
-              <p className={`text-sm font-semibold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>${formatNumber(token?.liquidity ?? 0)}</p>
-            </div>
-
-            {/* Gas actually burned on this coin (priority fees + tips), the
-                strongest "is this real" signal the feed tracks. */}
-            <div className={`rounded-xl border p-2 col-span-1 ${isDark ? 'border-white/10 bg-white/5' : 'border-black/10 bg-black/5'}`}>
-              <p className={`text-[10px] uppercase tracking-wide ${isDark ? 'text-white/40' : 'text-black/40'}`}>Fees Paid</p>
-              <p className={`text-sm font-semibold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>
-                {typeof (token as any)?.feesPaidSol === "number" ? `${(token as any).feesPaidSol.toFixed(2)} ◎` : "-"}
-              </p>
-            </div>
-          </div>
-
-          {/* Chart Controls */}
-          <div className="flex items-center justify-between gap-2 md:gap-4 flex-shrink-0 overflow-x-auto">
-            {/* Chart Type Toggle */}
-            <div className="flex items-center gap-2">
-              <div className={`flex items-center gap-0.5 md:gap-1 border p-0.5 md:p-1 flex-shrink-0 ${isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'}`}>
-                <button
-                  onClick={() => {
-                    setChartType("line");
-                    // Reset to default line chart period (line chart doesn't have 1s)
-                    if (chartPeriod === "1s") {
-                      setChartPeriod("15m"); // Default for line chart
-                    }
-                  }}
-                  className={cn(
-                    "flex items-center gap-1 md:gap-1.5 px-2 md:px-3 py-1 md:py-1.5 text-xs md:text-sm font-medium transition-colors",
-                    chartType === "line"
-                      ? "bg-[#D4785A] text-white"
-                      : isDark ? "text-white/60 hover:text-white" : "text-black/60 hover:text-black"
-                  )}
-                >
-                  <LineChart className="h-3 w-3 md:h-4 md:w-4" />
-                  <span className="hidden md:inline">Line</span>
-                </button>
-                <button
-                  onClick={() => {
-                    setChartType("candle");
-                    // For Pulse tokens on candlestick, default to 1s (per-trade)
-                    if (fromPulse && (chartPeriod === "15m" || chartPeriod === "30d" || chartPeriod === "all")) {
-                      setChartPeriod("1s");
-                    }
-                  }}
-                  className={cn(
-                    "flex items-center gap-1 md:gap-1.5 px-2 md:px-3 py-1 md:py-1.5 text-xs md:text-sm font-medium transition-colors",
-                    chartType === "candle"
-                      ? "bg-[#D4785A] text-white"
-                      : isDark ? "text-white/60 hover:text-white" : "text-black/60 hover:text-black"
-                  )}
-                >
-                  <BarChart3 className="h-3 w-3 md:h-4 md:w-4" />
-                  <span className="hidden md:inline">Candle</span>
-                </button>
-              </div>
-
-              {/* 2D/3D Toggle, 2D first, since it's the default. */}
-              <div className={`flex items-center gap-0.5 border p-0.5 flex-shrink-0 ${isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'}`}>
-                <button
-                  onClick={() => setChartMode("2d")}
-                  className={cn(
-                    "px-2 py-1 md:py-1.5 text-xs font-mono transition-colors",
-                    chartMode === "2d"
-                      ? "bg-[#D4785A] text-white"
-                      : isDark ? "text-white/60 hover:text-white" : "text-black/60 hover:text-black"
-                  )}
-                >
-                  2D
-                </button>
-                <button
-                  onClick={() => setChartMode("3d")}
-                  className={cn(
-                    "px-2 py-1 md:py-1.5 text-xs font-mono transition-colors",
-                    chartMode === "3d"
-                      ? "bg-[#D4785A] text-white"
-                      : isDark ? "text-white/60 hover:text-white" : "text-black/60 hover:text-black"
-                  )}
-                >
-                  3D
-                </button>
-              </div>
-            </div>
-
-            {/* Period/Timeframe Controls */}
-            <ChartControls
-              period={chartPeriod || "1s"}
-              chartType={chartType}
-              onPeriodChange={setChartPeriod}
-              showPulseOption={fromPulse}
-              isLoading={chartLoading}
-            />
-          </div>
-
-          {/* Chart - 3D or 2D based on mode */}
-          {/* Pass actual token price to ensure chart header shows correct current price */}
-          {/* Render both 2D and 3D charts but hide inactive one to prevent unmount/remount issues */}
-          <div className={`flex-shrink-0 h-[300px] md:h-[400px] border overflow-hidden relative ${isDark ? 'border-white/10' : 'border-black/10'}`}>
-            {/* 2D KLineChart - always rendered, hidden when not active */}
-            <div className={`absolute inset-0 ${chartMode === "2d" ? "" : "invisible pointer-events-none"}`}>
-              <KLineChart
-                data={ohlcv}
-                isLoading={chartLoading && ohlcv.length === 0}
-                timeframe={(chartPeriod || "1h") as "1s" | "5s" | "15s" | "30s" | "1m" | "5m" | "15m" | "1h" | "4h" | "1d" | "1w" | "1M"}
-                chartType={chartType}
-                userTrades={userTradeMarkers}
-                avgEntry={avgEntry}
-                avgExit={avgExit}
-              />
-            </div>
-            {/* 3D Charts - only render when in 3D mode to save resources */}
-            {chartMode === "3d" && (
-              chartType === "line" ? (
-                <Line3DChart
-                  data={ohlcv}
-                  isLoading={chartLoading && ohlcv.length === 0}
-                  showMarketCap={fromPulse}
-                  marketCap={token?.marketCap}
-                  price={token?.price}
-                />
-              ) : (
-                <Chart3D
-                  data={ohlcv}
-                  isLoading={chartLoading && ohlcv.length === 0}
-                  showMarketCap={fromPulse}
-                  marketCap={token?.marketCap}
-                  price={token?.price}
-                  timeframe={chartPeriod || "1s"}
-                />
-              )
-            )}
-          </div>
-
-          {/* Pulse tokens: Show Trades Table | Dashboard tokens: Show Market Stats */}
-          {/* Hide trades table on mobile for pulse tokens */}
-          {fromPulse ? (
-            <div className={`hidden md:flex flex-1 min-h-0 border backdrop-blur-md p-4 overflow-hidden flex-col ${
-              isDark ? 'border-white/10 bg-white/5' : 'border-black/10 bg-black/5'
-            }`}>
-              <div className="flex items-center justify-between mb-3 flex-shrink-0">
-                <h3 className={`font-semibold ${isDark ? 'text-white' : 'text-gray-900'}`}>Recent Trades</h3>
-                <span className={`text-xs ${isDark ? 'text-white/50' : 'text-black/50'}`}>{trades.length} trades</span>
-              </div>
-              <div className="flex-1 overflow-auto">
-                <TradesTable trades={trades} isLoading={tradesLoading} symbol={token?.symbol || "TOKEN"} isDark={isDark} />
-              </div>
-            </div>
+            </>
           ) : (
-            <div className={`hidden md:block flex-1 min-h-0 border backdrop-blur-md p-4 overflow-hidden ${
-              isDark ? 'border-white/10 bg-white/5' : 'border-black/10 bg-black/5'
-            }`}>
-              <h3 className={`font-semibold mb-4 ${isDark ? 'text-white' : 'text-gray-900'}`}>Market Statistics</h3>
-              <div className="grid grid-cols-2 gap-4">
-                <div className="space-y-1">
-                  <p className={`text-xs ${isDark ? 'text-white/50' : 'text-black/50'}`}>Market Cap</p>
-                  <p className={`text-xl font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>${formatNumber(token?.marketCap ?? 0)}</p>
-                  <div className={cn("flex items-center gap-1 text-xs font-medium", isPositive ? "text-up" : "text-down")}>
-                    {isPositive ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
-                    {formatPercent(token?.priceChange24h ?? 0)}
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <p className={`text-xs ${isDark ? 'text-white/50' : 'text-black/50'}`}>Volume (24h)</p>
-                  <p className={`text-xl font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>${formatNumber(token?.volume24h ?? 0)}</p>
-                  <div className={cn("flex items-center gap-1 text-xs font-medium", isPositive ? "text-up" : "text-down")}>
-                    {isPositive ? <TrendingUp className="h-3 w-3" /> : <TrendingDown className="h-3 w-3" />}
-                    {formatPercent(token?.priceChange24h ?? 0)}
-                  </div>
-                </div>
-
-                <div className="space-y-1">
-                  <p className={`text-xs ${isDark ? 'text-white/50' : 'text-black/50'}`}>Fully Diluted Valuation</p>
-                  <p className={`text-lg font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>
-                    ${formatNumber(
-                      supplyData?.totalSupply && token?.price
-                        ? token.price * supplyData.totalSupply
-                        : token?.marketCap ?? 0
-                    )}
-                  </p>
-                </div>
-
-                <div className="space-y-1">
-                  <p className={`text-xs ${isDark ? 'text-white/50' : 'text-black/50'}`}>Vol/Mkt Cap (24h)</p>
-                  <p className={`text-lg font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>
-                    {token?.marketCap && token?.volume24h
-                      ? ((token.volume24h / token.marketCap) * 100).toFixed(2) + "%"
-                      : "N/A"}
-                  </p>
-                </div>
-              </div>
-            </div>
+            <>
+              <div className={`h-[34px] w-44 rounded-lg ${skeleton}`} />
+              <div className={`mt-2 h-4 w-16 rounded ${skeleton}`} />
+            </>
           )}
         </div>
 
-        {/* Pulse tokens: Show Swap Widget + Holder Stats | Dashboard tokens: Show Supply Stats */}
-        {fromPulse ? (
-          <div className={`w-full md:w-80 flex-shrink-0 flex flex-col gap-4 overflow-visible md:overflow-auto`}>
-            {/* Swap Widget - Compact on mobile */}
-            <div className="hidden md:block">
-              <SwapWidget
-                defaultOutputMint={address}
-                outputSymbol={token?.symbol || "TOKEN"}
-                outputDecimals={6}
-                outputImage={getTokenLogoUrl(token?.logoUri, address) || undefined}
-                currentPriceSol={(token as PulseTokenData)?.marketCapSol && token?.marketCap && token?.price ? token.price * (token as PulseTokenData).marketCapSol! / token.marketCap : 0}
-                currentMarketCapUsd={token?.marketCap || 0}
-                isGraduated={(token as PulseTokenData)?.complete === true || (token as PulseTokenData)?.destination === "pumpswap"}
-              />
-            </div>
-            {/* Mobile Swap Widget - Compact version */}
-            <div className="block md:hidden">
-              <SwapWidget
-                defaultOutputMint={address}
-                outputSymbol={token?.symbol || "TOKEN"}
-                outputDecimals={6}
-                outputImage={getTokenLogoUrl(token?.logoUri, address) || undefined}
-                currentPriceSol={(token as PulseTokenData)?.marketCapSol && token?.marketCap && token?.price ? token.price * (token as PulseTokenData).marketCapSol! / token.marketCap : 0}
-                currentMarketCapUsd={token?.marketCap || 0}
-                isGraduated={(token as PulseTokenData)?.complete === true || (token as PulseTokenData)?.destination === "pumpswap"}
-                compactMobile={true}
-              />
-            </div>
+        {/* Chart: big, edge to edge on phones, nothing on top of it */}
+        <div className="mt-4 -mx-4 sm:mx-0 h-[50dvh] min-h-[300px] max-h-[560px] md:h-[58vh] md:max-h-[720px]">
+          <KLineChart
+            data={ohlcv}
+            isLoading={chartLoading && ohlcv.length === 0}
+            timeframe={major ? MAJOR_AXIS_TF[majorRange] : ((chartPeriod || "1h") as ChartTf)}
+            chartType={chartType}
+            supply={chartSupply}
+            userTrades={userTradeMarkers}
+            avgEntry={avgEntry}
+            avgExit={avgExit}
+          />
+        </div>
+
+        {/* Timeframes, and the one chart switch: candles or a line */}
+        <div className="mt-2 flex items-center gap-1">
+          <div className="flex flex-1 items-center justify-between sm:justify-start sm:gap-1">
+            {timeframes.map((t) => (
+              <button
+                key={t.value}
+                onClick={() => pickTf(t.value)}
+                className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-medium tabular-nums transition-colors ${
+                  activeTf === t.value
+                    ? "bg-[#D4785A]/15 text-[#D4785A]"
+                    : isDark ? "text-white/45 hover:text-white/80" : "text-black/45 hover:text-black/80"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
           </div>
-        ) : (
-          <div className={`hidden md:block w-64 flex-shrink-0 border backdrop-blur-md p-4 overflow-auto ${
-            isDark ? 'border-white/10 bg-white/5' : 'border-black/10 bg-black/5'
-          }`}>
-            <h3 className={`font-semibold mb-4 ${isDark ? 'text-white' : 'text-gray-900'}`}>Supply Info</h3>
-            <div className="space-y-4">
-              <div className="space-y-1">
-                <p className={`text-xs ${isDark ? 'text-white/50' : 'text-black/50'}`}>Total Supply</p>
-                <p className={`text-lg font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>
-                  {supplyData?.totalSupply ? formatNumber(supplyData.totalSupply) : "N/A"}
-                </p>
-              </div>
+          <button
+            onClick={() => setChartType((c) => (c === "candle" ? "line" : "candle"))}
+            aria-label={chartType === "candle" ? "Show line" : "Show candles"}
+            className={`p-1.5 rounded-lg transition-colors ${isDark ? "text-white/45 hover:text-white/80" : "text-black/45 hover:text-black/80"}`}
+          >
+            {chartType === "candle" ? <CandlestickChart className="h-4 w-4" /> : <LineChart className="h-4 w-4" />}
+          </button>
+        </div>
 
-              <div className="space-y-1">
-                <p className={`text-xs ${isDark ? 'text-white/50' : 'text-black/50'}`}>Max Supply</p>
-                <p className={`text-lg font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>
-                  {supplyData?.maxSupply ? formatNumber(supplyData.maxSupply) : "No Cap"}
-                </p>
-              </div>
+        {/* A few numbers, no boxes */}
+        <div
+          className={`mt-4 grid ${stats.length === 2 ? "grid-cols-2" : "grid-cols-3"} gap-3 border-y py-3 ${
+            isDark ? "border-white/[0.06]" : "border-black/[0.06]"
+          }`}
+        >
+          {stats.map((s) => (
+            <div key={s.label} className="min-w-0">
+              <div className={`text-[11px] ${muted}`}>{s.label}</div>
+              <div className="mt-0.5 text-sm font-medium tabular-nums truncate">{s.value}</div>
+            </div>
+          ))}
+        </div>
 
-              <div className="space-y-1">
-                <p className={`text-xs ${isDark ? 'text-white/50' : 'text-black/50'}`}>Circulating Supply</p>
-                <p className={`text-lg font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>
-                  {supplyData?.circulatingSupply ? formatNumber(supplyData.circulatingSupply) : "N/A"}
-                </p>
-                {supplyData?.totalSupply && supplyData.totalSupply > 0 && supplyData.circulatingSupply && (
-                  <div className="mt-2">
-                    <div className={`h-2 w-full ${isDark ? 'bg-white/10' : 'bg-black/10'}`}>
-                      <div
-                        className="h-full bg-[#D4785A]"
-                        style={{
-                          width: `${Math.min(100, (supplyData.circulatingSupply / supplyData.totalSupply) * 100)}%`
-                        }}
-                      />
-                    </div>
-                    <p className={`mt-1 text-xs ${isDark ? 'text-white/50' : 'text-black/50'}`}>
-                      {((supplyData.circulatingSupply / supplyData.totalSupply) * 100).toFixed(1)}% of total
-                    </p>
-                  </div>
-                )}
-              </div>
+        {/* Phones: trade right under the chart */}
+        {tradable && (
+          <div className="mt-4 md:hidden">
+            <SwapWidget {...swapProps} compactMobile />
+          </div>
+        )}
 
-              <div className={`border-t pt-4 space-y-1 ${isDark ? 'border-white/10' : 'border-black/10'}`}>
-                <p className={`text-xs ${isDark ? 'text-white/50' : 'text-black/50'}`}>DEX Liquidity</p>
-                <p className={`text-lg font-bold ${isDark ? 'text-white' : 'text-gray-900'}`}>${formatNumber(token?.liquidity ?? 0)}</p>
-              </div>
+        {/* Desktop: the tape */}
+        {live && (
+          <div className="mt-6 hidden md:block">
+            <div className="mb-2 text-sm font-medium">Trades</div>
+            <div className="max-h-[360px] overflow-auto">
+              <TradesTable trades={trades} isLoading={tradesLoading} symbol={token?.symbol || "TOKEN"} isDark={isDark} />
             </div>
           </div>
         )}
       </div>
+
+      {/* Desktop: the trade panel stays beside the chart */}
+      {tradable && (
+        <aside className="hidden md:block">
+          <div className="sticky top-0">
+            <SwapWidget {...swapProps} />
+          </div>
+        </aside>
+      )}
     </div>
   );
 }

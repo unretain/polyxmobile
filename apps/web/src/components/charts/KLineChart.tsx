@@ -39,8 +39,8 @@ type ChartType = "candle" | "line";
 const DEFAULT_SUPPLY = 1_000_000_000;
 
 const ACCENT = "#D4785A";
-const UP = "#22c55e";
-const DOWN = "#ef4444";
+const UP = "#7FD39B";
+const DOWN = "#EF8A80";
 
 // Compact USD (market cap) label for the price scale, crosshair and tooltip.
 function formatCompactUsd(v: number): string {
@@ -48,8 +48,9 @@ function formatCompactUsd(v: number): string {
   if (n >= 1e9) return `$${(v / 1e9).toFixed(2)}B`;
   if (n >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
   if (n >= 1e3) return `$${(v / 1e3).toFixed(2)}K`;
-  if (n >= 1) return `$${v.toFixed(2)}`;
-  return `$${v.toFixed(4)}`;
+  if (n >= 1) return `${v.toFixed(2)}`;
+  if (n === 0) return "$0";
+  return `${v.toPrecision(3)}`;
 }
 
 /**
@@ -268,7 +269,7 @@ function ensureOverlays() {
           attrs: { x, y, width: w, height: h },
           styles: {
             style: "stroke_fill",
-            color: up ? "rgba(34, 197, 94, 0.14)" : "rgba(239, 68, 68, 0.14)",
+            color: up ? "rgba(127, 211, 155, 0.14)" : "rgba(239, 138, 128, 0.14)",
             borderColor: tone,
             borderSize: 1,
           },
@@ -338,15 +339,17 @@ const PERIODS: Record<Timeframe, Period> = {
 const FONT = "Inter, system-ui, sans-serif";
 
 function buildStyles(isDark: boolean, chartType: ChartType): DeepPartial<Styles> {
-  const grid = isDark ? "rgba(212, 120, 90, 0.1)" : "rgba(0, 0, 0, 0.1)";
-  const border = isDark ? "rgba(255, 255, 255, 0.1)" : "rgba(0, 0, 0, 0.1)";
-  const text = isDark ? "#888888" : "#333333";
+  const grid = isDark ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.05)";
+  const text = isDark ? "rgba(255, 255, 255, 0.38)" : "rgba(0, 0, 0, 0.45)";
+  const cross = isDark ? "rgba(255, 255, 255, 0.22)" : "rgba(0, 0, 0, 0.2)";
+  const tag = isDark ? "#262626" : "#e5e5e5";
+  const tagText = isDark ? "#ffffff" : "#111111";
 
   return {
     grid: {
       show: true,
-      horizontal: { show: true, color: grid, style: "dashed" },
-      vertical: { show: true, color: grid, style: "dashed" },
+      horizontal: { show: true, color: grid, style: "solid" },
+      vertical: { show: false },
     },
     candle: {
       type: chartType === "line" ? "area" : "candle_solid",
@@ -364,56 +367,52 @@ function buildStyles(isDark: boolean, chartType: ChartType): DeepPartial<Styles>
       area: {
         lineSize: 2,
         lineColor: ACCENT,
-        smooth: false,
+        smooth: true,
+        // Flat, barely-there fill: no gradients.
         backgroundColor: [
-          { offset: 0, color: "rgba(212, 120, 90, 0.28)" },
-          { offset: 1, color: "rgba(212, 120, 90, 0.01)" },
+          { offset: 0, color: "rgba(212, 120, 90, 0.07)" },
+          { offset: 1, color: "rgba(212, 120, 90, 0.07)" },
         ],
-        point: { show: true, color: ACCENT, radius: 4, rippleColor: "rgba(212, 120, 90, 0.3)", rippleRadius: 8 },
+        point: { show: true, color: ACCENT, radius: 3, rippleColor: "rgba(212, 120, 90, 0.25)", rippleRadius: 7 },
       },
       priceMark: {
         show: true,
-        high: { show: true, color: text, textFamily: FONT },
-        low: { show: true, color: text, textFamily: FONT },
-        // The last-price mark takes its colour from the up/down/noChange trio
-        // rather than a single `color`; pinning all three to the accent keeps the
-        // accent-coloured price line the old chart had.
+        high: { show: false },
+        low: { show: false },
         last: {
           show: true,
-          upColor: ACCENT,
-          downColor: ACCENT,
-          noChangeColor: ACCENT,
-          line: { show: true, style: "dashed" },
-          text: { color: "#ffffff", family: FONT },
+          upColor: UP,
+          downColor: DOWN,
+          noChangeColor: "#888888",
+          line: { show: true, style: "dashed", size: 1 },
+          text: { color: "#0a0a0a", family: FONT },
         },
       },
-      // The page renders its own controls at the top-left; KLineChart's default
-      // always-on legend would sit underneath them.
       tooltip: { showRule: "follow_cross", showType: "standard" },
     },
     xAxis: {
       show: true,
-      axisLine: { show: true, color: border },
-      tickLine: { show: true, color: border },
+      axisLine: { show: false },
+      tickLine: { show: false },
       tickText: { show: true, color: text, family: FONT },
     },
     yAxis: {
       show: true,
-      axisLine: { show: true, color: border },
-      tickLine: { show: true, color: border },
+      axisLine: { show: false },
+      tickLine: { show: false },
       tickText: { show: true, color: text, family: FONT },
     },
     crosshair: {
       show: true,
       horizontal: {
         show: true,
-        line: { show: true, style: "dashed", color: ACCENT },
-        text: { color: "#ffffff", backgroundColor: ACCENT, family: FONT },
+        line: { show: true, style: "dashed", color: cross },
+        text: { color: tagText, backgroundColor: tag, family: FONT },
       },
       vertical: {
         show: true,
-        line: { show: true, style: "dashed", color: ACCENT },
-        text: { color: "#ffffff", backgroundColor: ACCENT, family: FONT },
+        line: { show: true, style: "dashed", color: cross },
+        text: { color: tagText, backgroundColor: tag, family: FONT },
       },
     },
   };
@@ -435,6 +434,8 @@ interface KLineChartProps {
   avgEntry?: number | null;
   /** Volume-weighted average exit, same units. */
   avgExit?: number | null;
+  /** Drawing toolbar + Indicators menu. Off: just the chart. */
+  tools?: boolean;
 }
 
 const TIMEFRAMES: { value: Timeframe; label: string }[] = [
@@ -485,6 +486,7 @@ export function KLineChart({
   userTrades,
   avgEntry,
   avgExit,
+  tools = false,
 }: KLineChartProps) {
   const { isDark } = useThemeStore();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -509,6 +511,8 @@ export function KLineChart({
   const pushBarRef = useRef<((d: KLineData) => void) | null>(null);
   // Bars as of the previous render, to decide append-vs-reload.
   const prevBarsRef = useRef<KLineData[]>([]);
+  // Decimal places the chart rounds prices to; follows the series (see the data effect).
+  const precisionRef = useRef(2);
   const tfRef = useRef(timeframe);
   useEffect(() => {
     tfRef.current = timeframe;
@@ -545,6 +549,8 @@ export function KLineChart({
         formatBigNumber: (value) => formatCompactUsd(Number(value)),
       },
       styles: buildStyles(isDark, chartType),
+      // Plain digits: no "0.0{5}205" zero folding on sub-cent prices.
+      decimalFold: { threshold: 30 },
     });
     if (!chart) return;
     chartRef.current = chart;
@@ -624,6 +630,15 @@ export function KLineChart({
       next[0].timestamp === prev[0].timestamp;
 
     if (!isSameSeries) {
+      // Enough decimals for the smallest price in the series: 2 for market caps and
+      // BTC, up to 12 for coins like BONK, which otherwise round to a flat line.
+      let min = Infinity;
+      for (const b of next) if (b.low > 0 && b.low < min) min = b.low;
+      const precision = !isFinite(min) || min >= 1 ? 2 : Math.min(12, Math.ceil(-Math.log10(min)) + 3);
+      if (precision !== precisionRef.current) {
+        precisionRef.current = precision;
+        chart.setSymbol({ ticker: "POLYX", pricePrecision: precision, volumePrecision: 0 });
+      }
       // resetData drops the cache so the loader is asked for the new series.
       chart.resetData();
       prevBarsRef.current = next.slice();
@@ -849,7 +864,7 @@ export function KLineChart({
     <div className={`h-full w-full flex ${isDark ? "bg-[#0a0a0a]" : "bg-white"}`}>
       {/* Drawing toolbar, a real column rather than an overlay, so it never
           covers candles on the left edge of the plot. */}
-      <div
+      {tools && <div
         className={`flex flex-col items-center gap-0.5 py-2 px-1 border-r flex-shrink-0 ${
           isDark ? "border-white/10" : "border-black/10"
         }`}
@@ -891,7 +906,7 @@ export function KLineChart({
         <button onClick={clearDrawings} title="Remove all drawings" className={toolBtn(false)}>
           <Trash2 className="h-3.5 w-3.5" />
         </button>
-      </div>
+      </div>}
 
       {/* Chart column */}
       <div className="relative flex-1 min-w-0">
@@ -929,7 +944,7 @@ export function KLineChart({
         </div>
       )}
       {/* Controls */}
-      <div className="absolute top-2 left-2 right-2 z-10 flex justify-between">
+      {tools && <div className="absolute top-2 left-2 right-2 z-10 flex justify-between">
         {showTimeframeSelector && onTimeframeChange ? (
           <div className="flex gap-0.5">
             {TIMEFRAMES.map((tf) => (
@@ -1029,7 +1044,7 @@ export function KLineChart({
               </button>
             ))}
         </div>
-      </div>
+      </div>}
 
       {/* Chart container, always mounted so the chart can attach even before data */}
       <div ref={containerRef} className="h-full w-full" />
@@ -1069,19 +1084,16 @@ export function KLineChart({
       {/* Loading / empty as overlays (never early-return the container away) */}
       {isLoading && (!data || data.length === 0) && (
         <div className={`absolute inset-0 flex items-center justify-center ${isDark ? "bg-[#0a0a0a]" : "bg-white"}`}>
-          <div className="flex flex-col items-center gap-3">
-            <div className="h-8 w-8 animate-spin border-2 border-[#D4785A] border-t-transparent" />
-            <span className={`text-sm ${isDark ? "text-white/50" : "text-gray-500"}`}>Loading chart...</span>
-          </div>
+          <div className={`h-6 w-6 animate-spin rounded-full border-2 border-t-transparent ${isDark ? "border-white/25" : "border-black/20"}`} />
         </div>
       )}
       {!isLoading && (!data || data.length === 0) && (
         <div
           className={`absolute inset-0 flex items-center justify-center text-sm ${
-            isDark ? "bg-[#0a0a0a] text-white/40" : "bg-gray-50 text-gray-400"
+            isDark ? "bg-[#0a0a0a] text-white/35" : "bg-white text-gray-400"
           }`}
         >
-          No price data available
+          No chart data yet
         </div>
       )}
       </div>
