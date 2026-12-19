@@ -545,6 +545,53 @@ function jitoTipSol(tx: any): number {
   return tip;
 }
 
+// ---- Platform (terminal) fees ----------------------------------------------
+// What Axiom calls "Platform Fees": the ~1% a trading terminal/bot (Axiom, Photon,
+// GMGN, BullX, Trojan...) skims in the swap tx as a plain SOL transfer to its fee
+// wallet. NOT pump.fun's protocol/creator fee — counting those made our Global
+// Fees Paid several times everyone else's. Detected without a wallet list: SOL
+// that landed on an existing account that isn't a signer, a token account, a Jito
+// tip account, or any account a pump.fun/PumpSwap instruction touched (curve,
+// pool, fee recipient, creator vault, user, volume accumulators).
+function toIdx(a: any): ArrayLike<number> {
+  if (!a) return [];
+  return typeof a === "string" ? Buffer.from(a, "base64") : a;
+}
+function platformFeeSol(tx: any, keys: Uint8Array[]): number {
+  const pre = tx.meta?.preBalances, post = tx.meta?.postBalances;
+  if (!pre || !post) return 0;
+  const skip = new Set<number>();
+  const signers = Number(tx.transaction?.message?.header?.numRequiredSignatures ?? 1) || 1;
+  for (let i = 0; i < signers; i++) skip.add(i);
+  for (const b of [...(tx.meta.preTokenBalances || []), ...(tx.meta.postTokenBalances || [])]) skip.add(Number(b.accountIndex));
+  const ixs: any[] = [...(tx.transaction?.message?.instructions || [])];
+  for (const g of tx.meta.innerInstructions || []) for (const ix of g.instructions || []) ixs.push(ix);
+  for (const ix of ixs) {
+    const pk = keys[ix.programIdIndex];
+    if (!pk || !(bytesEqual(pk, PUMP_FUN_PROGRAM_BYTES) || bytesEqual(pk, PUMPSWAP_PROGRAM_BYTES))) continue;
+    const accs = toIdx(ix.accounts);
+    for (let j = 0; j < accs.length; j++) skip.add(accs[j]);
+  }
+  let lamports = 0;
+  for (let i = 0; i < keys.length; i++) {
+    if (skip.has(i) || isJitoTipAccount(keys[i])) continue;
+    const p0 = Number(pre[i] ?? 0);
+    if (!(p0 > 0)) continue; // brand-new account = rent/funding, not a fee
+    const d = Number(post[i] ?? 0) - p0;
+    if (d > 0) lamports += d;
+  }
+  return lamports / 1e9;
+}
+/** Hand out a tx's platform fee across its trade events, capped at 2% of each
+ *  trade's SOL so an unrelated transfer bundled into the tx can't pose as a fee. */
+type PlatformPool = { left: number };
+function takePlatform(pool: PlatformPool | undefined, tradeSol: number): number {
+  if (!pool || pool.left <= 0) return 0;
+  const t = Math.min(pool.left, tradeSol * 0.02);
+  pool.left -= t;
+  return t;
+}
+
 // ---- Wallet tracking -------------------------------------------------------
 // Union of every wallet any connected client is tracking. The websocket layer
 // recomputes this as clients come and go; the hot decode path pays one Set
@@ -694,6 +741,7 @@ function handleTransaction(update: any) {
     ...(tx.meta?.loadedReadonlyAddresses || []),
   ];
   const signature = tx.signature ? bs58.encode(Buffer.from(tx.signature)) : "";
+  const platform: PlatformPool = { left: platformFeeSol(tx, keys) };
   const outer = tx.transaction?.message?.instructions || [];
   const inner: any[] = [];
   for (const g of tx.meta.innerInstructions || []) for (const ix of g.instructions || []) inner.push(ix);
@@ -829,13 +877,16 @@ function handleTransaction(update: any) {
         // platform's protocol + creator fees (per trade event).
         const gasFeeSol = gasCharged.has(mint) ? 0 : txGasSol;
         gasCharged.add(mint);
-        token.feesPaidSol = (token.feesPaidSol || 0) + gasFeeSol + feeSol + creatorFeeSol;
+        const platformSol = takePlatform(platform, solLamports / 1e9);
+        // Global fees, axiom-style: priority + bribe + terminal fees. pump.fun's own
+        // protocol/creator fee is NOT part of it (kept separately in fee_sol).
+        token.feesPaidSol = (token.feesPaidSol || 0) + gasFeeSol + platformSol;
         // Record at RECEIVE time so the 250ms fine candles get real sub-second
         // resolution (block time is only 1s-precise). The stream is smooth end-to-end
         // (verified), so this no longer piles a burst into one wrong bucket.
         recordCandle(mint, priceSol, solLamports / 1e9);
         curveMints.add(mint);
-        recordTrade({ mint, signature, slot, ts: chDateTime(tsSec > 0 ? tsSec * 1000 : Date.now()), is_buy: isBuy ? 1 : 0, sol_amount: solLamports / 1e9, token_amount: tokenRaw / 1e6, price_sol: priceSol, mcap_sol: token.marketCapSol, real_token_reserves: realTok, real_sol: realSol / 1e9, fee_sol: feeSol, creator_fee_sol: creatorFeeSol, gas_fee_sol: gasFeeSol, trader });
+        recordTrade({ mint, signature, slot, ts: chDateTime(tsSec > 0 ? tsSec * 1000 : Date.now()), is_buy: isBuy ? 1 : 0, sol_amount: solLamports / 1e9, token_amount: tokenRaw / 1e6, price_sol: priceSol, mcap_sol: token.marketCapSol, real_token_reserves: realTok, real_sol: realSol / 1e9, fee_sol: feeSol, creator_fee_sol: creatorFeeSol, gas_fee_sol: gasFeeSol, platform_fee_sol: platformSol, trader });
         // Per-trade event for the token page's live "recent trades" panel — built +
         // broadcast ONLY when someone actually has this coin's chart open (see hasViewer).
         // Every trade goes out; the client batches them per animation frame so the
@@ -900,13 +951,13 @@ function handleTransaction(update: any) {
   // deltas. Verified on 7WbM...SJDU, whose 35.26 SOL bundle buy appears in both sets
   // under one signature. Every double count inflates that coin's volume and its fees.
   if (keys.some((k) => bytesEqual(k, PUMPSWAP_PROGRAM_BYTES))) {
-    handlePumpSwap(tx, signature, keys, slot, curveMints, txGasSol, gasCharged);
+    handlePumpSwap(tx, signature, keys, slot, curveMints, txGasSol, gasCharged, platform);
   }
 }
 
 // Price from pool reserves (uiAmount handles decimals) — IDL-independent, robust
 // to pump changing their event layout. quote=WSOL(9), base=token.
-function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot = 0, curveMints?: Set<string>, txGasSol = 0, gasCharged?: Set<string>) {
+function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot = 0, curveMints?: Set<string>, txGasSol = 0, gasCharged?: Set<string>, platform?: PlatformPool) {
   const post = tx.meta.postTokenBalances || [];
   if (!post.length) return;
   const mints = [...new Set(post.map((b: any) => b.mint))].filter((m: any) => m && m !== WSOL) as string[];
@@ -1030,6 +1081,7 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
   // Gas + tip for THIS tx, at most once per coin (handleTransaction shares the set).
   const gasFeeSolAmm = gasCharged?.has(mint) ? 0 : txGasSol;
   gasCharged?.add(mint);
+  const platformSolAmm = takePlatform(platform, volSol);
 
   if (token) {
     // Migration: was on the bonding curve, now trading on PumpSwap.
@@ -1051,7 +1103,7 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
     if (!token.launchPriceSol) token.launchPriceSol = priceSol;
     token.priceChange24h = token.launchPriceSol > 0 ? ((priceSol - token.launchPriceSol) / token.launchPriceSol) * 100 : 0;
     token.volume24h += volSol * state.solPrice;
-    token.feesPaidSol = (token.feesPaidSol || 0) + gasFeeSolAmm + protocolFeeSol + creatorFeeSol;
+    token.feesPaidSol = (token.feesPaidSol || 0) + gasFeeSolAmm + platformSolAmm;
     token.txCount++;
   }
   recordCandle(mint, priceSol, volSol); // keep charting under the same mint
@@ -1074,7 +1126,7 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
     sol_amount: volSol, token_amount: absTok, price_sol: priceSol,
     mcap_sol: priceSol * supplyOf(token), real_token_reserves: 0, trader,
     fee_sol: protocolFeeSol, creator_fee_sol: creatorFeeSol,
-    gas_fee_sol: gasFeeSolTrade,
+    gas_fee_sol: gasFeeSolTrade, platform_fee_sol: platformSolAmm,
   });
   if (hasViewer(mint)) {
     feedEvents.emit("trade", {

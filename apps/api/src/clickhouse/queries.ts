@@ -82,7 +82,7 @@ const TRADE_AGG = `
     sumIf(sol_amount, ts > now() - INTERVAL 1 HOUR)  AS vol_1h,
     sum(sol_amount)                                  AS total_sol,
     argMax(real_sol, ts)                             AS real_sol,
-    sum(gas_fee_sol + fee_sol + creator_fee_sol)     AS fees_sol,
+    sum(gas_fee_sol + platform_fee_sol)              AS fees_sol,
     countIf(is_buy = 1)                              AS buys,
     countIf(is_buy = 0)                              AS sells,
     max(ts) AS last_ts,
@@ -469,7 +469,7 @@ export async function getFeesForMints(mints: string[]) {
      FROM (
        SELECT mint, signature,
          max(gas_fee_sol)              AS gas_once,
-         sum(fee_sol + creator_fee_sol) AS platform,
+         sum(platform_fee_sol)         AS platform,
          countIf(is_buy = 1)           AS b,
          countIf(is_buy = 0)           AS se
        FROM trades WHERE mint IN {mints:Array(String)}
