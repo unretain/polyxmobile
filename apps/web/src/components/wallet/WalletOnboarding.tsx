@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { Copy, Check, Eye, EyeOff, ChevronRight, AlertTriangle, Download, Plus } from "lucide-react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
@@ -107,7 +107,27 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
   };
 
   // Import wallet state
-  const [importPhrase, setImportPhrase] = useState("");
+  // One box per word. Pasting a whole phrase into any box fills them all.
+  const [importCount, setImportCount] = useState<12 | 24>(12);
+  const [importWords, setImportWords] = useState<string[]>(() => Array(12).fill(""));
+  const importRefs = useRef<(HTMLInputElement | null)[]>([]);
+  const importPhrase = importWords.map((w) => w.trim()).filter(Boolean).join(" ");
+  const setImportPhrase = (p: string) => setImportWords(Array(importCount).fill("").map((_, i) => p.split(/\s+/)[i] ?? ""));
+  const importFilled = importWords.every((w) => w.trim());
+  const setImportWord = (i: number, value: string) => {
+    const parts = value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+    setImportError("");
+    if (parts.length > 1) {
+      // A pasted phrase: 24 words switches the grid to 24.
+      const count: 12 | 24 = parts.length > 12 ? 24 : importCount;
+      setImportCount(count);
+      setImportWords(Array.from({ length: count }, (_, k) => (k < i ? importWords[k] ?? "" : parts[k - i] ?? "")));
+      importRefs.current[Math.min(i + parts.length, count - 1)]?.focus();
+      return;
+    }
+    setImportWords((ws) => ws.map((w, k) => (k === i ? value.replace(/\s/g, "").toLowerCase() : w)));
+    if (/\s$/.test(value) && parts.length === 1) importRefs.current[i + 1]?.focus();
+  };
   const [importError, setImportError] = useState("");
   const [importing, setImporting] = useState(false);
 
@@ -510,40 +530,53 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
           {step === "import" && (
             <div className="space-y-5">
               <div className="text-center mb-2">
-                <h2 className="text-xl font-bold text-white mb-2">Import Wallet</h2>
-                <p className="text-sm text-white/60">
-                  Enter your 12-word recovery phrase to restore your wallet.
-                </p>
+                <h2 className="text-xl font-semibold text-white">Import Wallet</h2>
               </div>
 
-              <div className="bg-[#D4785A]/10 border border-[#D4785A]/30 rounded-xl p-4">
-                <div className="flex items-start gap-3">
-                  <AlertTriangle className="w-5 h-5 text-[#D4785A] flex-shrink-0 mt-0.5" />
-                  <div>
-                    <p className="text-sm text-white/60">
-                      Make sure no one is watching. Your recovery phrase gives full access to your wallet.
-                    </p>
-                  </div>
+              <div className="flex justify-center">
+                <div className="flex items-center p-0.5 rounded-xl border bg-white/5 border-white/10">
+                  {([12, 24] as const).map((n) => (
+                    <button
+                      key={n}
+                      type="button"
+                      onClick={() => {
+                        setImportCount(n);
+                        setImportWords((ws) => Array.from({ length: n }, (_, k) => ws[k] ?? ""));
+                        setImportError("");
+                      }}
+                      className={`px-4 py-1.5 rounded-[10px] text-xs font-medium transition-colors ${
+                        importCount === n ? "bg-[#D4785A]/15 text-[#D4785A]" : "text-white/50 hover:text-white/80"
+                      }`}
+                    >
+                      {n} words
+                    </button>
+                  ))}
                 </div>
               </div>
 
-              <div>
-                <label className="block text-sm text-white/60 mb-2">
-                  Recovery Phrase
-                </label>
-                <textarea
-                  value={importPhrase}
-                  onChange={(e) => {
-                    setImportPhrase(e.target.value);
-                    setImportError("");
-                  }}
-                  placeholder="Enter your 12 words separated by spaces..."
-                  rows={4}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-white/30 outline-none focus:border-[#D4785A]/50 transition-colors font-mono text-sm resize-none"
-                  autoComplete="off"
-                  autoCapitalize="none"
-                  spellCheck={false}
-                />
+              <div className="grid grid-cols-3 gap-2">
+                {importWords.map((w, i) => (
+                  <label
+                    key={i}
+                    className="flex items-center gap-1.5 bg-white/5 border border-white/10 rounded-lg px-2 py-2 focus-within:border-[#D4785A]/50 transition-colors"
+                  >
+                    <span className="w-4 shrink-0 text-right text-[11px] text-white/30 tabular-nums">{i + 1}</span>
+                    <input
+                      ref={(el) => { importRefs.current[i] = el; }}
+                      value={w}
+                      onChange={(e) => setImportWord(i, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") { e.preventDefault(); importRefs.current[i + 1]?.focus(); }
+                        if (e.key === "Backspace" && !w && i > 0) importRefs.current[i - 1]?.focus();
+                      }}
+                      className="w-full min-w-0 bg-transparent text-sm text-white outline-none"
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                    />
+                  </label>
+                ))}
               </div>
 
               {importError && (
@@ -555,7 +588,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
               <div className="pt-2 space-y-3">
                 <button
                   onClick={handleImportWallet}
-                  disabled={!importPhrase.trim() || importing}
+                  disabled={!importFilled || importing}
                   className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   {importing ? (
