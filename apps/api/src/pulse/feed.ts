@@ -53,6 +53,8 @@ const TOTAL_SUPPLY = 1_000_000_000;
 // original SPL Token program. See classifyMints() for why supply is the signal.
 
 const INITIAL_REAL_TOKEN_RAW = 793_100_000 * 1e6;
+/** Tokens a standard curve holds beyond its tradable reserves (kept for the migration LP). */
+const CURVE_RESERVED_TOKEN_RAW = TOTAL_SUPPLY * 1e6 - INITIAL_REAL_TOKEN_RAW;
 const MIGRATION_MC_SOL = 410.9;
 const INITIAL_MC_SOL = 28;
 // Final stretch = % of the CURVE'S TOKENS SOLD (1 - real_token_reserves / initial),
@@ -893,8 +895,11 @@ function handleTransaction(update: any) {
         token.marketCapSol = priceSol * supplyOf(token);
         const mcapUsd = token.marketCapSol * state.solPrice;
         if (mcapUsd > (token.peakMcapUsd || 0)) token.peakMcapUsd = mcapUsd; // mark notable coins for retention
-        // Liquidity = real SOL locked in the curve, valued both sides (DexScreener convention).
-        token.liquidity = (realSol / 1e9) * state.solPrice * 2;
+        // Liquidity = what the curve actually holds: its real SOL plus its token
+        // balance (tradable reserves + the 206.9M set aside for migration) at the
+        // current price. A curve is not a 50/50 pool, so "SOL side x2" came out at
+        // less than half of it (11.13 SOL + $2.24K of tokens showed as $1.3K).
+        token.liquidity = ((realSol / 1e9) + ((realTok + CURVE_RESERVED_TOKEN_RAW) / 1e6) * priceSol) * state.solPrice;
         token.progress = Math.max(0, Math.min(100, (1 - realTok / INITIAL_REAL_TOKEN_RAW) * 100));
         token.lastTradeAt = Date.now();
         if (!token.launchPriceSol) token.launchPriceSol = priceSol;
