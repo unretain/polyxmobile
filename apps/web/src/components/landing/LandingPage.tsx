@@ -30,13 +30,27 @@ function StarBackground({ isDark }: { isDark: boolean }) {
 
 const MAJORS = [
   { address: "So11111111111111111111111111111111111111112", symbol: "SOL", name: "Solana", logo: "/solana-logo.png" },
-  { address: "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", symbol: "ETH", name: "Ethereum (Wormhole)", logo: "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/info/logo.png" },
+  { address: "cbbtcf3aa214zXHbiAZQwf4122FBYbraNdFqgw4iMij", symbol: "BTC", name: "Bitcoin", logo: "https://assets.coingecko.com/coins/images/1/small/bitcoin.png" },
+  { address: "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", symbol: "ETH", name: "Ethereum", logo: "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/info/logo.png" },
+  { address: "JUPyiwrYJFskUPiHa7hkeR8VUtAeFoSYbKedZNsDvCN", symbol: "JUP", name: "Jupiter", logo: "https://assets.coingecko.com/coins/images/34188/small/jup.png" },
+  { address: "DezXAZ8z7PnrnRJjz3wXBoRgixCa6xjnB7YaB1pPB263", symbol: "BONK", name: "Bonk", logo: "https://assets.coingecko.com/coins/images/28600/small/bonk.jpg" },
+  { address: "EKpQGSJtjMFqKZ9KQanSqYXRcF8fBopzLHYxdM65zcjm", symbol: "WIF", name: "dogwifhat", logo: "https://assets.coingecko.com/coins/images/33566/small/dogwifhat.jpg" },
+  { address: "jtojtomepa8beP8AuQc6eXt5FriJwfFMwQx2v2f9mCL", symbol: "JTO", name: "Jito", logo: "https://assets.coingecko.com/coins/images/33228/small/jto.png" },
+  { address: "HZ1JovNiVvGrGNiiYvEozEVgZ58xaU3RKwX8eACQBCt3", symbol: "PYTH", name: "Pyth", logo: "https://assets.coingecko.com/coins/images/31924/small/pyth.png" },
+  { address: "4k3Dyjzvzp8eMZWUXbBCjEvwSkkk59S5iCNLY3QrkX6R", symbol: "RAY", name: "Raydium", logo: "https://assets.coingecko.com/coins/images/13928/small/PSigc4ie_400x400.jpg" },
 ] as const;
 
 interface MajorQuote { price: number | null; change24h: number | null; }
 
+// Two decimals for anything over a dollar; significant digits below (BONK is ~$0.00001).
+const fmtUsd = (p: number) =>
+  p >= 1
+    ? `${p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : `${p.toPrecision(4)}`;
+
 function MajorsPanel({ isDark, onOpen }: { isDark: boolean; onOpen: (address: string) => void }) {
   const [candles, setCandles] = useState<OHLCV[]>([]);
+  const [chartLoaded, setChartLoaded] = useState(false);
   const [quotes, setQuotes] = useState<Record<string, MajorQuote>>({});
 
   // SOL chart, one fetch, 15m bars.
@@ -44,7 +58,8 @@ function MajorsPanel({ isDark, onOpen }: { isDark: boolean; onOpen: (address: st
     fetch(`/api/tokens/${MAJORS[0].address}/ohlcv?timeframe=15m&limit=64`)
       .then((r) => r.json())
       .then((d) => { if (Array.isArray(d)) setCandles(d); })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => setChartLoaded(true));
     for (const m of MAJORS) {
       fetch(`/api/tokens/${m.address}`)
         .then((r) => r.json())
@@ -57,12 +72,12 @@ function MajorsPanel({ isDark, onOpen }: { isDark: boolean; onOpen: (address: st
   }, []);
 
   return (
-    <div className={`rounded-2xl border overflow-hidden ${isDark ? 'border-white/10 bg-white/[0.04]' : 'border-black/10 bg-white'}`}>
+    <div className={`flex-1 min-h-0 flex flex-col rounded-2xl border overflow-hidden ${isDark ? 'border-white/10 bg-white/[0.04]' : 'border-black/10 bg-white'}`}>
       {/* SOL chart */}
       <div className={`px-4 pt-3 pb-1 flex items-baseline justify-between`}>
         <span className={`text-[11px] font-semibold uppercase tracking-[0.14em] ${isDark ? 'text-white/70' : 'text-black/60'}`}>SOL</span>
         <span className="text-sm font-mono">
-          {quotes.SOL?.price != null ? `$${quotes.SOL.price.toFixed(2)}` : "…"}
+          {quotes.SOL?.price != null ? fmtUsd(quotes.SOL.price) : "…"}
           {quotes.SOL?.change24h != null && (
             <span className={`ml-2 text-xs ${quotes.SOL.change24h >= 0 ? 'text-up' : 'text-down'}`}>
               {quotes.SOL.change24h >= 0 ? '+' : ''}{quotes.SOL.change24h.toFixed(2)}%
@@ -70,12 +85,12 @@ function MajorsPanel({ isDark, onOpen }: { isDark: boolean; onOpen: (address: st
           )}
         </span>
       </div>
-      <div className="h-48 px-2">
-        <MiniCandlestickChart data={candles} isLoading={candles.length === 0} />
+      <div className="h-48 shrink-0 px-2">
+        <MiniCandlestickChart data={candles} isLoading={!chartLoaded} />
       </div>
 
       {/* Major rows */}
-      <div className={`border-t p-1.5 ${isDark ? 'border-white/10' : 'border-black/10'}`}>
+      <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain border-t p-1.5 ${isDark ? 'border-white/10' : 'border-black/10'}`}>
         {MAJORS.map((m) => {
           const q = quotes[m.symbol];
           const positive = (q?.change24h ?? 0) >= 0;
@@ -92,10 +107,10 @@ function MajorsPanel({ isDark, onOpen }: { isDark: boolean; onOpen: (address: st
               </div>
               <div className="flex-1 min-w-0">
                 <span className={`font-semibold text-sm ${isDark ? 'text-white' : 'text-gray-900'}`}>{m.symbol}</span>
-                <span className={`ml-2 text-xs ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{m.name}</span>
+                <span className={`ml-2 text-xs truncate ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{m.name}</span>
               </div>
               <span className={`text-sm font-mono ${isDark ? 'text-white/80' : 'text-gray-800'}`}>
-                {q?.price != null ? `$${q.price >= 100 ? q.price.toFixed(2) : q.price.toFixed(4)}` : "…"}
+                {q?.price != null ? fmtUsd(q.price) : "…"}
               </span>
               <span className={`w-16 text-right text-xs font-mono tabular-nums ${positive ? 'text-up' : 'text-down'}`}>
                 {q?.change24h != null ? `${positive ? '+' : ''}${q.change24h.toFixed(1)}%` : ""}
@@ -165,7 +180,7 @@ export function LandingPage() {
             </div>
           </div>
 
-          <div className={`flex-1 flex flex-col ${tab === "trending" ? "min-h-[16rem]" : ""}`}>
+          <div className={`flex-1 flex flex-col ${tab !== "polyx" ? "min-h-[16rem]" : ""}`}>
             {tab === "polyx" ? (
               <PolyxCoinPanel isDark={isDark} />
             ) : tab === "trending" ? (
