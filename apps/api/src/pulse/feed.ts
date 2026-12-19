@@ -86,6 +86,11 @@ export interface PulseToken {
   // volume — coins with snipers/bots paying big tips rack it up fast. Low gas on
   // a big mcap is the sign of a bundled fake chart.
   feesPaidSol?: number;
+  // The same total split the way Axiom's tooltip shows it, so each bucket can be
+  // checked against theirs: network+priority (meta.fee), Jito bribes, terminal fees.
+  feesPrioritySol?: number;
+  feesBribeSol?: number;
+  feesPlatformSol?: number;
   createdAt: number;
   source: string;
   complete: boolean;
@@ -706,6 +711,9 @@ function newToken(mint: string, name: string, symbol: string, uri: string): Puls
     buys: 0,
     sells: 0,
     feesPaidSol: 0,
+    feesPrioritySol: 0,
+    feesBribeSol: 0,
+    feesPlatformSol: 0,
     createdAt: Date.now(),
     source: "pump.fun",
     complete: false,
@@ -713,6 +721,18 @@ function newToken(mint: string, name: string, symbol: string, uri: string): Puls
     priceSol: 0,
     uri,
   };
+}
+
+// The transaction being decoded right now, split for the fee buckets. Set at the
+// top of handleTransaction; decoding is synchronous, so nothing interleaves.
+let txFeeNow = 0, txJitoNow = 0;
+function chargeFees(token: PulseToken, gasSol: number, platformSol: number) {
+  token.feesPaidSol = (token.feesPaidSol || 0) + gasSol + platformSol;
+  if (gasSol > 0) {
+    token.feesPrioritySol = (token.feesPrioritySol || 0) + txFeeNow;
+    token.feesBribeSol = (token.feesBribeSol || 0) + txJitoNow;
+  }
+  token.feesPlatformSol = (token.feesPlatformSol || 0) + platformSol;
 }
 
 function handleTransaction(update: any) {
@@ -727,7 +747,9 @@ function handleTransaction(update: any) {
   // Gas (base+priority) + Jito tip, computed ONCE per transaction. A bundled tx
   // carries several TradeEvents; charging meta.fee per EVENT multiplied the gas
   // buckets 2-7x on sniper-heavy coins (BEAST: 9 SOL shown vs 2.86 real).
-  const txGasSol = Number(tx.meta?.fee ?? 0) / 1e9 + jitoTipSol(tx);
+  txFeeNow = Number(tx.meta?.fee ?? 0) / 1e9;
+  txJitoNow = jitoTipSol(tx);
+  const txGasSol = txFeeNow + txJitoNow;
   const gasCharged = new Set<string>(); // mints already billed this tx's gas
   // FULL account list, in runtime order: static keys, then the addresses resolved
   // from Address Lookup Tables (writable, then readonly). PumpSwap swaps put the
@@ -887,7 +909,7 @@ function handleTransaction(update: any) {
         const platformSol = takePlatform(platform, solLamports / 1e9);
         // Global fees, axiom-style: priority + bribe + terminal fees. pump.fun's own
         // protocol/creator fee is NOT part of it (kept separately in fee_sol).
-        token.feesPaidSol = (token.feesPaidSol || 0) + gasFeeSol + platformSol;
+        chargeFees(token, gasFeeSol, platformSol);
         // Record at RECEIVE time so the 250ms fine candles get real sub-second
         // resolution (block time is only 1s-precise). The stream is smooth end-to-end
         // (verified), so this no longer piles a burst into one wrong bucket.
@@ -1110,7 +1132,7 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
     if (!token.launchPriceSol) token.launchPriceSol = priceSol;
     token.priceChange24h = token.launchPriceSol > 0 ? ((priceSol - token.launchPriceSol) / token.launchPriceSol) * 100 : 0;
     token.volume24h += volSol * state.solPrice;
-    token.feesPaidSol = (token.feesPaidSol || 0) + gasFeeSolAmm + platformSolAmm;
+    chargeFees(token, gasFeeSolAmm, platformSolAmm);
     token.txCount++;
   }
   recordCandle(mint, priceSol, volSol); // keep charting under the same mint
@@ -1860,6 +1882,9 @@ async function backfillGraduatingFromCH() {
       // same coin passed or failed a bound depending on which one the client happened
       // to be holding.
       t.feesPaidSol = p.feesPaidSol ?? 0;
+      t.feesPrioritySol = p.feesPrioritySol ?? 0;
+      t.feesBribeSol = p.feesBribeSol ?? 0;
+      t.feesPlatformSol = p.feesPlatformSol ?? 0;
       t.buys = p.buys ?? 0;
       t.sells = p.sells ?? 0;
       t.twitter = p.twitter ?? undefined;
