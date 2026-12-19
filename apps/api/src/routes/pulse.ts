@@ -22,6 +22,7 @@ import { getNewPairs, getGraduating, getGraduated, getCandles, getToken, getSolP
 import * as ch from "../clickhouse/queries";
 import { clickhouseEnabled } from "../clickhouse/client";
 import { memo } from "../lib/memo";
+import { getHolders } from "../pulse/holders";
 
 export const pulseRoutes = Router();
 
@@ -594,37 +595,9 @@ pulseRoutes.get("/holders/:address", async (req, res) => {
   try {
     const { address } = req.params;
 
-    // Check cache first (60 second TTL - holder data changes slower)
-    const cacheKey = `pulse:holders:${address}`;
-    const cached = await cache.get(cacheKey);
-    if (cached) {
-      return res.json(JSON.parse(cached));
-    }
-
-    // Fetch holder stats and top holders in parallel
-    const [stats, topHolders] = await Promise.all([
-      moralisService.getHolderStats(address),
-      moralisService.getTopHolders(address, 20),
-    ]);
-
-    const response = {
-      address,
-      stats: stats || {
-        totalHolders: 0,
-        holderChange: {},
-      },
-      topHolders: topHolders.map((h) => ({
-        address: h.ownerAddress,
-        balance: h.balanceFormatted,
-        percentOfSupply: h.percentageRelativeToTotalSupply,
-        usdValue: h.usdValue ? parseFloat(h.usdValue) : undefined,
-      })),
-      timestamp: Date.now(),
-      source: "moralis",
-    };
-
-    await cache.set(cacheKey, JSON.stringify(response), 60);
-    res.json(response);
+    if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) return res.status(400).json({ error: "Invalid address" });
+    // From the live feed's holder book (no provider we have serves top holders).
+    res.json(getHolders(address));
   } catch (error) {
     console.error("Error fetching holders:", error);
     res.status(500).json({ error: "Failed to fetch holders" });

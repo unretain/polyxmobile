@@ -599,6 +599,46 @@ function takePlatform(pool: PlatformPool | undefined, tradeSol: number): number 
   return t;
 }
 
+// ---- Holder book (balances, dev wallet, first-buy slot) ----------------------
+// Feeds the holders panel / bubble map. No provider we have will serve a coin's
+// top holders (PublicNode blocks the indexed call, Moralis dropped it), so the
+// book is built from the trades this feed already decodes: every buy/sell carries
+// the wallet and token amount. Wallets whose first buy shares a slot are the
+// bundle signal. Bounded: 2000 wallets per coin, 3000 coins, oldest dropped.
+interface HolderBook { bal: Map<string, number>; first: Map<string, number>; curve?: number; pool?: number }
+const devOf = new Map<string, string>();
+const books = new Map<string, HolderBook>();
+function bookOf(mint: string): HolderBook {
+  let b = books.get(mint);
+  if (!b) {
+    b = { bal: new Map(), first: new Map() };
+    books.set(mint, b);
+    if (books.size > 3000) books.delete(books.keys().next().value as string);
+  }
+  return b;
+}
+function noteHolderTrade(mint: string, trader: string, tokens: number, isBuy: boolean, slot: number) {
+  if (!trader || !(tokens > 0)) return;
+  const b = bookOf(mint);
+  const next = (b.bal.get(trader) || 0) + (isBuy ? tokens : -tokens);
+  if (next > 1e-6) {
+    if (b.bal.has(trader) || b.bal.size < 2000) b.bal.set(trader, next);
+  } else b.bal.delete(trader);
+  if (isBuy && slot && !b.first.has(trader) && b.first.size < 2000) b.first.set(trader, slot);
+}
+export function getHolderContext(mint: string) {
+  const b = books.get(mint);
+  const t = anyToken(mint);
+  return {
+    dev: devOf.get(mint),
+    supply: t ? supplyOf(t) : TOTAL_SUPPLY,
+    balances: b?.bal || new Map<string, number>(),
+    firstSlot: b?.first || new Map<string, number>(),
+    curve: b?.curve,
+    pool: b?.pool,
+  };
+}
+
 // ---- Wallet tracking -------------------------------------------------------
 // Union of every wallet any connected client is tracking. The websocket layer
 // recomputes this as clients come and go; the hot decode path pays one Set
@@ -796,6 +836,11 @@ function handleTransaction(update: any) {
         // supply heuristic can't see it this early: Mayhem's extra 1B is minted after
         // the create, so the coin flashed onto Pulse as a normal launch first.
         if (data.length > o + 200 && data[o + 200] === 1) token.mayhem = true;
+        // creator sits after mint, bonding_curve, user (3x32).
+        if (data.length >= o + 128) {
+          devOf.set(mint, b58(data.slice(o + 96, o + 128)));
+          if (devOf.size > 5000) devOf.delete(devOf.keys().next().value as string);
+        }
         state.newTokens.set(mint, token);
         state.lastCreateAt = Date.now();
         recordToken({ mint, name: name.trim(), symbol: symbol.trim(), uri: uri.trim(), image: "", creator: "", created_at: chDateTime(Date.now()), created_slot: 0 });
@@ -915,6 +960,8 @@ function handleTransaction(update: any) {
         // Global fees, axiom-style: priority + bribe + terminal fees. pump.fun's own
         // protocol/creator fee is NOT part of it (kept separately in fee_sol).
         chargeFees(token, gasFeeSol, platformSol);
+        noteHolderTrade(mint, trader, tokenRaw / 1e6, isBuy, slot);
+        bookOf(mint).curve = (realTok + CURVE_RESERVED_TOKEN_RAW) / 1e6;
         // Record at RECEIVE time so the 250ms fine candles get real sub-second
         // resolution (block time is only 1s-precise). The stream is smooth end-to-end
         // (verified), so this no longer piles a burst into one wrong bucket.
@@ -1151,6 +1198,8 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
   }
   const isBuy = poolPost < poolPre;
   const trader = keys[0] ? b58(Buffer.from(keys[0])) : "";
+  noteHolderTrade(mint, trader, absTok, isBuy, slot);
+  if (poolPost >= 0) { const hb = bookOf(mint); hb.pool = poolPost; hb.curve = undefined; }
   // Persist post-migration trades too, so ClickHouse holds a graduated coin's full
   // history (not just its bonding-curve life) and the chart's durable fallback works
   // after migration. real_token_reserves isn't tracked on PumpSwap (pool AMM) -> 0.
