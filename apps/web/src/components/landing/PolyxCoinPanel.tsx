@@ -71,7 +71,7 @@ export function PolyxCoinPanel({ isDark }: { isDark: boolean }) {
 
   if (!POLYX_MINT) {
     return (
-      <div className={`${card} h-[50dvh] flex flex-col items-center justify-center gap-2 text-center px-6`}>
+      <div className={`${card} flex-1 min-h-[16rem] flex flex-col items-center justify-center gap-2 text-center px-6`}>
         <span className="text-2xl font-semibold tracking-tight">
           $POLY<span className="text-[#D4785A]">X</span>
         </span>

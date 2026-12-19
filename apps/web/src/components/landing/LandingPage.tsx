@@ -8,6 +8,7 @@ import { MobileHeader } from "@/components/layout/MobileHeader";
 import { useThemeStore } from "@/stores/themeStore";
 import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
+import { TrendingList } from "@/components/trending/TrendingList";
 import { PolyxCoinPanel } from "@/components/landing/PolyxCoinPanel";
 import { MiniCandlestickChart } from "@/components/charts/MiniCandlestickChart";
 import { PriceTicker } from "@/components/layout/PriceTicker";
@@ -113,7 +114,7 @@ export function LandingPage() {
   const router = useRouter();
   const { wallet, _hasHydrated } = useMobileWalletStore();
   const [isWalletOnboardingOpen, setIsWalletOnboardingOpen] = useState(false);
-  const [tab, setTab] = useState<"polyx" | "majors">("polyx");
+  const [tab, setTab] = useState<"polyx" | "trending" | "majors">("polyx");
 
   // Auto-show wallet onboarding on first load if no wallet (after hydration)
   useEffect(() => {
@@ -131,12 +132,13 @@ export function LandingPage() {
   };
 
   return (
-    <div className={`min-h-screen flex flex-col overflow-x-hidden transition-colors duration-300 ${isDark ? 'text-white' : 'text-black'}`}>
+    <div className={`h-[100dvh] flex flex-col overflow-hidden transition-colors duration-300 ${isDark ? 'text-white' : 'text-black'}`}>
       <StarBackground isDark={isDark} />
       <MobileHeader />
 
-      <main className="relative z-10 flex-1 pt-20 md:pt-24 pb-6 px-4 md:px-8">
-        <div className="max-w-3xl mx-auto">
+      {/* One screen tall: the active panel stretches down to the footer. */}
+      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto flex flex-col pt-20 md:pt-24 pb-4 px-4 md:px-8">
+        <div className="max-w-3xl w-full mx-auto flex-1 flex flex-col">
           {/* Brand + tabs on one line */}
           <div className="mb-4 px-1 flex items-center justify-between">
             <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
@@ -147,7 +149,7 @@ export function LandingPage() {
             <div className={`flex items-center p-0.5 rounded-xl border ${
               isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
             }`}>
-              {(["polyx", "majors"] as const).map((t) => (
+              {(["polyx", "trending", "majors"] as const).map((t) => (
                 <button
                   key={t}
                   onClick={() => setTab(t)}
@@ -157,23 +159,27 @@ export function LandingPage() {
                       : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
                   }`}
                 >
-                  {t === "polyx" ? "$POLYX" : "Majors"}
+                  {t === "polyx" ? "$POLYX" : t === "trending" ? "Trending" : "Majors"}
                 </button>
               ))}
             </div>
           </div>
 
-          {tab === "polyx" ? (
-            <PolyxCoinPanel isDark={isDark} />
-          ) : (
-            <MajorsPanel isDark={isDark} onOpen={openToken} />
-          )}
+          <div className={`flex-1 flex flex-col ${tab === "trending" ? "min-h-[16rem]" : ""}`}>
+            {tab === "polyx" ? (
+              <PolyxCoinPanel isDark={isDark} />
+            ) : tab === "trending" ? (
+              <TrendingList fill />
+            ) : (
+              <MajorsPanel isDark={isDark} onOpen={openToken} />
+            )}
+          </div>
 
           {/* New users: one quiet entry point */}
           {_hasHydrated && !wallet && (
             <button
               onClick={() => setIsWalletOnboardingOpen(true)}
-              className="mt-4 w-full py-3 rounded-xl text-sm font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors"
+              className="mt-4 shrink-0 w-full py-3 rounded-xl text-sm font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors"
             >
               Create a wallet to start trading
             </button>
