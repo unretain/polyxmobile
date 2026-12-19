@@ -297,7 +297,7 @@ function ChartScene({
     return { isPositive: lastPrice >= firstPrice };
   }, [visibleData]);
 
-  const lineColor = "#FF6B4A"; // Coral accent color
+  const lineColor = "#D4785A"; // Coral accent color
 
   // Generate line points
   const linePoints = useMemo(() => {
@@ -580,14 +580,14 @@ export function Line3DChart({
       {/* Coral swirl background - like landing page */}
       <div className="absolute inset-0 overflow-hidden pointer-events-none">
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px]">
-          <div className={`absolute inset-0 bg-gradient-conic from-[#FF6B4A]/30 via-[#FF8F6B]/15 via-[#FF6B4A]/20 to-[#FF6B4A]/30 blur-[80px] animate-slow-spin ${isDark ? '' : 'opacity-50'}`} />
+          <div className={`absolute inset-0 bg-gradient-conic from-[#D4785A]/30 via-[#DE8A6E]/15 via-[#D4785A]/20 to-[#D4785A]/30 blur-[80px] animate-slow-spin ${isDark ? '' : 'opacity-50'}`} />
         </div>
         <div className={`absolute inset-0 ${isDark ? 'bg-[#0a0a0a]/60' : 'bg-white/60'}`} />
       </div>
 
       {isLoading && (
         <div className={`absolute inset-0 z-10 flex items-center justify-center ${isDark ? 'bg-[#0a0a0a]/80' : 'bg-white/80'}`}>
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#FF6B4A] border-t-transparent" />
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4785A] border-t-transparent" />
         </div>
       )}
 
@@ -695,8 +695,8 @@ export function Line3DChart({
       {/* Fly mode hint - shown when not in fly mode */}
       {!isFlyMode && (
         <div className="absolute top-4 right-4 z-10">
-          <div className="bg-[#FF6B4A]/10 border border-[#FF6B4A]/30 px-3 py-1.5 text-xs">
-            <span className="text-[#FF6B4A] font-medium">Shift+Enter</span>
+          <div className="bg-[#D4785A]/10 border border-[#D4785A]/30 px-3 py-1.5 text-xs">
+            <span className="text-[#D4785A] font-medium">Shift+Enter</span>
             <span className={isDark ? 'text-white/50' : 'text-black/50'}> for fly mode</span>
           </div>
         </div>
@@ -705,10 +705,10 @@ export function Line3DChart({
       {/* Fly mode instructions - shown for 4 seconds after entering fly mode */}
       {isFlyMode && showFlyModeInstructions && (
         <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 z-20 pointer-events-none animate-in fade-in duration-300">
-          <div className={`flex flex-col items-center gap-2 backdrop-blur-md px-6 py-4 border border-[#FF6B4A]/50 ${
+          <div className={`flex flex-col items-center gap-2 backdrop-blur-md px-6 py-4 border border-[#D4785A]/50 ${
             isDark ? 'bg-[#0a0a0a]/90' : 'bg-white/90'
           }`}>
-            <div className="text-[#FF6B4A] font-bold text-lg">FLY MODE</div>
+            <div className="text-[#D4785A] font-bold text-lg">FLY MODE</div>
             <div className={`text-xs text-center space-y-1 ${isDark ? 'text-white/50' : 'text-black/50'}`}>
               <p>Click to lock mouse - ESC to exit</p>
               <p className="font-mono">W/S: Forward/Back - A/D: Strafe</p>
@@ -721,8 +721,8 @@ export function Line3DChart({
       {/* Fly mode active indicator - shown in corner when in fly mode */}
       {isFlyMode && !showFlyModeInstructions && (
         <div className="absolute top-4 right-4 z-10">
-          <div className="bg-[#FF6B4A]/20 border border-[#FF6B4A] px-3 py-1.5 text-xs">
-            <span className="text-[#FF6B4A] font-bold">FLY MODE</span>
+          <div className="bg-[#D4785A]/20 border border-[#D4785A] px-3 py-1.5 text-xs">
+            <span className="text-[#D4785A] font-bold">FLY MODE</span>
             <span className={isDark ? 'text-white/50' : 'text-black/50'}> - ESC to exit</span>
           </div>
         </div>

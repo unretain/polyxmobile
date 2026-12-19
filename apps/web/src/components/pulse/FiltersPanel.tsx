@@ -6,7 +6,7 @@
  * volume. Values persist in localStorage.
  *
  * Styling follows the pulse page's own conventions: square corners, bg-[#111] on a
- * blurred black backdrop, #FF6B4A as the accent, white//black alpha borders.
+ * blurred black backdrop, #D4785A as the accent, white//black alpha borders.
  */
 import { useState } from "react";
 import { X } from "lucide-react";
@@ -57,7 +57,7 @@ export function FiltersPanel({ filters, onChange, onClose, isDark }: Props) {
     setField(key, r);
   };
 
-  const field = `w-full px-3 py-2 text-sm border outline-none transition-colors focus:border-[#FF6B4A]/50 ${
+  const field = `w-full px-3 py-2 text-sm border outline-none transition-colors focus:border-[#D4785A]/50 ${
     isDark
       ? "bg-white/5 border-white/10 text-white placeholder-white/30"
       : "bg-black/5 border-gray-200 text-gray-900 placeholder-gray-400"
@@ -81,7 +81,7 @@ export function FiltersPanel({ filters, onChange, onClose, isDark }: Props) {
       >
         {/* Header */}
         <div className={`flex items-center justify-between p-4 border-b ${divide}`}>
-          <h2 className="text-sm font-bold text-[#FF6B4A]">[filters]</h2>
+          <h2 className="text-sm font-bold text-[#D4785A]">[filters]</h2>
           <div className="flex items-center gap-3">
             <button
               onClick={() => setDraft({ ...draft, [tab]: { ...EMPTY_FILTER } })}
@@ -108,14 +108,14 @@ export function FiltersPanel({ filters, onChange, onClose, isDark }: Props) {
                 onClick={() => setTab(t.key)}
                 className={`flex-1 px-3 py-2.5 text-xs font-medium transition-colors flex items-center justify-center gap-1.5 border-b-2 ${
                   on
-                    ? "border-[#FF6B4A] text-[#FF6B4A] bg-[#FF6B4A]/5"
+                    ? "border-[#D4785A] text-[#D4785A] bg-[#D4785A]/5"
                     : `border-transparent ${isDark ? "text-white/40 hover:text-white/70" : "text-gray-400 hover:text-gray-700"}`
                 }`}
               >
                 [{t.label}]
                 {n > 0 && (
                   <span className={`px-1.5 text-[10px] border ${
-                    on ? "border-[#FF6B4A]/40 text-[#FF6B4A]" : isDark ? "border-white/15 text-white/40" : "border-gray-200 text-gray-400"
+                    on ? "border-[#D4785A]/40 text-[#D4785A]" : isDark ? "border-white/15 text-white/40" : "border-gray-200 text-gray-400"
                   }`}>
                     {n}
                   </span>
@@ -163,7 +163,7 @@ export function FiltersPanel({ filters, onChange, onClose, isDark }: Props) {
                 pump.fun Mayhem launches. Hidden by default.
               </span>
             </span>
-            <span className={"relative h-6 w-11 shrink-0 rounded-full transition-colors " + (cur.mayhem ? "bg-[#FF6B4A]" : isDark ? "bg-white/15" : "bg-black/15")}>
+            <span className={"relative h-6 w-11 shrink-0 rounded-full transition-colors " + (cur.mayhem ? "bg-[#D4785A]" : isDark ? "bg-white/15" : "bg-black/15")}>
               <span className={"absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all " + (cur.mayhem ? "left-[1.375rem]" : "left-0.5")} />
             </span>
           </button>
@@ -212,7 +212,7 @@ export function FiltersPanel({ filters, onChange, onClose, isDark }: Props) {
           </button>
           <button
             onClick={() => { onChange(draft); onClose(); }}
-            className="px-5 py-2 text-sm font-medium bg-[#FF6B4A]/10 text-[#FF6B4A] border border-[#FF6B4A]/30 hover:bg-[#FF6B4A]/20 transition-colors"
+            className="px-5 py-2 text-sm font-medium bg-[#D4785A]/10 text-[#D4785A] border border-[#D4785A]/30 hover:bg-[#D4785A]/20 transition-colors"
           >
             apply all
           </button>

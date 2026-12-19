@@ -60,7 +60,7 @@ export function WalletTracker({ isDark }: { isDark: boolean }) {
   };
 
   const input = cn(
-    "w-full px-3 py-2 text-sm rounded-xl border outline-none transition-colors focus:border-[#FF6B4A]/50",
+    "w-full px-3 py-2 text-sm rounded-xl border outline-none transition-colors focus:border-[#D4785A]/50",
     isDark ? "bg-white/5 border-white/10 text-white placeholder-white/30" : "bg-white border-gray-200 text-gray-900 placeholder-gray-400"
   );
 
@@ -78,7 +78,7 @@ export function WalletTracker({ isDark }: { isDark: boolean }) {
         <Bell className="h-4 w-4" />
         <span className="hidden md:inline">Track</span>
         {getTrackedWallets().length > 0 && (
-          <span className="px-1.5 rounded-full text-[10px] font-mono bg-[#FF6B4A]/10 text-[#FF6B4A]">
+          <span className="px-1.5 rounded-full text-[10px] font-mono bg-[#D4785A]/10 text-[#D4785A]">
             {getTrackedWallets().length}
           </span>
         )}
@@ -93,7 +93,7 @@ export function WalletTracker({ isDark }: { isDark: boolean }) {
           )}>
             <div className="flex items-center justify-between mb-3">
               <div className="flex items-center gap-2">
-                <Bell className="h-5 w-5 text-[#FF6B4A]" />
+                <Bell className="h-5 w-5 text-[#D4785A]" />
                 <h2 className={`text-lg font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>Track wallets</h2>
               </div>
               <button onClick={() => setOpen(false)} className={`p-1.5 rounded-full ${isDark ? "hover:bg-white/10 text-white/60" : "hover:bg-black/10 text-gray-500"}`}>
@@ -108,7 +108,7 @@ export function WalletTracker({ isDark }: { isDark: boolean }) {
             <div className="flex gap-2 mb-2">
               <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Wallet address" className={cn(input, "flex-[2] font-mono")} />
               <input value={label} onChange={(e) => setLabel(e.target.value)} placeholder="Label" maxLength={16} className={cn(input, "flex-1")} />
-              <button onClick={add} className="px-3 rounded-xl bg-[#FF6B4A] text-white hover:bg-[#FF8F6B] transition-colors">
+              <button onClick={add} className="px-3 rounded-xl bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors">
                 <Plus className="h-4 w-4" />
               </button>
             </div>

@@ -150,7 +150,7 @@ export function ProfileForm({ profile, onUpdate, onImageUpdate }: ProfileFormPro
                 className="w-20 h-20 rounded-full object-cover"
               />
             ) : (
-              <div className="w-20 h-20 rounded-full bg-gradient-to-br from-[#FF6B4A] to-[#FF8F6B] flex items-center justify-center">
+              <div className="w-20 h-20 rounded-full bg-gradient-to-br from-[#D4785A] to-[#DE8A6E] flex items-center justify-center">
                 <User className="h-10 w-10 text-white" />
               </div>
             )}
@@ -208,7 +208,7 @@ export function ProfileForm({ profile, onUpdate, onImageUpdate }: ProfileFormPro
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="Your display name"
-          className={`mt-1 w-full px-3 py-2 rounded-lg border outline-none focus:border-[#FF6B4A]/50 text-sm ${
+          className={`mt-1 w-full px-3 py-2 rounded-lg border outline-none focus:border-[#D4785A]/50 text-sm ${
             isDark
               ? "bg-white/5 text-white border-white/10 placeholder:text-white/30"
               : "bg-white text-gray-900 border-gray-200 placeholder:text-gray-400"
@@ -239,7 +239,7 @@ export function ProfileForm({ profile, onUpdate, onImageUpdate }: ProfileFormPro
             onChange={(e) => setUsername(e.target.value.toLowerCase().replace(/[^a-z]/g, ""))}
             placeholder="username"
             maxLength={9}
-            className={`w-full pl-8 pr-3 py-2 rounded-lg border outline-none focus:border-[#FF6B4A]/50 text-sm ${
+            className={`w-full pl-8 pr-3 py-2 rounded-lg border outline-none focus:border-[#D4785A]/50 text-sm ${
               isDark
                 ? "bg-white/5 text-white border-white/10 placeholder:text-white/30"
                 : "bg-white text-gray-900 border-gray-200 placeholder:text-gray-400"
@@ -270,7 +270,7 @@ export function ProfileForm({ profile, onUpdate, onImageUpdate }: ProfileFormPro
           placeholder="Tell us about yourself..."
           rows={3}
           maxLength={160}
-          className={`mt-1 w-full px-3 py-2 rounded-lg border outline-none focus:border-[#FF6B4A]/50 text-sm resize-none ${
+          className={`mt-1 w-full px-3 py-2 rounded-lg border outline-none focus:border-[#D4785A]/50 text-sm resize-none ${
             isDark
               ? "bg-white/5 text-white border-white/10 placeholder:text-white/30"
               : "bg-white text-gray-900 border-gray-200 placeholder:text-gray-400"
@@ -307,7 +307,7 @@ export function ProfileForm({ profile, onUpdate, onImageUpdate }: ProfileFormPro
             ? isDark
               ? "bg-white/10 text-white/40 cursor-not-allowed"
               : "bg-gray-100 text-gray-400 cursor-not-allowed"
-            : "bg-[#FF6B4A] text-white hover:bg-[#FF8F6B]"
+            : "bg-[#D4785A] text-white hover:bg-[#DE8A6E]"
         }`}
       >
         {saving ? (

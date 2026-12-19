@@ -16,7 +16,7 @@ import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { shortenAddress } from "@/lib/wallet";
 import { executeClientWithdraw } from "@/lib/mobileSwap";
-import { SwapWidget } from "@/components/trading";
+import { SwapPanel } from "@/components/trading/SwapPanel";
 import { OnrampModal } from "@/components/onramp/OnrampModal";
 import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
 import { Eye, EyeOff, KeyRound, Plus, Users } from "lucide-react";
@@ -162,8 +162,8 @@ export default function WalletPage() {
   const card = `rounded-2xl border ${isDark ? "bg-white/5 border-white/10" : "bg-white border-black/10"}`;
   const input = `w-full px-4 py-3 rounded-xl border outline-none ${
     isDark
-      ? "bg-black/30 text-white border-white/10 focus:border-[#FF6B4A]/50"
-      : "bg-gray-100 text-black border-black/10 focus:border-[#FF6B4A]/50"
+      ? "bg-black/30 text-white border-white/10 focus:border-[#D4785A]/50"
+      : "bg-gray-100 text-black border-black/10 focus:border-[#D4785A]/50"
   }`;
   const totalUsd = balance?.totalValueUsd;
 
@@ -223,14 +223,14 @@ export default function WalletPage() {
               onClick={() => (id === "buy" ? setBuyOpen(true) : setPanel(id))}
               className={`flex flex-col items-center gap-1.5 py-3 rounded-2xl border transition-colors ${
                 active
-                  ? "border-[#FF6B4A] bg-[#FF6B4A]/10"
+                  ? "border-[#D4785A] bg-[#D4785A]/10"
                   : isDark
                   ? "border-white/10 bg-white/5 hover:bg-white/10"
                   : "border-black/10 bg-white hover:bg-black/5"
               }`}
             >
-              <Icon className={`h-5 w-5 ${active ? "text-[#FF6B4A]" : isDark ? "text-white/70" : "text-black/70"}`} />
-              <span className={`text-xs font-medium ${active ? "text-[#FF6B4A]" : isDark ? "text-white/60" : "text-black/60"}`}>
+              <Icon className={`h-5 w-5 ${active ? "text-[#D4785A]" : isDark ? "text-white/70" : "text-black/70"}`} />
+              <span className={`text-xs font-medium ${active ? "text-[#D4785A]" : isDark ? "text-white/60" : "text-black/60"}`}>
                 {label}
               </span>
             </button>
@@ -239,15 +239,7 @@ export default function WalletPage() {
       </div>
 
       {/* Swap panel, SOL ⇄ USDC on Jupiter, signed on-device */}
-      {panel === "swap" && (
-        <SwapWidget
-          defaultOutputMint={USDC_MINT}
-          outputSymbol="USDC"
-          outputDecimals={6}
-          isGraduated
-          compactMobile
-        />
-      )}
+      {panel === "swap" && <SwapPanel />}
 
       {/* Deposit panel */}
       {panel === "deposit" && (
@@ -258,13 +250,13 @@ export default function WalletPage() {
                 Send SOL or SPL tokens to this address
               </p>
               <div className={`p-4 rounded-xl ${isDark ? "bg-black/30" : "bg-gray-100"}`}>
-                <code className="text-sm font-mono break-all text-[#FF6B4A]">{wallet.publicKey}</code>
+                <code className="text-sm font-mono break-all text-[#D4785A]">{wallet.publicKey}</code>
               </div>
             </div>
             <button
               onClick={copyAddress}
               className={`w-full py-3 rounded-xl font-medium flex items-center justify-center gap-2 transition-colors ${
-                copied ? "bg-up/15 text-up" : "bg-[#FF6B4A] text-white hover:bg-[#FF8F6B]"
+                copied ? "bg-up/15 text-up" : "bg-[#D4785A] text-white hover:bg-[#DE8A6E]"
               }`}
             >
               {copied ? (<><Check className="h-5 w-5" />Copied!</>) : (<><Copy className="h-5 w-5" />Copy Address</>)}
@@ -334,7 +326,7 @@ export default function WalletPage() {
             className={`w-full py-3 rounded-xl font-medium transition-colors ${
               !destinationAddress || !amount || withdrawing
                 ? isDark ? "bg-white/10 text-white/40 cursor-not-allowed" : "bg-black/10 text-black/40 cursor-not-allowed"
-                : "bg-[#FF6B4A] text-white hover:bg-[#FF8F6B]"
+                : "bg-[#D4785A] text-white hover:bg-[#DE8A6E]"
             }`}
           >
             {withdrawing ? (
@@ -364,16 +356,16 @@ export default function WalletPage() {
                 onClick={() => { if (a.publicKey !== wallet.publicKey) { switchAccount(a.publicKey); setBalance(null); setLoading(true); } }}
                 className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-colors ${
                   a.publicKey === wallet.publicKey
-                    ? "border-[#FF6B4A]/40 bg-[#FF6B4A]/5"
+                    ? "border-[#D4785A]/40 bg-[#D4785A]/5"
                     : isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5"
                 }`}
               >
-                <Users className={`h-4 w-4 ${a.publicKey === wallet.publicKey ? "text-[#FF6B4A]" : isDark ? "text-white/40" : "text-black/40"}`} />
+                <Users className={`h-4 w-4 ${a.publicKey === wallet.publicKey ? "text-[#D4785A]" : isDark ? "text-white/40" : "text-black/40"}`} />
                 <span className={`flex-1 text-sm font-mono truncate ${isDark ? "text-white/70" : "text-black/70"}`}>
                   {shortenAddress(a.publicKey, 6)}
                 </span>
                 {a.publicKey === wallet.publicKey && (
-                  <span className="text-[10px] font-semibold uppercase text-[#FF6B4A]">active</span>
+                  <span className="text-[10px] font-semibold uppercase text-[#D4785A]">active</span>
                 )}
               </button>
             ))}
@@ -445,7 +437,7 @@ export default function WalletPage() {
                     setTimeout(() => setPhraseCopied(false), 2000);
                   }
                 }}
-                className="flex-1 py-3 rounded-xl text-sm font-semibold bg-[#FF6B4A] text-white hover:bg-[#FF8F6B] transition-colors"
+                className="flex-1 py-3 rounded-xl text-sm font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors"
               >
                 {phraseCopied ? "Copied!" : "Copy phrase"}
               </button>

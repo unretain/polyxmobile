@@ -132,7 +132,7 @@ function TokenRow({ token, showProgress = false, isDark, buyAmount = 0 }: TokenR
         <div className="flex items-center gap-1.5">
           <span className={`font-semibold text-sm truncate ${isDark ? 'text-white' : 'text-gray-900'}`}>{token.symbol}</span>
           {token.source === "polyx" && (
-            <span className="shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold uppercase tracking-wide text-[#FF6B4A] bg-[#FF6B4A]/10">
+            <span className="shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold uppercase tracking-wide text-[#D4785A] bg-[#D4785A]/10">
               polyx
             </span>
           )}
@@ -192,7 +192,7 @@ function TokenRow({ token, showProgress = false, isDark, buyAmount = 0 }: TokenR
             "flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-mono border transition-colors",
             buyState === "ok" ? "border-up/40 text-up"
               : buyState === "err" ? "border-down/40 text-down"
-              : "border-[#FF6B4A]/25 text-[#FF6B4A] hover:bg-[#FF6B4A]/10"
+              : "border-[#D4785A]/25 text-[#D4785A] hover:bg-[#D4785A]/10"
           )}
         >
           {buying
@@ -245,13 +245,10 @@ function TokenColumn({ title, subtitle, tokens, emptyMessage, showProgress, isDa
       )}>
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2">
-            <h3 className={`text-[11px] font-semibold uppercase tracking-[0.14em] ${isDark ? 'text-white/70' : 'text-black/60'}`}>{title}</h3>
-            <span className="text-[10px] px-1.5 py-0.5 rounded-full font-mono text-[#FF6B4A] bg-[#FF6B4A]/10">
-              {shown.length}
-            </span>
+            <h3 className={`text-sm font-medium ${isDark ? 'text-white' : 'text-black'}`}>{title}</h3>
             {/* A frozen list should never look like a dead feed. */}
             {paused && (
-              <span className="flex items-center gap-1 text-[10px] text-[#FF6B4A]" title="Updates resume when you move away">
+              <span className="flex items-center gap-1 text-[10px] text-[#D4785A]" title="Updates resume when you move away">
                 <Pause className="h-2.5 w-2.5 fill-current" />
                 paused
               </span>
@@ -265,12 +262,12 @@ function TokenColumn({ title, subtitle, tokens, emptyMessage, showProgress, isDa
         {/* Square, #111, orange accent, the pulse page's own conventions. */}
         <label
           className={cn(
-            "flex items-center gap-1.5 flex-shrink-0 rounded-lg border px-2 py-1 transition-colors focus-within:border-[#FF6B4A]/50",
+            "flex items-center gap-1.5 flex-shrink-0 rounded-lg border px-2 py-1 transition-colors focus-within:border-[#D4785A]/50",
             isDark ? "bg-white/5 border-white/10" : "bg-black/5 border-gray-200"
           )}
           title={`SOL spent per instant buy in ${title}`}
         >
-          <Zap className="h-3 w-3 text-[#FF6B4A] flex-shrink-0" />
+          <Zap className="h-3 w-3 text-[#D4785A] flex-shrink-0" />
           <input
             type="number"
             inputMode="decimal"
@@ -524,7 +521,7 @@ export default function PulsePage() {
               onClick={() => setSourceFilter(s)}
               className={`px-2.5 py-1.5 rounded-[10px] text-xs font-medium transition-colors ${
                 sourceFilter === s
-                  ? 'bg-[#FF6B4A]/15 text-[#FF6B4A]'
+                  ? 'bg-[#D4785A]/15 text-[#D4785A]'
                   : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
               }`}
             >
@@ -548,7 +545,7 @@ export default function PulsePage() {
           <SlidersHorizontal className="h-4 w-4" />
           <span className="hidden md:inline">Filters</span>
           {filterCount > 0 && (
-            <span className="px-1.5 rounded-full text-[10px] font-mono bg-[#FF6B4A]/10 text-[#FF6B4A]">{filterCount}</span>
+            <span className="px-1.5 rounded-full text-[10px] font-mono bg-[#D4785A]/10 text-[#D4785A]">{filterCount}</span>
           )}
         </button>
 
@@ -690,7 +687,7 @@ export default function PulsePage() {
                         <button
                           key={token.address}
                           onClick={() => goToToken(token.address, token)}
-                          className="w-full flex items-center gap-3 px-4 py-3 hover:bg-[#FF6B4A]/5 transition-colors text-left"
+                          className="w-full flex items-center gap-3 px-4 py-3 hover:bg-[#D4785A]/5 transition-colors text-left"
                         >
                           <div className={`relative h-10 w-10 flex-shrink-0 overflow-hidden rounded-full ring-1 ${
                             isDark ? 'bg-white/5 ring-white/10' : 'bg-gray-100 ring-gray-200'
@@ -744,7 +741,7 @@ export default function PulsePage() {
                     <button
                       key={token.address}
                       onClick={() => goToToken(token.address, token)}
-                      className="w-full flex items-center gap-3 px-4 py-3 hover:bg-[#FF6B4A]/5 transition-colors text-left"
+                      className="w-full flex items-center gap-3 px-4 py-3 hover:bg-[#D4785A]/5 transition-colors text-left"
                     >
                       <div className={`relative h-10 w-10 flex-shrink-0 overflow-hidden rounded-full ring-1 ${
                         isDark ? 'bg-white/5 ring-white/10' : 'bg-gray-100 ring-gray-200'
@@ -789,7 +786,7 @@ export default function PulsePage() {
                       {/* Loading state */}
                       {isSearchingCA && (
                         <div className="flex items-center justify-center py-8">
-                          <RefreshCw className="h-6 w-6 animate-spin text-[#FF6B4A]" />
+                          <RefreshCw className="h-6 w-6 animate-spin text-[#D4785A]" />
                           <span className={`ml-2 ${isDark ? 'text-white/50' : 'text-gray-500'}`}>Searching for token...</span>
                         </div>
                       )}
@@ -802,7 +799,7 @@ export default function PulsePage() {
                           </div>
                           <button
                             onClick={() => goToToken(caSearchResult.address, caSearchResult)}
-                            className="w-full flex items-center gap-3 px-4 py-3 hover:bg-[#FF6B4A]/5 transition-colors text-left"
+                            className="w-full flex items-center gap-3 px-4 py-3 hover:bg-[#D4785A]/5 transition-colors text-left"
                           >
                             <div className={`relative h-10 w-10 flex-shrink-0 overflow-hidden rounded-full ring-1 ${
                               isDark ? 'bg-white/5 ring-white/10' : 'bg-gray-100 ring-gray-200'
@@ -848,7 +845,7 @@ export default function PulsePage() {
                           )}
                           <button
                             onClick={() => goToToken(searchValue.trim())}
-                            className="px-4 py-2 rounded-xl border border-[#FF6B4A]/40 text-[#FF6B4A] text-sm hover:bg-[#FF6B4A]/10 transition-colors"
+                            className="px-4 py-2 rounded-xl border border-[#D4785A]/40 text-[#D4785A] text-sm hover:bg-[#D4785A]/10 transition-colors"
                           >
                             Go to {shortenAddress(searchValue.trim())} anyway →
                           </button>

@@ -128,7 +128,7 @@ export function ProfilePanel({ isOpen, onClose }: ProfilePanelProps) {
                     className="w-16 h-16 rounded-full object-cover"
                   />
                 ) : (
-                  <div className="w-16 h-16 rounded-full bg-gradient-to-br from-[#FF6B4A] to-[#FF8F6B] flex items-center justify-center">
+                  <div className="w-16 h-16 rounded-full bg-gradient-to-br from-[#D4785A] to-[#DE8A6E] flex items-center justify-center">
                     <User className="h-8 w-8 text-white" />
                   </div>
                 )}
@@ -175,8 +175,8 @@ export function ProfilePanel({ isOpen, onClose }: ProfilePanelProps) {
             className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium transition-colors ${
               activeTab === "profile"
                 ? isDark
-                  ? "text-white border-b-2 border-[#FF6B4A]"
-                  : "text-gray-900 border-b-2 border-[#FF6B4A]"
+                  ? "text-white border-b-2 border-[#D4785A]"
+                  : "text-gray-900 border-b-2 border-[#D4785A]"
                 : isDark
                 ? "text-white/60 hover:text-white"
                 : "text-gray-600 hover:text-gray-900"
@@ -190,8 +190,8 @@ export function ProfilePanel({ isOpen, onClose }: ProfilePanelProps) {
             className={`flex-1 flex items-center justify-center gap-2 px-4 py-3 text-sm font-medium transition-colors ${
               activeTab === "friends"
                 ? isDark
-                  ? "text-white border-b-2 border-[#FF6B4A]"
-                  : "text-gray-900 border-b-2 border-[#FF6B4A]"
+                  ? "text-white border-b-2 border-[#D4785A]"
+                  : "text-gray-900 border-b-2 border-[#D4785A]"
                 : isDark
                 ? "text-white/60 hover:text-white"
                 : "text-gray-600 hover:text-gray-900"

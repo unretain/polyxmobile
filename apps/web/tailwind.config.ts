@@ -12,9 +12,9 @@ const config: Config = {
       fontFamily: {
         sans: ["var(--font-inter)", "system-ui", "sans-serif"],
         inter: ["var(--font-inter)", "system-ui", "sans-serif"],
-        mono: ["var(--font-dm-mono)", "var(--font-fragment-mono)", "monospace"],
-        "dm-mono": ["var(--font-dm-mono)", "monospace"],
-        "fragment": ["var(--font-fragment-mono)", "monospace"],
+        // No monospace face anywhere: `font-mono` is Inter, the logo's font, and
+        // globals.css gives it tabular digits so numbers still line up in columns.
+        mono: ["var(--font-inter)", "system-ui", "sans-serif"],
       },
       colors: {
         background: "hsl(var(--background))",

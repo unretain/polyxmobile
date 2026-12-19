@@ -59,11 +59,11 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className="pointer-events-auto flex items-center gap-3 px-4 py-3 shadow-xl border-2 border-[#FF6B4A] bg-[#1a1a1a] text-white animate-in slide-in-from-top-5 fade-in duration-200"
+            className="pointer-events-auto flex items-center gap-3 px-4 py-3 shadow-xl border-2 border-[#D4785A] bg-[#1a1a1a] text-white animate-in slide-in-from-top-5 fade-in duration-200"
           >
-            {toast.type === "success" && <Check className="h-5 w-5 flex-shrink-0 text-[#FF6B4A]" />}
-            {toast.type === "error" && <AlertCircle className="h-5 w-5 flex-shrink-0 text-[#FF6B4A]" />}
-            {toast.type === "info" && <Info className="h-5 w-5 flex-shrink-0 text-[#FF6B4A]" />}
+            {toast.type === "success" && <Check className="h-5 w-5 flex-shrink-0 text-[#D4785A]" />}
+            {toast.type === "error" && <AlertCircle className="h-5 w-5 flex-shrink-0 text-[#D4785A]" />}
+            {toast.type === "info" && <Info className="h-5 w-5 flex-shrink-0 text-[#D4785A]" />}
             <span className="text-sm font-medium">{toast.message}</span>
             <button
               onClick={() => dismissToast(toast.id)}

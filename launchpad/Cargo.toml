@@ -1,5 +1,8 @@
 [workspace]
 members = ["programs/*"]
+# The Jupiter adapter resolves a different solana-* major than the programs do,
+# so it is its own crate with its own lockfile.
+exclude = ["jupiter"]
 resolver = "2"
 
 [profile.release]

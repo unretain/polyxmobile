@@ -1,12 +1,17 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Rocket, Upload, Loader2, Check, Copy, ExternalLink } from "lucide-react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
-import { executeClientPumpCreate } from "@/lib/mobileSwap";
+import {
+  launchToken,
+  isLaunchpadMainnet,
+  LAUNCHPAD_CLUSTER,
+  MAX_CREATOR_FEE_BPS,
+} from "@/lib/polyxLaunchpad";
 import { shortenAddress } from "@/lib/wallet";
 
 type Phase = "form" | "uploading" | "signing" | "done";
@@ -23,6 +28,7 @@ export default function LaunchPage() {
   const [telegram, setTelegram] = useState("");
   const [website, setWebsite] = useState("");
   const [devBuy, setDevBuy] = useState("0");
+  const [creatorFee, setCreatorFee] = useState("0");
   const [image, setImage] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -31,6 +37,10 @@ export default function LaunchPage() {
   const [error, setError] = useState("");
   const [result, setResult] = useState<{ mint: string; explorerUrl: string } | null>(null);
   const [copied, setCopied] = useState(false);
+  const [configured, setConfigured] = useState(true);
+  useEffect(() => {
+    fetch("/api/launch/ipfs").then((r) => r.json()).then((j) => setConfigured(j?.configured !== false)).catch(() => {});
+  }, []);
 
   const onPickImage = (f: File | null) => {
     setImage(f);
@@ -53,9 +63,14 @@ export default function LaunchPage() {
       setError("Initial buy must be between 0 and 10 SOL.");
       return;
     }
+    const feePct = Number(creatorFee) || 0;
+    if (feePct < 0 || feePct > MAX_CREATOR_FEE_BPS / 100) {
+      setError(`Creator fee must be between 0 and ${MAX_CREATOR_FEE_BPS / 100}%.`);
+      return;
+    }
+    const creatorFeeBps = Math.round(feePct * 100);
 
     try {
-      // 1. Metadata to IPFS (proxied, pump.fun blocks browser CORS)
       setPhase("uploading");
       const form = new FormData();
       form.set("file", image);
@@ -69,18 +84,21 @@ export default function LaunchPage() {
       const upJson = await up.json();
       if (!up.ok || !upJson.metadataUri) throw new Error(upJson.error || "Metadata upload failed");
 
-      // 2. Create + sign on this device
       setPhase("signing");
       const mnemonic = await useMobileWalletStore.getState().getMnemonic();
       if (!mnemonic) throw new Error("Wallet locked, re-import your recovery phrase to launch.");
-      const res = await executeClientPumpCreate(
+      const res = await launchToken(
         mnemonic,
-        { name: name.trim(), symbol: symbol.trim().toUpperCase(), metadataUri: upJson.metadataUri },
+        {
+          name: name.trim(),
+          symbol: symbol.trim().toUpperCase(),
+          uri: upJson.metadataUri,
+          creatorFeeBps,
+        },
         buy
       );
       setResult({ mint: res.mint, explorerUrl: res.explorerUrl });
       setPhase("done");
-      // Tag it in the live feed so Pulse shows the Polyx badge/filter (best-effort).
       fetch("/api/launch/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -101,7 +119,7 @@ export default function LaunchPage() {
 
   const card = `rounded-2xl border ${isDark ? "bg-white/[0.04] border-white/10" : "bg-white border-black/10"}`;
   const label = `text-[11px] font-semibold uppercase tracking-[0.14em] ${isDark ? "text-white/50" : "text-black/50"}`;
-  const input = `mt-1.5 w-full px-3.5 py-2.5 text-sm rounded-xl border outline-none transition-colors focus:border-[#FF6B4A]/50 ${
+  const input = `mt-1.5 w-full px-3.5 py-2.5 text-sm rounded-xl border outline-none transition-colors focus:border-[#D4785A]/50 ${
     isDark ? "bg-white/5 border-white/10 text-white placeholder-white/25" : "bg-white border-gray-200 text-gray-900 placeholder-gray-400"
   }`;
 
@@ -112,10 +130,23 @@ export default function LaunchPage() {
       <div className="px-1 pt-1">
         <h1 className="text-lg md:text-2xl font-bold">Launch</h1>
         <p className={`text-xs md:text-sm ${isDark ? "text-white/50" : "text-gray-500"}`}>
-          Create a token on pump.fun, signed on this device, straight into Pulse
+          Your own coin on the Polyx curve. Zero protocol fees, signed on this device
         </p>
       </div>
 
+      {!isLaunchpadMainnet() && (
+        <div className={`rounded-xl border px-3.5 py-2.5 text-xs ${
+          isDark ? "border-white/15 bg-white/[0.04] text-white/60" : "border-black/10 bg-gray-50 text-gray-600"
+        }`}>
+          The Polyx launchpad is live on <span className="font-semibold">{LAUNCHPAD_CLUSTER}</span> only
+          right now, so anything you launch here is a test coin with no real value.
+        </div>
+      )}
+      {!configured && (
+        <div className="rounded-xl border border-[#D4785A]/30 bg-[#D4785A]/5 px-3.5 py-2.5 text-sm text-[#D4785A]">
+          Launching is not switched on yet. It needs an IPFS key (PINATA_JWT) on the server.
+        </div>
+      )}
       {phase === "done" && result ? (
         <div className={`${card} p-6 text-center space-y-4`}>
           <Check className="h-12 w-12 mx-auto text-up" />
@@ -139,7 +170,7 @@ export default function LaunchPage() {
           <div className="flex gap-2">
             <button
               onClick={() => router.push(`/token/${result.mint}?source=pulse`)}
-              className="flex-1 py-3 rounded-xl text-sm font-semibold bg-[#FF6B4A] text-white hover:bg-[#FF8F6B] transition-colors"
+              className="flex-1 py-3 rounded-xl text-sm font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors"
             >
               Open chart
             </button>
@@ -157,12 +188,12 @@ export default function LaunchPage() {
         </div>
       ) : (
         <div className={`${card} p-5 space-y-4`}>
-          {/* Image + name/ticker */}
+          {}
           <div className="flex gap-4">
             <button
               onClick={() => fileRef.current?.click()}
               className={`relative h-24 w-24 shrink-0 rounded-2xl border border-dashed overflow-hidden flex flex-col items-center justify-center gap-1 transition-colors ${
-                isDark ? "border-white/20 hover:border-[#FF6B4A]/50 text-white/40" : "border-gray-300 hover:border-[#FF6B4A]/50 text-gray-400"
+                isDark ? "border-white/20 hover:border-[#D4785A]/50 text-white/40" : "border-gray-300 hover:border-[#D4785A]/50 text-gray-400"
               }`}
             >
               {preview ? (
@@ -222,6 +253,28 @@ export default function LaunchPage() {
 
           <div>
             <div className="flex items-baseline justify-between">
+              <label className={label}>Creator fee (%)</label>
+              <span className={`text-[10px] ${isDark ? "text-white/30" : "text-gray-400"}`}>
+                your cut of every trade, max {MAX_CREATOR_FEE_BPS / 100}%
+              </span>
+            </div>
+            <input
+              type="number"
+              min={0}
+              max={MAX_CREATOR_FEE_BPS / 100}
+              step={0.1}
+              value={creatorFee}
+              onChange={(e) => setCreatorFee(e.target.value)}
+              className={`${input} font-mono`}
+            />
+            <p className={`mt-1 text-[10px] ${isDark ? "text-white/30" : "text-gray-400"}`}>
+              Paid straight to your wallet on every buy and sell, on the curve and
+              after it graduates. Fixed at launch, so set it now or leave it at 0.
+            </p>
+          </div>
+
+          <div>
+            <div className="flex items-baseline justify-between">
               <label className={label}>Initial buy (SOL)</label>
               <span className={`text-[10px] ${isDark ? "text-white/30" : "text-gray-400"}`}>
                 your first buy on the fresh curve, 0 is fine
@@ -245,7 +298,7 @@ export default function LaunchPage() {
           <button
             onClick={launch}
             disabled={busy}
-            className="w-full py-3 rounded-xl text-sm font-semibold bg-[#FF6B4A] text-white hover:bg-[#FF8F6B] transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
+            className="w-full py-3 rounded-xl text-sm font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors flex items-center justify-center gap-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {phase === "uploading" ? (
               <><Loader2 className="h-4 w-4 animate-spin" /> Uploading metadata…</>
@@ -257,8 +310,9 @@ export default function LaunchPage() {
           </button>
 
           <p className={`text-[11px] leading-relaxed ${isDark ? "text-white/30" : "text-gray-400"}`}>
-            Creates a real token on pump.fun&apos;s bonding curve. The create transaction is signed on this
-            device and costs ~0.02 SOL in network fees plus your initial buy.
+            Creates a real Token-2022 mint on the Polyx bonding curve, not pump.fun. The protocol
+            charges 0: you pay only Solana network fees and account rent (~0.02 SOL) plus your
+            initial buy. Any creator fee you set goes to your wallet, never to us.
           </p>
         </div>
       )}

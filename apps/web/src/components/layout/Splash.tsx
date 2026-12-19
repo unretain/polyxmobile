@@ -26,7 +26,7 @@ export function Splash() {
       style={{ pointerEvents: phase === "fading" ? "none" : "auto" }}
     >
       <span className="text-4xl font-bold tracking-tight text-white">
-        [poly<span className="text-[#FF6B4A]">x</span>]
+        [poly<span className="text-[#D4785A]">x</span>]
       </span>
     </div>
   );

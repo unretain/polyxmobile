@@ -20,7 +20,7 @@ export default function DocsPage() {
       <header className="border-b border-white/10 bg-[#0a0a0a]/80 backdrop-blur-xl sticky top-0 z-50">
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
           <Link href="/" className="text-xl font-bold">
-            [poly<span className="text-[#FF6B4A]">x</span>]
+            [poly<span className="text-[#D4785A]">x</span>]
           </Link>
           <nav className="flex items-center gap-6">
             <Link href="/solutions" className="text-sm text-white/60 hover:text-white">
@@ -28,7 +28,7 @@ export default function DocsPage() {
             </Link>
             <Link
               href="/solutions#pricing"
-              className="px-4 py-2 bg-[#FF6B4A] text-white text-sm font-medium rounded-lg hover:bg-[#FF6B4A]/90"
+              className="px-4 py-2 bg-[#D4785A] text-white text-sm font-medium rounded-lg hover:bg-[#D4785A]/90"
             >
               Get Started
             </Link>
@@ -46,7 +46,7 @@ export default function DocsPage() {
                 onClick={() => setActiveSection(section.id)}
                 className={`w-full text-left px-3 py-2 rounded-lg text-sm transition-colors ${
                   activeSection === section.id
-                    ? "bg-[#FF6B4A]/10 text-[#FF6B4A]"
+                    ? "bg-[#D4785A]/10 text-[#D4785A]"
                     : "text-white/60 hover:text-white hover:bg-white/5"
                 }`}
               >
@@ -77,8 +77,8 @@ export default function DocsPage() {
                     <div className="text-2xl font-bold">$0</div>
                     <div className="text-xs text-white/40 mt-1">With watermark</div>
                   </div>
-                  <div className="p-4 bg-[#FF6B4A]/10 rounded-lg border border-[#FF6B4A]/30">
-                    <div className="font-medium text-[#FF6B4A]">Pro</div>
+                  <div className="p-4 bg-[#D4785A]/10 rounded-lg border border-[#D4785A]/30">
+                    <div className="font-medium text-[#D4785A]">Pro</div>
                     <div className="text-2xl font-bold">$29<span className="text-sm font-normal text-white/40">/mo</span></div>
                     <div className="text-xs text-white/40 mt-1">No watermark</div>
                   </div>
@@ -88,7 +88,7 @@ export default function DocsPage() {
                     <div className="text-xs text-white/40 mt-1">+ API access</div>
                   </div>
                 </div>
-                <Link href="/solutions#pricing" className="text-[#FF6B4A] text-sm hover:underline">
+                <Link href="/solutions#pricing" className="text-[#D4785A] text-sm hover:underline">
                   View pricing →
                 </Link>
               </div>
@@ -119,7 +119,7 @@ export default function DocsPage() {
 ></iframe>`}
                 />
                 <p className="text-white/40 text-sm">
-                  Replace <code className="text-[#FF6B4A]">TOKEN_ADDRESS</code> with any Solana token mint address.
+                  Replace <code className="text-[#D4785A]">TOKEN_ADDRESS</code> with any Solana token mint address.
                 </p>
               </div>
             </section>
@@ -152,22 +152,22 @@ export default function DocsPage() {
                   </thead>
                   <tbody className="divide-y divide-white/5">
                     <tr>
-                      <td className="py-2 font-mono text-[#FF6B4A]">license</td>
+                      <td className="py-2 font-mono text-[#D4785A]">license</td>
                       <td className="py-2 text-white/40">-</td>
                       <td className="py-2 text-white/60">Your license key (removes watermark)</td>
                     </tr>
                     <tr>
-                      <td className="py-2 font-mono text-[#FF6B4A]">theme</td>
+                      <td className="py-2 font-mono text-[#D4785A]">theme</td>
                       <td className="py-2 text-white/40">dark</td>
                       <td className="py-2 text-white/60">dark | light</td>
                     </tr>
                     <tr>
-                      <td className="py-2 font-mono text-[#FF6B4A]">timeframe</td>
+                      <td className="py-2 font-mono text-[#D4785A]">timeframe</td>
                       <td className="py-2 text-white/40">1h</td>
                       <td className="py-2 text-white/60">1m | 5m | 15m | 1h | 4h | 1d</td>
                     </tr>
                     <tr>
-                      <td className="py-2 font-mono text-[#FF6B4A]">header</td>
+                      <td className="py-2 font-mono text-[#D4785A]">header</td>
                       <td className="py-2 text-white/40">true</td>
                       <td className="py-2 text-white/60">Show token info header</td>
                     </tr>
@@ -213,9 +213,9 @@ export default function DocsPage() {
                 <div className="space-y-2">
                   <p className="text-sm font-medium">Parameters:</p>
                   <ul className="text-sm text-white/60 space-y-1">
-                    <li><code className="text-[#FF6B4A]">address</code>, Token mint address (required)</li>
-                    <li><code className="text-[#FF6B4A]">timeframe</code>, 1m, 5m, 15m, 1h, 4h, 1d (default: 1h)</li>
-                    <li><code className="text-[#FF6B4A]">limit</code>, Number of candles (default: 100, max: 1000)</li>
+                    <li><code className="text-[#D4785A]">address</code>, Token mint address (required)</li>
+                    <li><code className="text-[#D4785A]">timeframe</code>, 1m, 5m, 15m, 1h, 4h, 1d (default: 1h)</li>
+                    <li><code className="text-[#D4785A]">limit</code>, Number of candles (default: 100, max: 1000)</li>
                   </ul>
                 </div>
 

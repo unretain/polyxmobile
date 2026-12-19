@@ -41,7 +41,7 @@ const KLineChart = dynamic(
 function ChartLoadingSpinner() {
   return (
     <div className="h-full w-full flex items-center justify-center bg-black/20">
-      <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#FF6B4A] border-t-transparent" />
+      <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4785A] border-t-transparent" />
     </div>
   );
 }
@@ -213,7 +213,7 @@ function TradesTable({ trades, isLoading, symbol, isDark = true }: { trades: Tra
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-48">
-        <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#FF6B4A] border-t-transparent" />
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#D4785A] border-t-transparent" />
       </div>
     );
   }
@@ -272,7 +272,7 @@ function TradesTable({ trades, isLoading, symbol, isDark = true }: { trades: Tra
                   href={`https://solscan.io/account/${trade.wallet}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="text-[#FF6B4A] hover:underline font-mono text-xs"
+                  className="text-[#D4785A] hover:underline font-mono text-xs"
                 >
                   {shortenAddress(trade.wallet, 4)}
                 </a>
@@ -1009,7 +1009,7 @@ export default function TokenClient() {
                   unoptimized
                 />
               ) : (
-                <div className={`flex h-full w-full items-center justify-center text-lg md:text-xl font-bold bg-gradient-to-br from-[#FF6B4A]/20 ${
+                <div className={`flex h-full w-full items-center justify-center text-lg md:text-xl font-bold bg-gradient-to-br from-[#D4785A]/20 ${
                   isDark ? 'to-white/5 text-white/40' : 'to-black/5 text-black/40'
                 }`}>
                   {token?.symbol?.charAt(0) ?? "?"}
@@ -1023,11 +1023,6 @@ export default function TokenClient() {
                 <span className={`hidden md:inline px-2 py-0.5 text-xs ${isDark ? 'bg-white/10 text-white/60' : 'bg-black/10 text-black/60'}`}>
                   {token?.name}
                 </span>
-                {fromPulse && (
-                  <span className="bg-[#FF6B4A]/20 text-[#FF6B4A] px-1.5 md:px-2 py-0.5 text-[10px] md:text-xs font-medium">
-                    Pulse
-                  </span>
-                )}
               </div>
 
               <div className="mt-1 flex items-center gap-2 flex-wrap">
@@ -1104,7 +1099,7 @@ export default function TokenClient() {
           <div className="grid gap-1.5 md:gap-2 grid-cols-3 md:grid-cols-5 flex-shrink-0">
             <div className={`rounded-xl border p-2 ${isDark ? 'border-white/10 bg-white/5' : 'border-black/10 bg-black/5'}`}>
               <p className={`text-[10px] uppercase tracking-wide ${isDark ? 'text-white/40' : 'text-black/40'}`}>Price</p>
-              <p className={`text-sm font-bold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>${formatPrice(token?.price ?? 0)}</p>
+              <p className={`text-sm font-semibold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>${formatPrice(token?.price ?? 0)}</p>
               <div className={cn("flex items-center gap-0.5 text-[10px] font-mono font-medium", isPositive ? "text-up" : "text-down")}>
                 {isPositive ? <TrendingUp className="h-2.5 w-2.5" /> : <TrendingDown className="h-2.5 w-2.5" />}
                 {formatPercent(token?.priceChange24h ?? 0)}
@@ -1113,24 +1108,24 @@ export default function TokenClient() {
 
             <div className={`rounded-xl border p-2 ${isDark ? 'border-white/10 bg-white/5' : 'border-black/10 bg-black/5'}`}>
               <p className={`text-[10px] uppercase tracking-wide ${isDark ? 'text-white/40' : 'text-black/40'}`}>Mkt Cap</p>
-              <p className={`text-sm font-bold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>${formatNumber(token?.marketCap ?? 0)}</p>
+              <p className={`text-sm font-semibold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>${formatNumber(token?.marketCap ?? 0)}</p>
             </div>
 
             <div className={`rounded-xl border p-2 ${isDark ? 'border-white/10 bg-white/5' : 'border-black/10 bg-black/5'}`}>
               <p className={`text-[10px] uppercase tracking-wide ${isDark ? 'text-white/40' : 'text-black/40'}`}>24h Vol</p>
-              <p className={`text-sm font-bold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>${formatNumber(token?.volume24h ?? 0)}</p>
+              <p className={`text-sm font-semibold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>${formatNumber(token?.volume24h ?? 0)}</p>
             </div>
 
             <div className={`rounded-xl border p-2 ${isDark ? 'border-white/10 bg-white/5' : 'border-black/10 bg-black/5'}`}>
               <p className={`text-[10px] uppercase tracking-wide ${isDark ? 'text-white/40' : 'text-black/40'}`}>Liquidity</p>
-              <p className={`text-sm font-bold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>${formatNumber(token?.liquidity ?? 0)}</p>
+              <p className={`text-sm font-semibold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>${formatNumber(token?.liquidity ?? 0)}</p>
             </div>
 
             {/* Gas actually burned on this coin (priority fees + tips), the
                 strongest "is this real" signal the feed tracks. */}
             <div className={`rounded-xl border p-2 col-span-1 ${isDark ? 'border-white/10 bg-white/5' : 'border-black/10 bg-black/5'}`}>
               <p className={`text-[10px] uppercase tracking-wide ${isDark ? 'text-white/40' : 'text-black/40'}`}>Fees Paid</p>
-              <p className={`text-sm font-bold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>
+              <p className={`text-sm font-semibold font-mono ${isDark ? 'text-white' : 'text-gray-900'}`}>
                 {typeof (token as any)?.feesPaidSol === "number" ? `${(token as any).feesPaidSol.toFixed(2)} ◎` : "-"}
               </p>
             </div>
@@ -1152,7 +1147,7 @@ export default function TokenClient() {
                   className={cn(
                     "flex items-center gap-1 md:gap-1.5 px-2 md:px-3 py-1 md:py-1.5 text-xs md:text-sm font-medium transition-colors",
                     chartType === "line"
-                      ? "bg-[#FF6B4A] text-white"
+                      ? "bg-[#D4785A] text-white"
                       : isDark ? "text-white/60 hover:text-white" : "text-black/60 hover:text-black"
                   )}
                 >
@@ -1170,7 +1165,7 @@ export default function TokenClient() {
                   className={cn(
                     "flex items-center gap-1 md:gap-1.5 px-2 md:px-3 py-1 md:py-1.5 text-xs md:text-sm font-medium transition-colors",
                     chartType === "candle"
-                      ? "bg-[#FF6B4A] text-white"
+                      ? "bg-[#D4785A] text-white"
                       : isDark ? "text-white/60 hover:text-white" : "text-black/60 hover:text-black"
                   )}
                 >
@@ -1186,7 +1181,7 @@ export default function TokenClient() {
                   className={cn(
                     "px-2 py-1 md:py-1.5 text-xs font-mono transition-colors",
                     chartMode === "2d"
-                      ? "bg-[#FF6B4A] text-white"
+                      ? "bg-[#D4785A] text-white"
                       : isDark ? "text-white/60 hover:text-white" : "text-black/60 hover:text-black"
                   )}
                 >
@@ -1197,7 +1192,7 @@ export default function TokenClient() {
                   className={cn(
                     "px-2 py-1 md:py-1.5 text-xs font-mono transition-colors",
                     chartMode === "3d"
-                      ? "bg-[#FF6B4A] text-white"
+                      ? "bg-[#D4785A] text-white"
                       : isDark ? "text-white/60 hover:text-white" : "text-black/60 hover:text-black"
                   )}
                 >
@@ -1375,7 +1370,7 @@ export default function TokenClient() {
                   <div className="mt-2">
                     <div className={`h-2 w-full ${isDark ? 'bg-white/10' : 'bg-black/10'}`}>
                       <div
-                        className="h-full bg-[#FF6B4A]"
+                        className="h-full bg-[#D4785A]"
                         style={{
                           width: `${Math.min(100, (supplyData.circulatingSupply / supplyData.totalSupply) * 100)}%`
                         }}

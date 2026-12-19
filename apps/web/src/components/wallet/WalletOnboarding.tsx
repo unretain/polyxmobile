@@ -318,7 +318,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
               <div className="text-center">
                 <h1 className="text-5xl font-bold tracking-tight mb-3">
                   <span className="text-white">[poly</span>
-                  <span className="text-[#FF6B4A]">x</span>
+                  <span className="text-[#D4785A]">x</span>
                   <span className="text-white">]</span>
                 </h1>
                 <p className="text-white/50">Live Solana memecoin trading</p>
@@ -333,14 +333,14 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
                   placeholder="you@email.com"
                   autoCapitalize="none"
                   autoCorrect="off"
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3.5 text-white placeholder-white/30 outline-none focus:border-[#FF6B4A]/50 transition-colors"
+                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3.5 text-white placeholder-white/30 outline-none focus:border-[#D4785A]/50 transition-colors"
                 />
                 {emailError && <p className="text-sm text-down">{emailError}</p>}
                 <button
                   onClick={sendCode}
                   disabled={emailBusy}
                   type="button"
-                  className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] text-white font-semibold py-4 rounded-xl transition-colors disabled:opacity-50 touch-manipulation"
+                  className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors disabled:opacity-50 touch-manipulation"
                 >
                   {emailBusy ? "Sending code..." : "Continue with email"}
                 </button>
@@ -373,14 +373,14 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
                   onKeyDown={(e) => { if (e.key === "Enter" && emailCode.length === 6) verifyEmailCode(); }}
                   placeholder="000000"
                   autoFocus
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3.5 text-white text-center text-2xl font-semibold tracking-[0.5em] placeholder-white/20 outline-none focus:border-[#FF6B4A]/50 transition-colors"
+                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3.5 text-white text-center text-2xl font-semibold tracking-[0.5em] placeholder-white/20 outline-none focus:border-[#D4785A]/50 transition-colors"
                 />
                 {emailError && <p className="text-sm text-down text-center">{emailError}</p>}
                 <button
                   onClick={verifyEmailCode}
                   disabled={emailBusy || emailCode.length !== 6}
                   type="button"
-                  className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] text-white font-semibold py-4 rounded-xl transition-colors disabled:opacity-50 touch-manipulation"
+                  className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors disabled:opacity-50 touch-manipulation"
                 >
                   {emailBusy ? "Verifying..." : "Verify"}
                 </button>
@@ -418,7 +418,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
                 <button
                   onClick={() => setStep("import")}
                   type="button"
-                  className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] text-white font-semibold py-4 rounded-xl transition-colors touch-manipulation"
+                  className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors touch-manipulation"
                 >
                   Import that wallet
                 </button>
@@ -459,7 +459,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
                 <button
                   onClick={() => { setStep("signup"); setEmailError(""); }}
                   type="button"
-                  className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] text-white font-semibold py-4 rounded-xl transition-colors touch-manipulation"
+                  className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors touch-manipulation"
                 >
                   Go back
                 </button>
@@ -472,7 +472,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
               <div className="text-center">
                 <h1 className="text-4xl font-bold tracking-tight mb-6">
                   <span className="text-white">[poly</span>
-                  <span className="text-[#FF6B4A]">x</span>
+                  <span className="text-[#D4785A]">x</span>
                   <span className="text-white">]</span>
                 </h1>
                 <h2 className="text-2xl font-bold text-white mb-3">Welcome to Polyx</h2>
@@ -486,7 +486,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
                   onClick={handleCreateNew}
                   onTouchEnd={(e) => { e.preventDefault(); handleCreateNew(); }}
                   type="button"
-                  className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] active:bg-[#FF8F6B] text-white font-semibold py-4 rounded-xl transition-colors flex items-center justify-center gap-3 cursor-pointer touch-manipulation"
+                  className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] active:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors flex items-center justify-center gap-3 cursor-pointer touch-manipulation"
                 >
                   <Plus className="w-5 h-5" />
                   Create New Wallet
@@ -516,9 +516,9 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
                 </p>
               </div>
 
-              <div className="bg-[#FF6B4A]/10 border border-[#FF6B4A]/30 rounded-xl p-4">
+              <div className="bg-[#D4785A]/10 border border-[#D4785A]/30 rounded-xl p-4">
                 <div className="flex items-start gap-3">
-                  <AlertTriangle className="w-5 h-5 text-[#FF6B4A] flex-shrink-0 mt-0.5" />
+                  <AlertTriangle className="w-5 h-5 text-[#D4785A] flex-shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm text-white/60">
                       Make sure no one is watching. Your recovery phrase gives full access to your wallet.
@@ -539,7 +539,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
                   }}
                   placeholder="Enter your 12 words separated by spaces..."
                   rows={4}
-                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-white/30 outline-none focus:border-[#FF6B4A]/50 transition-colors font-mono text-sm resize-none"
+                  className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-white/30 outline-none focus:border-[#D4785A]/50 transition-colors font-mono text-sm resize-none"
                   autoComplete="off"
                   autoCapitalize="none"
                   spellCheck={false}
@@ -556,7 +556,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
                 <button
                   onClick={handleImportWallet}
                   disabled={!importPhrase.trim() || importing}
-                  className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] text-white font-semibold py-4 rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
+                  className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
                 >
                   {importing ? (
                     <>
@@ -587,7 +587,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
               <div className="text-center">
                 <h1 className="text-4xl font-bold tracking-tight mb-6">
                   <span className="text-white">[poly</span>
-                  <span className="text-[#FF6B4A]">x</span>
+                  <span className="text-[#D4785A]">x</span>
                   <span className="text-white">]</span>
                 </h1>
                 <h2 className="text-2xl font-bold text-white mb-3">Your Wallet is Ready</h2>
@@ -596,9 +596,9 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
                 </p>
               </div>
 
-              <div className="bg-[#FF6B4A]/10 border border-[#FF6B4A]/30 rounded-xl p-4">
+              <div className="bg-[#D4785A]/10 border border-[#D4785A]/30 rounded-xl p-4">
                 <div className="flex items-start gap-3">
-                  <AlertTriangle className="w-5 h-5 text-[#FF6B4A] flex-shrink-0 mt-0.5" />
+                  <AlertTriangle className="w-5 h-5 text-[#D4785A] flex-shrink-0 mt-0.5" />
                   <div>
                     <p className="text-sm text-white font-medium mb-1">Important</p>
                     <p className="text-sm text-white/60">
@@ -610,7 +610,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
 
               <button
                 onClick={() => setStep("show-phrase")}
-                className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] text-white font-semibold py-4 rounded-xl transition-colors flex items-center justify-center gap-2"
+                className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors flex items-center justify-center gap-2"
               >
                 View Recovery Phrase
                 <ChevronRight className="w-5 h-5" />
@@ -699,7 +699,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
               <div className="pt-2 space-y-3">
                 <button
                   onClick={() => setStep("verify")}
-                  className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] text-white font-semibold py-4 rounded-xl transition-colors"
+                  className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors"
                 >
                   I&apos;ve Saved It
                 </button>
@@ -739,7 +739,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
                         setVerifyError("");
                       }}
                       placeholder={`Enter word ${wordIndex + 1}`}
-                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-white/30 outline-none focus:border-[#FF6B4A]/50 transition-colors font-mono"
+                      className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3 text-white placeholder-white/30 outline-none focus:border-[#D4785A]/50 transition-colors font-mono"
                       autoComplete="off"
                       autoCapitalize="none"
                     />
@@ -757,7 +757,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
                 <button
                   onClick={handleVerify}
                   disabled={verifyInputs.some((v) => !v.trim())}
-                  className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] text-white font-semibold py-4 rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+                  className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   Verify
                 </button>
@@ -791,7 +791,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
 
               <button
                 onClick={handleComplete}
-                className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] text-white font-semibold py-4 rounded-xl transition-colors flex items-center justify-center gap-2"
+                className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors flex items-center justify-center gap-2"
               >
                 Start Trading
                 <ChevronRight className="w-5 h-5" />
@@ -811,7 +811,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
               <span
                 key={i}
                 className={`h-1.5 rounded-full transition-all duration-300 ${
-                  i === active ? "w-6 bg-[#FF6B4A]" : i < active ? "w-1.5 bg-[#FF6B4A]/50" : "w-1.5 bg-white/15"
+                  i === active ? "w-6 bg-[#D4785A]" : i < active ? "w-1.5 bg-[#D4785A]/50" : "w-1.5 bg-white/15"
                 }`}
               />
             );

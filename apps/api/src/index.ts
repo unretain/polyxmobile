@@ -15,11 +15,12 @@ import { feedRoutes } from "./routes/feed";
 import { setupWebSocket } from "./websocket";
 import { pulseSyncService } from "./services/pulseSync";
 import { requireInternalApiKey, rateLimit } from "./middleware/auth";
-import { startPulseFeed } from "./pulse/feed";
+import { startPulseFeed, getFeedHealth } from "./pulse/feed";
 import { initClickHouseSchema } from "./clickhouse/client";
 import { startChWriter } from "./clickhouse/writer";
 import * as imgCache from "./pulse/imagecache";
 import { initImageCache } from "./pulse/imagecache";
+import { startLaunchpadCrank } from "./services/launchpadCrank";
 import { isPublicHttpUrl } from "./pulse/ipfs";
 
 const app = express();
@@ -62,7 +63,8 @@ app.use(express.json());
 
 // Health check (public, no auth required)
 app.get("/health", (req, res) => {
-  res.json({ status: "ok", timestamp: new Date().toISOString() });
+  // `pulse` says whether the gRPC feed is actually delivering, not just connected.
+  res.json({ status: "ok", timestamp: new Date().toISOString(), pulse: getFeedHealth() });
 });
 
 // Public image proxy (no auth): coin logos live on IPFS gateways that browsers block
@@ -170,6 +172,12 @@ httpServer.listen(PORT, () => {
   initClickHouseSchema()
     .then((ready) => { if (ready) startChWriter(); })
     .catch((e) => console.error("[clickhouse] init failed:", (e as Error)?.message));
+
+  // Graduation crank for our own launchpad. A curve that hits its threshold
+  // blocks buy and sell until it has been migrated into a PolyxSwap pool, and
+  // migration is permissionless, so without an operator a graduating coin just
+  // stops trading. OFF unless POLYX_CRANK_ENABLED=true with a signer.
+  startLaunchpadCrank();
 
   // Legacy Postgres (Supabase) pulse sync — OFF by default. Set ENABLE_PG_SYNC=true.
   if (process.env.ENABLE_PG_SYNC === "true") {

@@ -5,11 +5,14 @@ anchor_version = "0.30.1"
 resolution = true
 skip-lint = false
 
+# One deployed program. PolyxSwap (the AMM) is compiled into it and its
+# instructions are served from the same binary, so there is one program ID and
+# one rent deposit. The programs/polyx-swap crate's declare_id! must match.
 [programs.localnet]
-polyx_launchpad = "Po1yx1aunchpad111111111111111111111111111111"
+polyx_launchpad = "CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4"
 
 [programs.devnet]
-polyx_launchpad = "Po1yx1aunchpad111111111111111111111111111111"
+polyx_launchpad = "CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4"
 
 [registry]
 url = "https://api.apr.dev"

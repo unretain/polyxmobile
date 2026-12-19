@@ -10,6 +10,7 @@ import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { TrendingList } from "@/components/trending/TrendingList";
 import { MiniCandlestickChart } from "@/components/charts/MiniCandlestickChart";
+import { PriceTicker } from "@/components/layout/PriceTicker";
 import type { OHLCV } from "@/stores/pulseStore";
 
 // Background component with theme support
@@ -140,7 +141,7 @@ export function LandingPage() {
           <div className="mb-4 px-1 flex items-center justify-between">
             <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
               <span className={isDark ? 'text-white' : 'text-black'}>[poly</span>
-              <span className="text-[#FF6B4A]">x</span>
+              <span className="text-[#D4785A]">x</span>
               <span className={isDark ? 'text-white' : 'text-black'}>]</span>
             </h1>
             <div className={`flex items-center p-0.5 rounded-xl border ${
@@ -152,7 +153,7 @@ export function LandingPage() {
                   onClick={() => setTab(t)}
                   className={`px-3 py-1.5 rounded-[10px] text-xs font-medium capitalize transition-colors ${
                     tab === t
-                      ? 'bg-[#FF6B4A]/15 text-[#FF6B4A]'
+                      ? 'bg-[#D4785A]/15 text-[#D4785A]'
                       : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
                   }`}
                 >
@@ -172,7 +173,7 @@ export function LandingPage() {
           {_hasHydrated && !wallet && (
             <button
               onClick={() => setIsWalletOnboardingOpen(true)}
-              className="mt-4 w-full py-3 rounded-xl text-sm font-semibold bg-[#FF6B4A] text-white hover:bg-[#FF8F6B] transition-colors"
+              className="mt-4 w-full py-3 rounded-xl text-sm font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors"
             >
               Create a wallet to start trading
             </button>
@@ -197,9 +198,10 @@ export function LandingPage() {
           <div className={`flex items-center gap-4 text-xs ${isDark ? 'text-white/40' : 'text-black/40'}`}>
             <a href="/privacy" className={`transition-colors ${isDark ? 'hover:text-white' : 'hover:text-black'}`}>Privacy</a>
             <a href="/tos" className={`transition-colors ${isDark ? 'hover:text-white' : 'hover:text-black'}`}>Terms</a>
-            <a href="https://x.com/tradeonpolyx" target="_blank" rel="noopener noreferrer" className={`transition-colors ${isDark ? 'hover:text-white' : 'hover:text-black'}`}>@tradeonpolyx</a>
-            <a href="https://x.com/unretains" target="_blank" rel="noopener noreferrer" className={`transition-colors ${isDark ? 'hover:text-white' : 'hover:text-black'}`}>@unretains</a>
           </div>
+        </div>
+        <div className="max-w-3xl mx-auto mt-3 flex justify-center">
+          <PriceTicker isDark={isDark} />
         </div>
       </footer>
 

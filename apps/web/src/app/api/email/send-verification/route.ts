@@ -75,7 +75,7 @@ export async function POST(request: NextRequest) {
                     <tr>
                       <td align="center" style="padding: 48px 40px 32px;">
                         <div style="font-size: 32px; font-weight: bold; color: white;">
-                          [<span style="color: white;">poly</span><span style="color: #FF6B4A;">x</span>]
+                          [<span style="color: white;">poly</span><span style="color: #D4785A;">x</span>]
                         </div>
                       </td>
                     </tr>
@@ -101,8 +101,8 @@ export async function POST(request: NextRequest) {
                     <!-- Code Box -->
                     <tr>
                       <td align="center" style="padding: 0 40px 32px;">
-                        <div style="background: rgba(255,107,74,0.1); border: 2px solid rgba(255,107,74,0.3); border-radius: 12px; padding: 24px 32px;">
-                          <span style="font-family: 'SF Mono', Monaco, 'Courier New', monospace; font-size: 36px; font-weight: bold; letter-spacing: 8px; color: #FF6B4A;">
+                        <div style="background: rgba(212, 120, 90,0.1); border: 2px solid rgba(212, 120, 90,0.3); border-radius: 12px; padding: 24px 32px;">
+                          <span style="font-family: 'SF Mono', Monaco, 'Courier New', monospace; font-size: 36px; font-weight: bold; letter-spacing: 8px; color: #D4785A;">
                             ${code}
                           </span>
                         </div>

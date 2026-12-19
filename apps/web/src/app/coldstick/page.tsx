@@ -427,7 +427,7 @@ export default function ThreeXWalletPage() {
                 </button>
                 <button
                   onClick={proceedWithCreate}
-                  className="flex-1 py-3 rounded-xl font-medium bg-[#FF6B4A] text-white"
+                  className="flex-1 py-3 rounded-xl font-medium bg-[#D4785A] text-white"
                 >
                   Create New
                 </button>
@@ -440,8 +440,8 @@ export default function ThreeXWalletPage() {
         {step === "home" && (
           <>
             <div className="text-center py-6">
-              <div className="w-20 h-20 rounded-full bg-[#FF6B4A]/20 flex items-center justify-center mx-auto mb-4">
-                <Nfc className="w-10 h-10 text-[#FF6B4A]" />
+              <div className="w-20 h-20 rounded-full bg-[#D4785A]/20 flex items-center justify-center mx-auto mb-4">
+                <Nfc className="w-10 h-10 text-[#D4785A]" />
               </div>
               <h2 className="text-2xl font-bold mb-2">3x Wallet</h2>
               <p className={`text-sm ${isDark ? "text-white/60" : "text-gray-500"}`}>
@@ -453,7 +453,7 @@ export default function ThreeXWalletPage() {
               <button
                 onClick={handleCreateNew}
                 disabled={nfcAvailable === false}
-                className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] disabled:opacity-50 text-white font-semibold py-4 rounded-xl transition-colors flex items-center justify-center gap-3"
+                className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] disabled:opacity-50 text-white font-semibold py-4 rounded-xl transition-colors flex items-center justify-center gap-3"
               >
                 <Plus className="w-5 h-5" />
                 Create New Wallet
@@ -480,8 +480,8 @@ export default function ThreeXWalletPage() {
                       key={wallet.id}
                       className={`flex items-center gap-3 p-3 rounded-xl border ${cardClass}`}
                     >
-                      <div className="w-10 h-10 rounded-full bg-[#FF6B4A]/20 flex items-center justify-center">
-                        <Wallet className="w-5 h-5 text-[#FF6B4A]" />
+                      <div className="w-10 h-10 rounded-full bg-[#D4785A]/20 flex items-center justify-center">
+                        <Wallet className="w-5 h-5 text-[#D4785A]" />
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="font-medium truncate">{wallet.label}</p>
@@ -505,19 +505,19 @@ export default function ThreeXWalletPage() {
               <h3 className="font-medium mb-2">How it works</h3>
               <ul className={`text-sm space-y-2 ${isDark ? "text-white/60" : "text-gray-500"}`}>
                 <li className="flex items-start gap-2">
-                  <span className="text-[#FF6B4A]">1.</span>
+                  <span className="text-[#D4785A]">1.</span>
                   Create a wallet - generates a Solana keypair
                 </li>
                 <li className="flex items-start gap-2">
-                  <span className="text-[#FF6B4A]">2.</span>
+                  <span className="text-[#D4785A]">2.</span>
                   Set a passphrase to encrypt your private key
                 </li>
                 <li className="flex items-start gap-2">
-                  <span className="text-[#FF6B4A]">3.</span>
+                  <span className="text-[#D4785A]">3.</span>
                   Write to any NFC sticker - your cold wallet
                 </li>
                 <li className="flex items-start gap-2">
-                  <span className="text-[#FF6B4A]">4.</span>
+                  <span className="text-[#D4785A]">4.</span>
                   Scan to view balance or sign transactions
                 </li>
               </ul>
@@ -529,8 +529,8 @@ export default function ThreeXWalletPage() {
         {step === "create-passphrase" && pendingKeypair && (
           <div className="space-y-6">
             <div className="text-center">
-              <div className="w-16 h-16 rounded-full bg-[#FF6B4A]/20 flex items-center justify-center mx-auto mb-4">
-                <Lock className="w-8 h-8 text-[#FF6B4A]" />
+              <div className="w-16 h-16 rounded-full bg-[#D4785A]/20 flex items-center justify-center mx-auto mb-4">
+                <Lock className="w-8 h-8 text-[#D4785A]" />
               </div>
               <h2 className="text-xl font-bold mb-2">Set Passphrase</h2>
               <p className={`text-sm ${isDark ? "text-white/60" : "text-gray-500"}`}>
@@ -555,7 +555,7 @@ export default function ThreeXWalletPage() {
                   value={walletLabel}
                   onChange={(e) => setWalletLabel(e.target.value)}
                   placeholder="e.g., Savings, Trading..."
-                  className={`w-full rounded-xl border px-4 py-3 outline-none focus:border-[#FF6B4A]/50 ${inputClass}`}
+                  className={`w-full rounded-xl border px-4 py-3 outline-none focus:border-[#D4785A]/50 ${inputClass}`}
                 />
               </div>
 
@@ -571,7 +571,7 @@ export default function ThreeXWalletPage() {
                     setPassphraseError("");
                   }}
                   placeholder="At least 6 characters"
-                  className={`w-full rounded-xl border px-4 py-3 outline-none focus:border-[#FF6B4A]/50 ${inputClass}`}
+                  className={`w-full rounded-xl border px-4 py-3 outline-none focus:border-[#D4785A]/50 ${inputClass}`}
                 />
               </div>
 
@@ -587,7 +587,7 @@ export default function ThreeXWalletPage() {
                     setPassphraseError("");
                   }}
                   placeholder="Re-enter passphrase"
-                  className={`w-full rounded-xl border px-4 py-3 outline-none focus:border-[#FF6B4A]/50 ${inputClass}`}
+                  className={`w-full rounded-xl border px-4 py-3 outline-none focus:border-[#D4785A]/50 ${inputClass}`}
                 />
               </div>
 
@@ -608,7 +608,7 @@ export default function ThreeXWalletPage() {
             <button
               onClick={handleConfirmPassphrase}
               disabled={!passphrase || !confirmPassphrase}
-              className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] disabled:opacity-50 text-white font-semibold py-4 rounded-xl transition-colors"
+              className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] disabled:opacity-50 text-white font-semibold py-4 rounded-xl transition-colors"
             >
               Continue
             </button>
@@ -619,8 +619,8 @@ export default function ThreeXWalletPage() {
         {step === "create-write" && pendingPayload && (
           <div className="space-y-6">
             <div className="text-center">
-              <div className="w-16 h-16 rounded-full bg-[#FF6B4A]/20 flex items-center justify-center mx-auto mb-4">
-                <Nfc className="w-8 h-8 text-[#FF6B4A]" />
+              <div className="w-16 h-16 rounded-full bg-[#D4785A]/20 flex items-center justify-center mx-auto mb-4">
+                <Nfc className="w-8 h-8 text-[#D4785A]" />
               </div>
               <h2 className="text-xl font-bold mb-2">Write to NFC</h2>
               <p className={`text-sm ${isDark ? "text-white/60" : "text-gray-500"}`}>
@@ -630,7 +630,7 @@ export default function ThreeXWalletPage() {
 
             {isWriting ? (
               <div className="flex flex-col items-center py-8">
-                <div className="w-16 h-16 border-4 border-[#FF6B4A]/30 border-t-[#FF6B4A] rounded-full animate-spin mb-4" />
+                <div className="w-16 h-16 border-4 border-[#D4785A]/30 border-t-[#D4785A] rounded-full animate-spin mb-4" />
                 <p className={isDark ? "text-white/60" : "text-gray-500"}>
                   Hold your NFC sticker near the phone...
                 </p>
@@ -638,7 +638,7 @@ export default function ThreeXWalletPage() {
             ) : (
               <button
                 onClick={handleWriteNfc}
-                className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] text-white font-semibold py-4 rounded-xl transition-colors flex items-center justify-center gap-3"
+                className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors flex items-center justify-center gap-3"
               >
                 <Nfc className="w-5 h-5" />
                 Tap to Write
@@ -683,7 +683,7 @@ export default function ThreeXWalletPage() {
 
             <button
               onClick={goHome}
-              className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] text-white font-semibold py-4 rounded-xl transition-colors"
+              className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors"
             >
               Done
             </button>
@@ -693,7 +693,7 @@ export default function ThreeXWalletPage() {
         {/* SCANNING */}
         {step === "scan" && isScanning && (
           <div className="flex flex-col items-center py-16">
-            <div className="w-20 h-20 border-4 border-[#FF6B4A]/30 border-t-[#FF6B4A] rounded-full animate-spin mb-6" />
+            <div className="w-20 h-20 border-4 border-[#D4785A]/30 border-t-[#D4785A] rounded-full animate-spin mb-6" />
             <h2 className="text-xl font-bold mb-2">Scanning...</h2>
             <p className={isDark ? "text-white/60" : "text-gray-500"}>
               Hold your NFC sticker near the phone
@@ -710,7 +710,7 @@ export default function ThreeXWalletPage() {
               </p>
               {loadingBalance ? (
                 <div className="h-10 flex items-center justify-center">
-                  <div className="w-6 h-6 border-2 border-[#FF6B4A]/30 border-t-[#FF6B4A] rounded-full animate-spin" />
+                  <div className="w-6 h-6 border-2 border-[#D4785A]/30 border-t-[#D4785A] rounded-full animate-spin" />
                 </div>
               ) : (
                 <p className="text-3xl font-bold">
@@ -724,7 +724,7 @@ export default function ThreeXWalletPage() {
                 <p className={`text-sm ${isDark ? "text-white/40" : "text-gray-500"}`}>Address</p>
                 <button
                   onClick={() => copyAddress(scannedPayload.pub)}
-                  className="flex items-center gap-1 text-[#FF6B4A] text-sm"
+                  className="flex items-center gap-1 text-[#D4785A] text-sm"
                 >
                   {copied ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                   {copied ? "Copied" : "Copy"}
@@ -741,7 +741,7 @@ export default function ThreeXWalletPage() {
             <div className="grid grid-cols-2 gap-3">
               <button
                 onClick={() => setStep("send")}
-                className="bg-[#FF6B4A] hover:bg-[#FF8F6B] text-white font-semibold py-4 rounded-xl transition-colors flex items-center justify-center gap-2"
+                className="bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors flex items-center justify-center gap-2"
               >
                 <Send className="w-5 h-5" />
                 Send
@@ -779,13 +779,13 @@ export default function ThreeXWalletPage() {
                   href={`https://solscan.io/tx/${txSignature}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center justify-center gap-2 text-[#FF6B4A] text-sm"
+                  className="flex items-center justify-center gap-2 text-[#D4785A] text-sm"
                 >
                   View on Solscan <ExternalLink className="w-4 h-4" />
                 </a>
                 <button
                   onClick={() => setStep("wallet-view")}
-                  className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] text-white font-semibold py-4 rounded-xl transition-colors"
+                  className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors"
                 >
                   Done
                 </button>
@@ -802,7 +802,7 @@ export default function ThreeXWalletPage() {
                       value={recipient}
                       onChange={(e) => setRecipient(e.target.value)}
                       placeholder="Solana address..."
-                      className={`w-full rounded-xl border px-4 py-3 outline-none focus:border-[#FF6B4A]/50 font-mono text-sm ${inputClass}`}
+                      className={`w-full rounded-xl border px-4 py-3 outline-none focus:border-[#D4785A]/50 font-mono text-sm ${inputClass}`}
                     />
                   </div>
 
@@ -816,7 +816,7 @@ export default function ThreeXWalletPage() {
                       onChange={(e) => setAmount(e.target.value)}
                       placeholder="0.00"
                       step="0.0001"
-                      className={`w-full rounded-xl border px-4 py-3 outline-none focus:border-[#FF6B4A]/50 ${inputClass}`}
+                      className={`w-full rounded-xl border px-4 py-3 outline-none focus:border-[#D4785A]/50 ${inputClass}`}
                     />
                     {walletBalance !== null && (
                       <p className={`text-xs mt-1 ${isDark ? "text-white/40" : "text-gray-500"}`}>
@@ -834,7 +834,7 @@ export default function ThreeXWalletPage() {
                       value={sendPassphrase}
                       onChange={(e) => setSendPassphrase(e.target.value)}
                       placeholder="Enter your passphrase"
-                      className={`w-full rounded-xl border px-4 py-3 outline-none focus:border-[#FF6B4A]/50 ${inputClass}`}
+                      className={`w-full rounded-xl border px-4 py-3 outline-none focus:border-[#D4785A]/50 ${inputClass}`}
                     />
                   </div>
 
@@ -848,7 +848,7 @@ export default function ThreeXWalletPage() {
                 <button
                   onClick={handleSend}
                   disabled={!recipient || !amount || !sendPassphrase || sending}
-                  className="w-full bg-[#FF6B4A] hover:bg-[#FF8F6B] disabled:opacity-50 text-white font-semibold py-4 rounded-xl transition-colors flex items-center justify-center gap-2"
+                  className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] disabled:opacity-50 text-white font-semibold py-4 rounded-xl transition-colors flex items-center justify-center gap-2"
                 >
                   {sending ? (
                     <>
@@ -886,7 +886,7 @@ export default function ThreeXWalletPage() {
               <p className="font-mono text-sm break-all mb-4">{scannedPayload.pub}</p>
               <button
                 onClick={() => copyAddress(scannedPayload.pub)}
-                className="bg-[#FF6B4A] hover:bg-[#FF8F6B] text-white font-semibold px-6 py-3 rounded-xl transition-colors inline-flex items-center gap-2"
+                className="bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold px-6 py-3 rounded-xl transition-colors inline-flex items-center gap-2"
               >
                 {copied ? <Check className="w-5 h-5" /> : <Copy className="w-5 h-5" />}
                 {copied ? "Copied!" : "Copy Address"}

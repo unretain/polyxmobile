@@ -147,7 +147,7 @@ export default function TermsOfServicePage() {
             <h2 className="text-xl font-semibold mb-4">13. Contact Information</h2>
             <p className="leading-relaxed opacity-70">
               If you have any questions about these Terms of Service, please contact us at{" "}
-              <a href="mailto:support@polyx.xyz" className="text-[#FF6B4A] hover:underline">
+              <a href="mailto:support@polyx.xyz" className="text-[#D4785A] hover:underline">
                 support@polyx.xyz
               </a>
             </p>

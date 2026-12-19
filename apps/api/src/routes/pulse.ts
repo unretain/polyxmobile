@@ -15,7 +15,7 @@ import { cache } from "../lib/cache";
 // Live in-memory gRPC feed — the single source of truth (same as /api/feed/*).
 // The legacy DB-backed pulse routes below now serve from this so any frontend
 // hitting /api/pulse/* (e.g. polyx.trade) gets live data instead of 500s.
-import { getNewPairs, getGraduating, getGraduated, getCandles, getToken, getSolPrice } from "../pulse/feed";
+import { getNewPairs, getGraduating, getGraduated, getCandles, getToken, getSolPrice, tagMayhem } from "../pulse/feed";
 // ClickHouse: durable store of every token/trade the ingestor has seen. Used as
 // the preferred source (no 200-cap eviction, survives restarts) with the live
 // in-memory feed as fallback, so coins stop randomly dropping.
@@ -41,7 +41,7 @@ pulseRoutes.get("/new-pairs", async (req, res) => {
       try {
         // 1s memo: the socket carries live updates, so this snapshot only needs to be
         // a second fresh. Without it every client paid a Chicago round trip per request.
-        const chData = await memo(`np:${limit}`, 1000, () => ch.getNewPairs(limit, getSolPrice()));
+        const chData = await memo(`np:${limit}`, 1000, async () => tagMayhem(await ch.getNewPairs(limit, getSolPrice(), { maxAgeMin: 60 })));
         if (chData.length) return res.json({ data: chData, total: chData.length, timestamp: Date.now(), sources: ["clickhouse"] });
       } catch (e) { console.error("[pulse] CH new-pairs:", (e as Error).message); }
     }
@@ -67,7 +67,7 @@ pulseRoutes.get("/graduating", async (req, res) => {
     if (data.length) return res.json({ data, total: data.length, timestamp: Date.now(), sources: ["grpc"] });
     if (clickhouseEnabled()) {
       try {
-        const chData = await memo('grad-ing', 1000, () => ch.getGraduatingPairs(100, getSolPrice()));
+        const chData = await memo('grad-ing', 1000, async () => tagMayhem(await ch.getGraduatingPairs(100, getSolPrice())));
         if (chData.length) return res.json({ data: chData, total: chData.length, timestamp: Date.now(), sources: ["clickhouse"] });
       } catch (e) { console.error("[pulse] CH graduating:", (e as Error).message); }
     }
@@ -84,7 +84,7 @@ pulseRoutes.get("/graduated", async (req, res) => {
   try {
     if (clickhouseEnabled()) {
       try {
-        const chData = await memo('grad-ed', 1000, () => ch.getGraduatedPairs(50, getSolPrice()));
+        const chData = await memo('grad-ed', 1000, async () => tagMayhem(await ch.getGraduatedPairs(50, getSolPrice())));
         if (chData.length) return res.json({ data: chData, total: chData.length, timestamp: Date.now(), sources: ["clickhouse"] });
       } catch (e) { console.error("[pulse] CH graduated:", (e as Error).message); }
     }

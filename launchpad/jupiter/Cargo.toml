@@ -1,0 +1,27 @@
+[package]
+name = "jupiter-polyx-swap"
+version = "0.1.0"
+description = "PolyxSwap adapter for the Jupiter aggregator: decodes a pool, quotes it, and builds the swap account list."
+edition = "2021"
+
+# Standalone on purpose: NOT a member of the Anchor workspace. Jupiter's
+# interface pulls the solana-* 2.x crates, an Anchor 0.30 program pins
+# solana-program 1.18, and the two cannot resolve together. See src/lib.rs.
+
+[dependencies]
+jupiter-amm-interface = "0.6.1"
+anyhow = "1"
+rust_decimal = "1"
+
+# jupiter-amm-interface 0.6.1 declares every solana dependency as `>=2`, with no
+# upper bound, so cargo happily picks 4.x — where encode_ui_account/UiAccount
+# have moved and the interface itself stops compiling. These caps pin the whole
+# family to the 2.x line it was actually written against, and keep cargo from
+# resolving two different majors of the same type into one dependency graph.
+# Our own code only needs Pubkey and AccountMeta, but they have to be the same
+# ones the trait uses.
+solana-pubkey = "2"
+solana-instruction = "2"
+solana-account = "2"
+solana-account-decoder = "2"
+solana-clock = "2"
