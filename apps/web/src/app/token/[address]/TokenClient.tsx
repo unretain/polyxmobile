@@ -37,6 +37,7 @@ function ChartLoadingSpinner() {
 import { type ChartType } from "@/stores/chartStore";
 import { CandlestickChart, LineChart, Check } from "lucide-react";
 import { SwapWidget } from "@/components/trading";
+import { HoldersPanel } from "@/components/token/HoldersPanel";
 import { Socket } from "socket.io-client";
 import { ensureRealtimeSocket } from "@/stores/pulseStore";
 import { imgSrc } from "@/lib/imgSrc";
@@ -345,6 +346,7 @@ export default function TokenClient() {
   // True once our feed has actually served candles for this coin.
   const [servedByPulse, setServedByPulse] = useState(fromPulse);
   const [pulseToken, setPulseToken] = useState<PulseTokenData | null>(null);
+  const [panel, setPanel] = useState<"trade" | "holders" | "bubbles">("trade");
   const [pulseTokenLoading, setPulseTokenLoading] = useState(false);
   const [hasMounted, setHasMounted] = useState(false);
   const [ohlcv, setOhlcv] = useState<OHLCV[]>([]);
@@ -1091,6 +1093,26 @@ export default function TokenClient() {
   };
 
   const muted = isDark ? "text-white/40" : "text-black/45";
+  // Trade / Holders / Bubbles share the buy box's slot; only coins from the live feed have a holder book.
+  const panelTabs = live ? (
+    <div className={`mb-3 flex gap-1 rounded-full p-1 ${isDark ? "bg-white/[0.04]" : "bg-black/[0.04]"}`}>
+      {([["trade", "Trade"], ["holders", "Holders"], ["bubbles", "Bubbles"]] as const).map(([v, l]) => (
+        <button
+          key={v}
+          onClick={() => setPanel(v)}
+          className={`flex-1 rounded-full py-1.5 text-xs font-medium transition-colors ${
+            panel === v ? "bg-[#D4785A]/15 text-[#D4785A]" : isDark ? "text-white/50 hover:text-white" : "text-black/50 hover:text-black"
+          }`}
+        >
+          {l}
+        </button>
+      ))}
+    </div>
+  ) : null;
+  const sidePanel = (compact: boolean) =>
+    panel === "trade" || !live
+      ? <SwapWidget {...swapProps} {...(compact ? { compactMobile: true } : {})} />
+      : <HoldersPanel address={address} mode={panel} isDark={isDark} />;
   const skeleton = `animate-pulse ${isDark ? "bg-white/[0.06]" : "bg-black/[0.06]"}`;
   const iconBtn = `p-2 rounded-full transition-colors ${
     isDark ? "text-white/50 hover:bg-white/10 hover:text-white" : "text-black/50 hover:bg-black/5 hover:text-black"
@@ -1252,7 +1274,8 @@ export default function TokenClient() {
         {/* Phones: trade right under the chart */}
         {tradable && (
           <div className="mt-4 md:hidden">
-            <SwapWidget {...swapProps} compactMobile />
+            {panelTabs}
+            {sidePanel(true)}
           </div>
         )}
 
@@ -1271,7 +1294,8 @@ export default function TokenClient() {
       {tradable && (
         <aside className="hidden md:block">
           <div className="sticky top-0">
-            <SwapWidget {...swapProps} />
+            {panelTabs}
+            {sidePanel(false)}
           </div>
         </aside>
       )}
