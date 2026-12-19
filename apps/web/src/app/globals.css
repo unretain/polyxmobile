@@ -501,3 +501,24 @@ input[type="number"]::-webkit-inner-spin-button {
 .font-mono {
   font-variant-numeric: tabular-nums;
 }
+
+/* Onboarding finish: the ring swirls closed, then the check draws in. */
+@keyframes swirl-ring {
+  0% { stroke-dashoffset: 226; transform: rotate(-540deg); opacity: 0.2; }
+  70% { opacity: 1; }
+  100% { stroke-dashoffset: 0; transform: rotate(-90deg); opacity: 1; }
+}
+@keyframes draw-check { to { stroke-dashoffset: 0; } }
+@keyframes done-pop { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.08); } }
+.swirl-ring {
+  stroke-dasharray: 226;
+  stroke-dashoffset: 226;
+  transform-origin: 40px 40px;
+  animation: swirl-ring 1s cubic-bezier(0.65, 0, 0.35, 1) forwards;
+}
+.swirl-check {
+  stroke-dasharray: 48;
+  stroke-dashoffset: 48;
+  animation: draw-check 0.35s ease-out 0.95s forwards;
+}
+.swirl-done { animation: done-pop 0.35s ease-out 1.25s; }

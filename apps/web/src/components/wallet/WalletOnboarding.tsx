@@ -267,7 +267,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
     setWords([]);
     setPendingMnemonic("");
     onClose();
-    router.push("/pulse");
+    router.push("/");
   };
 
   const handleSkipVerify = () => {
@@ -276,7 +276,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
     setPendingMnemonic("");
     // Allow skip but mark as not backed up
     onClose();
-    router.push("/pulse");
+    router.push("/");
   };
 
   const handleImportWallet = async () => {
@@ -808,18 +808,12 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
           {step === "complete" && (
             <div className="space-y-6">
               <div className="text-center">
-                <div className="w-20 h-20 rounded-full bg-up/15 flex items-center justify-center mx-auto mb-6">
-                  <Check className="w-10 h-10 text-up" />
-                </div>
-                <h2 className="text-2xl font-bold text-white mb-3">You&apos;re All Set!</h2>
-                <p className="text-white/60">
-                  Your wallet is ready. Back it up any time in Wallet, Export phrase.
-                </p>
-              </div>
-
-              <div className="bg-white/5 border border-white/10 rounded-xl p-4">
-                <p className="text-xs text-white/40 mb-1">Your wallet address</p>
-                <p className="text-sm text-white font-mono break-all">{publicKey}</p>
+                <svg viewBox="0 0 80 80" className="swirl-done w-24 h-24 mx-auto mb-6 text-up" aria-hidden>
+                  <circle cx="40" cy="40" r="36" fill="none" stroke="currentColor" strokeOpacity="0.12" strokeWidth="3" />
+                  <circle className="swirl-ring" cx="40" cy="40" r="36" fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" />
+                  <path className="swirl-check" d="M26 41 L36 51 L55 31" fill="none" stroke="currentColor" strokeWidth="4" strokeLinecap="round" strokeLinejoin="round" />
+                </svg>
+                <h2 className="text-2xl font-semibold text-white">You&apos;re all set</h2>
               </div>
 
               <button

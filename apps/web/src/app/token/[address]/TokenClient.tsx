@@ -991,6 +991,11 @@ export default function TokenClient() {
         <div className="flex items-start gap-3 md:gap-4">
           <Link
             href={fromPulse ? "/pulse" : "/dashboard"}
+            // Go back to wherever the user came from (Majors, Trending, Pulse);
+            // the href is only the fallback for a direct link with no history.
+            onClick={(e) => {
+              if (window.history.length > 1) { e.preventDefault(); window.history.back(); }
+            }}
             className={`p-1.5 md:p-2 transition-colors ${isDark ? 'hover:bg-white/10 text-white' : 'hover:bg-black/10 text-black'}`}
           >
             <ArrowLeft className="h-4 w-4 md:h-5 md:w-5" />
