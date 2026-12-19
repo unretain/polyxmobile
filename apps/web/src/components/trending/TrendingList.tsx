@@ -146,11 +146,13 @@ interface TrendingListProps {
   limit?: number;
   /** Tailwind height class for the scroll container. */
   heightClass?: string;
+  /** Stretch to the parent's height instead of a fixed one. */
+  fill?: boolean;
   /** Called when a row is tapped but no wallet exists yet. */
   onNeedWallet?: () => void;
 }
 
-export function TrendingList({ limit = 30, heightClass = "h-[26rem]", onNeedWallet }: TrendingListProps) {
+export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = false, onNeedWallet }: TrendingListProps) {
   const router = useRouter();
   const { isDark } = useThemeStore();
   const [age, setAge] = useState<AgeFilter>("all");
@@ -184,7 +186,7 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", onNeedWall
   const openToken = (address: string) => router.push(`/token/${address}?source=pulse`);
 
   return (
-    <div>
+    <div className={fill ? "flex-1 min-h-0 flex flex-col" : undefined}>
       <div className="flex items-center justify-between gap-3 mb-2 px-1">
         <h2 className={`text-[11px] font-semibold uppercase tracking-[0.14em] ${isDark ? 'text-white/70' : 'text-black/60'}`}>
           Trending
@@ -209,10 +211,10 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", onNeedWall
       </div>
 
       {/* Fixed-height box with internal scroll, the page itself never grows. */}
-      <div className={`rounded-2xl border overflow-hidden ${
+      <div className={`rounded-2xl border overflow-hidden ${fill ? "flex-1 min-h-0 flex flex-col" : ""} ${
         isDark ? 'border-white/10 bg-white/[0.04]' : 'border-black/10 bg-white'
       }`}>
-        <div className={`${heightClass} overflow-y-auto overscroll-contain p-1.5 space-y-0.5`}>
+        <div className={`${fill ? "flex-1 min-h-0" : heightClass} overflow-y-auto overscroll-contain p-1.5 space-y-0.5`}>
           {trending.length === 0 ? (
             <div className={`flex flex-col items-center justify-center h-full ${isDark ? 'text-white/40' : 'text-gray-400'}`}>
               <Activity className="h-8 w-8 mb-2 opacity-40" />

@@ -23,6 +23,14 @@ export function middleware(request: NextRequest) {
   // Host carries the port in local development, which is not part of the name.
   const host = (request.headers.get("host") || "").split(":")[0].toLowerCase();
 
+  // PolyxSwap lives only on its own host. On the main site /swap goes home, so
+  // the AMM is not part of the app's navigation.
+  if (!SWAP_HOSTS.has(host) && request.nextUrl.pathname.startsWith("/swap")) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/";
+    return NextResponse.redirect(url);
+  }
+
   if (SWAP_HOSTS.has(host)) {
     const { pathname } = request.nextUrl;
     // Only the root is rewritten. Deep links such as /pulse still work on the

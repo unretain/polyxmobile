@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Mail, KeyRound, Users, Sun, Moon, ChevronRight, Fuel, ExternalLink } from "lucide-react";
+import { Mail, KeyRound, Users, Sun, Moon, ChevronRight, Fuel, ExternalLink, Vibrate, Volume2 } from "lucide-react";
+import { feel, feelPrefs } from "@/lib/feel";
 import { useThemeStore } from "@/stores/themeStore";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { EmailAuthModal } from "@/components/auth/EmailAuthModal";
@@ -23,6 +24,9 @@ export default function SettingsPage() {
   const [email, setEmail] = useState<string | null>(null);
   const [emailAuthOpen, setEmailAuthOpen] = useState(false);
   const [tip, setTip] = useState(0.0001);
+  const [haptics, setHaptics] = useState(true);
+  const [sounds, setSounds] = useState(true);
+  useEffect(() => { setHaptics(feelPrefs.haptics()); setSounds(feelPrefs.sounds()); }, []);
 
   useEffect(() => {
     try {
@@ -89,12 +93,7 @@ export default function SettingsPage() {
             )}
           </div>
           <ChevronRight className={`h-4 w-4 ${subText}`} />
-        </Link>
-        {accounts.length > 1 && (
-          <p className={`px-1 text-xs ${subText} flex items-center gap-1.5`}>
-            <Users className="h-3 w-3" /> Switching lives on the Wallet page, under Account
-          </p>
-        )}
+        </Link>
       </div>
 
       {/* Trading */}
@@ -119,7 +118,6 @@ export default function SettingsPage() {
             ))}
           </div>
         </div>
-        <p className={`px-1 text-xs ${subText}`}>Applied to every swap and launch. 0 means exactly 0.</p>
       </div>
 
       {/* Appearance */}
@@ -135,6 +133,30 @@ export default function SettingsPage() {
           <span className={`text-sm ${rowText}`}>{isDark ? "Dark" : "Light"} theme</span>
           <span className={`ml-auto text-xs ${subText}`}>Tap to switch</span>
         </button>
+      </div>
+
+      {/* Feel */}
+      <div className={`${card} p-4 space-y-2`}>
+        <p className={label}>Feel</p>
+        {([
+          { key: "haptics", on: haptics, Icon: Vibrate, text: "Haptics", set: (v: boolean) => { feelPrefs.setHaptics(v); setHaptics(v); } },
+          { key: "sounds", on: sounds, Icon: Volume2, text: "Sounds", set: (v: boolean) => { feelPrefs.setSounds(v); setSounds(v); } },
+        ] as const).map((r) => (
+          <button
+            key={r.key}
+            data-feel="none"
+            onClick={() => { r.set(!r.on); if (!r.on) feel("select"); }}
+            className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl border transition-colors ${
+              isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5"
+            }`}
+          >
+            <r.Icon className="h-4 w-4 text-[#D4785A]" />
+            <span className={`text-sm ${rowText}`}>{r.text}</span>
+            <span className={`ml-auto h-5 w-9 rounded-full p-0.5 transition-colors ${r.on ? "bg-[#D4785A]" : isDark ? "bg-white/15" : "bg-black/15"}`}>
+              <span className={`block h-4 w-4 rounded-full bg-white transition-transform ${r.on ? "translate-x-4" : ""}`} />
+            </span>
+          </button>
+        ))}
       </div>
 
       {/* Community */}

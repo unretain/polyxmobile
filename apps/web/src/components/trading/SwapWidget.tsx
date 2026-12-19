@@ -10,7 +10,8 @@ import { Loader2, RefreshCw, RotateCcw, Pencil, X } from "lucide-react";
 import { useThemeStore } from "@/stores/themeStore";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/utils";
-import { executeSwap as executeClientSwap, executeClientPumpSwap, getPriorityFeeSol, setPriorityFeeSol } from "@/lib/mobileSwap";
+import { feel, noteTrade } from "@/lib/feel";
+import { executeSwap as executeClientSwap, executeClientPumpSwap } from "@/lib/mobileSwap";
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 
@@ -113,48 +114,6 @@ const playTradeSound = (isBuy: boolean) => {
   }
 };
 
-const TIP_PRESETS = [0, 0.0001, 0.001];
-
-function TipControl({ isDark }: { isDark: boolean }) {
-  const [tip, setTip] = useState(0.0001);
-  useEffect(() => { setTip(getPriorityFeeSol()); }, []);
-  const apply = (v: number) => { setTip(v); setPriorityFeeSol(v); };
-  return (
-    <div className="flex items-center gap-1.5 mb-3">
-      <span className={cn("text-[10px] uppercase tracking-wide", isDark ? "text-white/30" : "text-gray-400")}>
-        Tip
-      </span>
-      {TIP_PRESETS.map((v) => (
-        <button
-          key={v}
-          onClick={() => apply(v)}
-          className={cn(
-            "px-2 py-1 rounded-full text-[10px] font-mono border transition-colors",
-            tip === v
-              ? "border-[#D4785A]/40 text-[#D4785A] bg-[#D4785A]/10"
-              : isDark ? "border-white/10 text-white/40 hover:text-white/70" : "border-black/10 text-gray-400 hover:text-gray-600"
-          )}
-        >
-          {v === 0 ? "0" : v}
-        </button>
-      ))}
-      <input
-        type="number"
-        min={0}
-        step={0.0001}
-        value={TIP_PRESETS.includes(tip) ? "" : tip}
-        placeholder="…"
-        onChange={(e) => { const v = Number(e.target.value); if (Number.isFinite(v) && v >= 0) apply(v); }}
-        className={cn(
-          "w-16 px-2 py-1 rounded-full text-[10px] font-mono border bg-transparent outline-none",
-          isDark ? "border-white/10 text-white/70" : "border-black/10 text-gray-600"
-        )}
-      />
-      <span className={cn("text-[10px]", isDark ? "text-white/30" : "text-gray-400")}>SOL</span>
-    </div>
-  );
-}
-
 export function SwapWidget({
   defaultOutputMint,
   outputSymbol = "TOKEN",
@@ -177,6 +136,9 @@ export function SwapWidget({
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
   const [isBuy, setIsBuy] = useState(true);
+  // A landed trade gets the success haptic + chime; a failure buzzes.
+  useEffect(() => { if (success) { feel("success"); noteTrade(); } }, [success]);
+  useEffect(() => { if (error) feel("error"); }, [error]);
   const [tradingSource, setTradingSource] = useState<"jupiter" | "pumpfun" | null>(null);
   // Sell mode: percentage vs absolute amount toggle
   const [sellMode, setSellMode] = useState<"percent" | "amount">("percent");
@@ -633,7 +595,6 @@ export function SwapWidget({
           </button>
         </div>
 
-        <TipControl isDark={isDark} />
 
         {/* Quick amount buttons */}
         {isBuy ? (
@@ -655,7 +616,7 @@ export function SwapWidget({
                       });
                     }}
                     className={cn(
-                      "w-12 py-2 px-1 text-xs font-mono text-center outline-none",
+                      "w-12 py-2 px-1 rounded-lg text-xs font-mono text-center outline-none",
                       isDark
                         ? "text-white bg-white/10 border border-white/20"
                         : "text-gray-900 bg-gray-100 border border-gray-300"
@@ -676,7 +637,7 @@ export function SwapWidget({
                     setIsEditingSolAmounts(false);
                   }}
                   className={cn(
-                    "px-2 py-2 text-xs",
+                    "px-2 py-2 rounded-lg text-xs",
                     isDark ? "text-white/50 bg-white/5" : "text-gray-500 bg-gray-50"
                   )}
                 >
@@ -738,7 +699,7 @@ export function SwapWidget({
                       });
                     }}
                     className={cn(
-                      "w-12 py-2 px-1 text-xs font-mono text-center outline-none",
+                      "w-12 py-2 px-1 rounded-lg text-xs font-mono text-center outline-none",
                       isDark
                         ? "text-white bg-white/10 border border-white/20"
                         : "text-gray-900 bg-gray-100 border border-gray-300"
@@ -759,7 +720,7 @@ export function SwapWidget({
                     setIsEditingPercents(false);
                   }}
                   className={cn(
-                    "px-2 py-2 text-xs",
+                    "px-2 py-2 rounded-lg text-xs",
                     isDark ? "text-white/50 bg-white/5" : "text-gray-500 bg-gray-50"
                   )}
                 >
@@ -810,7 +771,7 @@ export function SwapWidget({
             onClick={handleSwap}
             disabled={swapping || insufficient}
             className={cn(
-              "w-full mt-3 py-2.5 text-xs font-medium transition-colors",
+              "w-full mt-3 py-2.5 rounded-full text-xs font-medium transition-colors",
               swapping || insufficient
                 ? isDark ? "bg-white/5 text-white/30" : "bg-gray-100 text-gray-400"
                 : isBuy
@@ -847,7 +808,7 @@ export function SwapWidget({
           isDark ? "border-white/10" : "border-black/10"
         )}>
           <div>
-            <div className={cn("text-[10px] uppercase tracking-[0.12em]", isDark ? "text-white/30" : "text-gray-400")}>Holding</div>
+            <div className={cn("text-[11px]", isDark ? "text-white/30" : "text-gray-400")}>Holding</div>
             <div className={cn("text-xs font-mono", isDark ? "text-white/60" : "text-gray-600")}>
               {tokenStats ? (
                 tokenStats.holding >= 1000000 ? `${(tokenStats.holding / 1000000).toFixed(1)}M` :
@@ -857,7 +818,7 @@ export function SwapWidget({
             </div>
           </div>
           <div>
-            <div className={cn("text-[10px] uppercase tracking-[0.12em]", isDark ? "text-white/30" : "text-gray-400")}>PnL</div>
+            <div className={cn("text-[11px]", isDark ? "text-white/30" : "text-gray-400")}>PnL</div>
             <div className={cn(
               "text-xs font-mono",
               tokenStats && tokenStats.pnlPercent !== 0
@@ -874,7 +835,7 @@ export function SwapWidget({
 
   return (
     <div className={cn(
-      "border",
+      "rounded-2xl border overflow-hidden",
       isDark ? "bg-[#0d0d0d] border-white/10" : "bg-white border-gray-200"
     )}>
       {/* Tabs */}
@@ -904,11 +865,10 @@ export function SwapWidget({
       </div>
 
       <div className="p-4">
-        <TipControl isDark={isDark} />
         {/* Amount Input */}
         <div className="mb-4">
           <div className="flex items-center justify-between mb-2">
-            <span className={cn("text-xs uppercase tracking-wide flex-shrink-0", isDark ? "text-white/40" : "text-gray-400")}>Amount</span>
+            <span className={cn("text-xs flex-shrink-0", isDark ? "text-white/40" : "text-gray-400")}>Amount</span>
             <div className="flex items-center gap-2 min-w-0">
               <span className={cn("text-xs truncate max-w-[120px]", isDark ? "text-white/40" : "text-gray-400")} title={`${getInputBalance().toFixed(4)} ${inputSymbol}`}>
                 {getInputBalance().toFixed(4)} {inputSymbol}
@@ -925,7 +885,7 @@ export function SwapWidget({
           {/* Fee warning for low balance */}
           {isBuy && balance && balance.sol.uiBalance < 0.01 && (
             <div className="mb-2 p-2 rounded-lg bg-white/5 border border-white/10 text-white/60 text-[10px]">
-              Low balance. First-time swaps need ~0.003 SOL for fees (token account + tip).
+              Need ~0.003 SOL for fees
             </div>
           )}
           <div className={cn(
@@ -966,7 +926,7 @@ export function SwapWidget({
                           });
                         }}
                         className={cn(
-                          "flex-1 py-1.5 px-2 text-xs font-mono text-center outline-none",
+                          "flex-1 py-1.5 px-2 rounded-lg text-xs font-mono text-center outline-none",
                           isDark
                             ? "text-white bg-white/10 border border-white/20 focus:border-[#7FD39B]"
                             : "text-gray-900 bg-gray-100 border border-gray-300 focus:border-[#7FD39B]"
@@ -989,7 +949,7 @@ export function SwapWidget({
                         setIsEditingSolAmounts(false);
                       }}
                       className={cn(
-                        "px-3 py-1.5 text-xs transition-colors border",
+                        "px-3 py-1.5 rounded-lg text-xs transition-colors border",
                         isDark
                           ? "text-white/50 bg-white/5 hover:bg-white/10 border-white/10"
                           : "text-gray-500 bg-gray-50 hover:bg-gray-100 border-gray-200"
@@ -1007,7 +967,7 @@ export function SwapWidget({
                       key={amt}
                       onClick={() => setInputAmount(amt.toString())}
                       className={cn(
-                        "flex-1 py-1.5 text-xs font-mono transition-colors border",
+                        "flex-1 py-1.5 rounded-lg text-xs font-mono transition-colors border",
                         inputAmount === amt.toString()
                           ? "bg-[#7FD39B]/20 text-[#7FD39B] border-[#7FD39B]/50"
                           : isDark
@@ -1055,7 +1015,7 @@ export function SwapWidget({
                           });
                         }}
                         className={cn(
-                          "flex-1 py-1.5 px-2 text-xs font-mono text-center outline-none",
+                          "flex-1 py-1.5 px-2 rounded-lg text-xs font-mono text-center outline-none",
                           isDark
                             ? "text-white bg-white/10 border border-white/20 focus:border-[#D4785A]"
                             : "text-gray-900 bg-gray-100 border border-gray-300 focus:border-[#D4785A]"
@@ -1078,7 +1038,7 @@ export function SwapWidget({
                         setIsEditingPercents(false);
                       }}
                       className={cn(
-                        "px-3 py-1.5 text-xs transition-colors border",
+                        "px-3 py-1.5 rounded-lg text-xs transition-colors border",
                         isDark
                           ? "text-white/50 bg-white/5 hover:bg-white/10 border-white/10"
                           : "text-gray-500 bg-gray-50 hover:bg-gray-100 border-gray-200"
@@ -1099,7 +1059,7 @@ export function SwapWidget({
                           key={pct}
                           onClick={() => handleSellPercent(pct)}
                           className={cn(
-                            "flex-1 py-1.5 text-xs font-mono transition-colors border",
+                            "flex-1 py-1.5 rounded-lg text-xs font-mono transition-colors border",
                             selectedPercent === pct
                               ? "bg-down/15 text-down border-down/50"
                               : isDark
@@ -1122,7 +1082,7 @@ export function SwapWidget({
                             key={multiplier}
                             onClick={() => setInputAmount(amt.toString())}
                             className={cn(
-                              "flex-1 py-1.5 text-xs font-mono transition-colors border",
+                              "flex-1 py-1.5 rounded-lg text-xs font-mono transition-colors border",
                               isDark
                                 ? "text-white/50 bg-white/5 hover:bg-white/10 border-white/10"
                                 : "text-gray-500 bg-gray-50 hover:bg-gray-100 border-gray-200"
@@ -1253,19 +1213,19 @@ export function SwapWidget({
             isDark ? "border-white/5" : "border-black/5"
           )}>
             <div>
-              <div className={cn("text-[10px] uppercase tracking-[0.12em]", isDark ? "text-white/30" : "text-gray-400")}>Bought</div>
+              <div className={cn("text-[11px]", isDark ? "text-white/30" : "text-gray-400")}>Bought</div>
               <div className={cn("text-xs font-mono", isDark ? "text-white/50" : "text-gray-500")}>
                 {tokenStats ? `${fmtSol(tokenStats.solSpent)} SOL` : "0 SOL"}
               </div>
             </div>
             <div>
-              <div className={cn("text-[10px] uppercase tracking-[0.12em]", isDark ? "text-white/30" : "text-gray-400")}>Sold</div>
+              <div className={cn("text-[11px]", isDark ? "text-white/30" : "text-gray-400")}>Sold</div>
               <div className={cn("text-xs font-mono", isDark ? "text-white/50" : "text-gray-500")}>
                 {tokenStats ? `${fmtSol(tokenStats.solReceived)} SOL` : "0 SOL"}
               </div>
             </div>
             <div>
-              <div className={cn("text-[10px] uppercase tracking-[0.12em]", isDark ? "text-white/30" : "text-gray-400")}>Holding</div>
+              <div className={cn("text-[11px]", isDark ? "text-white/30" : "text-gray-400")}>Holding</div>
               <div className={cn("text-xs font-mono", isDark ? "text-white/50" : "text-gray-500")}>
                 {tokenStats ? (tokenStats.holding >= 1000000 ? `${(tokenStats.holding / 1000000).toFixed(1)}M` :
                   tokenStats.holding >= 1000 ? `${(tokenStats.holding / 1000).toFixed(1)}K` :
@@ -1273,7 +1233,7 @@ export function SwapWidget({
               </div>
             </div>
             <div>
-              <div className={cn("text-[10px] uppercase tracking-[0.12em]", isDark ? "text-white/30" : "text-gray-400")}>PnL</div>
+              <div className={cn("text-[11px]", isDark ? "text-white/30" : "text-gray-400")}>PnL</div>
               {/* SOL and % on separate lines. Together they overflowed a quarter-width
                   column and wrapped into the row below it. */}
               <div className={cn(

@@ -8,8 +8,6 @@ import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
 import {
   launchToken,
-  isLaunchpadMainnet,
-  LAUNCHPAD_CLUSTER,
   MAX_CREATOR_FEE_BPS,
 } from "@/lib/polyxLaunchpad";
 import { shortenAddress } from "@/lib/wallet";
@@ -118,7 +116,7 @@ export default function LaunchPage() {
   };
 
   const card = `rounded-2xl border ${isDark ? "bg-white/[0.04] border-white/10" : "bg-white border-black/10"}`;
-  const label = `text-[11px] font-semibold uppercase tracking-[0.14em] ${isDark ? "text-white/50" : "text-black/50"}`;
+  const label = `text-xs font-medium ${isDark ? "text-white/60" : "text-black/60"}`;
   const input = `mt-1.5 w-full px-3.5 py-2.5 text-sm rounded-xl border outline-none transition-colors focus:border-[#D4785A]/50 ${
     isDark ? "bg-white/5 border-white/10 text-white placeholder-white/25" : "bg-white border-gray-200 text-gray-900 placeholder-gray-400"
   }`;
@@ -128,20 +126,9 @@ export default function LaunchPage() {
   return (
     <div className={`mx-auto max-w-md space-y-4 ${isDark ? "text-white" : "text-gray-900"}`}>
       <div className="px-1 pt-1">
-        <h1 className="text-lg md:text-2xl font-bold">Launch</h1>
-        <p className={`text-xs md:text-sm ${isDark ? "text-white/50" : "text-gray-500"}`}>
-          Your own coin on the Polyx curve. Zero protocol fees, signed on this device
-        </p>
+        <h1 className="text-lg md:text-2xl font-semibold">Launch</h1>
       </div>
 
-      {!isLaunchpadMainnet() && (
-        <div className={`rounded-xl border px-3.5 py-2.5 text-xs ${
-          isDark ? "border-white/15 bg-white/[0.04] text-white/60" : "border-black/10 bg-gray-50 text-gray-600"
-        }`}>
-          The Polyx launchpad is live on <span className="font-semibold">{LAUNCHPAD_CLUSTER}</span> only
-          right now, so anything you launch here is a test coin with no real value.
-        </div>
-      )}
       {!configured && (
         <div className="rounded-xl border border-[#D4785A]/30 bg-[#D4785A]/5 px-3.5 py-2.5 text-sm text-[#D4785A]">
           Launching is not switched on yet. It needs an IPFS key (PINATA_JWT) on the server.
@@ -152,9 +139,6 @@ export default function LaunchPage() {
           <Check className="h-12 w-12 mx-auto text-up" />
           <div>
             <p className="text-lg font-semibold">{name} is live</p>
-            <p className={`mt-1 text-sm ${isDark ? "text-white/50" : "text-gray-500"}`}>
-              ${symbol.toUpperCase()} is trading on its bonding curve now
-            </p>
           </div>
 
           <button
@@ -201,7 +185,6 @@ export default function LaunchPage() {
               ) : (
                 <>
                   <Upload className="h-5 w-5" />
-                  <span className="text-[10px]">Image</span>
                 </>
               )}
             </button>
@@ -219,7 +202,7 @@ export default function LaunchPage() {
               </div>
               <div>
                 <label className={label}>Ticker</label>
-                <input value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} maxLength={10} placeholder="COIN" className={`${input} font-mono`} />
+                <input value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} maxLength={10} placeholder="COIN" className={input} />
               </div>
             </div>
           </div>
@@ -252,12 +235,7 @@ export default function LaunchPage() {
           </div>
 
           <div>
-            <div className="flex items-baseline justify-between">
-              <label className={label}>Creator fee (%)</label>
-              <span className={`text-[10px] ${isDark ? "text-white/30" : "text-gray-400"}`}>
-                your cut of every trade, max {MAX_CREATOR_FEE_BPS / 100}%
-              </span>
-            </div>
+                          <label className={label}>Creator fee (%, max {MAX_CREATOR_FEE_BPS / 100})</label>
             <input
               type="number"
               min={0}
@@ -265,21 +243,12 @@ export default function LaunchPage() {
               step={0.1}
               value={creatorFee}
               onChange={(e) => setCreatorFee(e.target.value)}
-              className={`${input} font-mono`}
+              className={input}
             />
-            <p className={`mt-1 text-[10px] ${isDark ? "text-white/30" : "text-gray-400"}`}>
-              Paid straight to your wallet on every buy and sell, on the curve and
-              after it graduates. Fixed at launch, so set it now or leave it at 0.
-            </p>
           </div>
 
           <div>
-            <div className="flex items-baseline justify-between">
-              <label className={label}>Initial buy (SOL)</label>
-              <span className={`text-[10px] ${isDark ? "text-white/30" : "text-gray-400"}`}>
-                your first buy on the fresh curve, 0 is fine
-              </span>
-            </div>
+                          <label className={label}>Initial buy (SOL)</label>
             <input
               type="number"
               min={0}
@@ -287,7 +256,7 @@ export default function LaunchPage() {
               step={0.05}
               value={devBuy}
               onChange={(e) => setDevBuy(e.target.value)}
-              className={`${input} font-mono`}
+              className={input}
             />
           </div>
 
@@ -309,11 +278,6 @@ export default function LaunchPage() {
             )}
           </button>
 
-          <p className={`text-[11px] leading-relaxed ${isDark ? "text-white/30" : "text-gray-400"}`}>
-            Creates a real Token-2022 mint on the Polyx bonding curve, not pump.fun. The protocol
-            charges 0: you pay only Solana network fees and account rent (~0.02 SOL) plus your
-            initial buy. Any creator fee you set goes to your wallet, never to us.
-          </p>
         </div>
       )}
     </div>

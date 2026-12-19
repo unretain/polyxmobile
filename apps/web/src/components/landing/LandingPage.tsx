@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { ChevronRight } from "lucide-react";
@@ -9,9 +9,12 @@ import { useThemeStore } from "@/stores/themeStore";
 import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { TrendingList } from "@/components/trending/TrendingList";
+import { PolyxCoinPanel } from "@/components/landing/PolyxCoinPanel";
 import { MiniCandlestickChart } from "@/components/charts/MiniCandlestickChart";
 import { PriceTicker } from "@/components/layout/PriceTicker";
 import type { OHLCV } from "@/stores/pulseStore";
+import { MAJORS, type MajorQuote } from "@/lib/majors";
+import { feel } from "@/lib/feel";
 
 // Background component with theme support
 function StarBackground({ isDark }: { isDark: boolean }) {
@@ -24,77 +27,126 @@ function StarBackground({ isDark }: { isDark: boolean }) {
 }
 
 // ---------------------------------------------------------------------------
-// Majors tab, SOL chart + big-cap rows
+// Majors tab: chart on top, rows below. Hold a row (hover on desktop) to put
+// its chart up top; a tap opens the coin. Data is CoinGecko's free API.
 // ---------------------------------------------------------------------------
 
-const MAJORS = [
-  { address: "So11111111111111111111111111111111111111112", symbol: "SOL", name: "Solana", logo: "/solana-logo.png" },
-  { address: "7vfCXTUXx5WJV5JADk17DUJ4ksgau7utNKj4b963voxs", symbol: "ETH", name: "Ethereum (Wormhole)", logo: "https://raw.githubusercontent.com/trustwallet/assets/master/blockchains/ethereum/info/logo.png" },
-] as const;
+// Two decimals for anything over a dollar; significant digits below (BONK is ~$0.000002).
+const fmtUsd = (p: number) =>
+  p >= 1
+    ? `$${p.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+    : `$${p.toPrecision(4)}`;
 
-interface MajorQuote { price: number | null; change24h: number | null; }
+const HOLD_MS = 220;
 
 function MajorsPanel({ isDark, onOpen }: { isDark: boolean; onOpen: (address: string) => void }) {
-  const [candles, setCandles] = useState<OHLCV[]>([]);
+  const [selected, setSelected] = useState<string>("SOL");
+  const [candles, setCandles] = useState<Record<string, OHLCV[]>>({});
   const [quotes, setQuotes] = useState<Record<string, MajorQuote>>({});
+  const requested = useRef<Set<string>>(new Set());
+  const hold = useRef<{ timer: ReturnType<typeof setTimeout> | null; x: number; y: number; fired: boolean }>({
+    timer: null, x: 0, y: 0, fired: false,
+  });
 
-  // SOL chart, one fetch, 15m bars.
   useEffect(() => {
-    fetch(`/api/tokens/${MAJORS[0].address}/ohlcv?timeframe=15m&limit=64`)
-      .then((r) => r.json())
-      .then((d) => { if (Array.isArray(d)) setCandles(d); })
-      .catch(() => {});
-    for (const m of MAJORS) {
-      fetch(`/api/tokens/${m.address}`)
+    let alive = true;
+    const load = () =>
+      fetch("/api/majors")
         .then((r) => r.json())
-        .then((d) => setQuotes((q) => ({
-          ...q,
-          [m.symbol]: { price: d?.price ?? null, change24h: typeof d?.priceChange24h === "number" ? d.priceChange24h : null },
-        })))
+        .then((d: MajorQuote[]) => {
+          if (alive && Array.isArray(d)) setQuotes(Object.fromEntries(d.map((q) => [q.symbol, q])));
+        })
         .catch(() => {});
-    }
+    load();
+    const t = setInterval(load, 60_000);
+    return () => { alive = false; clearInterval(t); };
   }, []);
 
+  // Candles per coin, fetched the first time it is shown and kept.
+  useEffect(() => {
+    if (requested.current.has(selected)) return;
+    requested.current.add(selected);
+    fetch(`/api/majors/${selected}/ohlc`)
+      .then((r) => r.json())
+      .then((d) => setCandles((c) => ({ ...c, [selected]: Array.isArray(d) ? d : [] })))
+      .catch(() => setCandles((c) => ({ ...c, [selected]: [] })));
+  }, [selected]);
+
+  const clearHold = () => {
+    if (hold.current.timer) clearTimeout(hold.current.timer);
+    hold.current.timer = null;
+  };
+
+  const sel = MAJORS.find((m) => m.symbol === selected) ?? MAJORS[0];
+  const sq = quotes[sel.symbol];
+  const data = candles[sel.symbol];
+
   return (
-    <div className={`rounded-2xl border overflow-hidden ${isDark ? 'border-white/10 bg-white/[0.04]' : 'border-black/10 bg-white'}`}>
-      {/* SOL chart */}
-      <div className={`px-4 pt-3 pb-1 flex items-baseline justify-between`}>
-        <span className={`text-[11px] font-semibold uppercase tracking-[0.14em] ${isDark ? 'text-white/70' : 'text-black/60'}`}>SOL</span>
+    <div className={`flex-1 min-h-0 flex flex-col rounded-2xl border overflow-hidden ${isDark ? 'border-white/10 bg-white/[0.04]' : 'border-black/10 bg-white'}`}>
+      <div className="shrink-0 px-4 pt-3 pb-1 flex items-baseline justify-between">
+        <span className={`text-sm font-semibold ${isDark ? 'text-white/80' : 'text-black/70'}`}>{sel.symbol}</span>
         <span className="text-sm font-mono">
-          {quotes.SOL?.price != null ? `$${quotes.SOL.price.toFixed(2)}` : "…"}
-          {quotes.SOL?.change24h != null && (
-            <span className={`ml-2 text-xs ${quotes.SOL.change24h >= 0 ? 'text-up' : 'text-down'}`}>
-              {quotes.SOL.change24h >= 0 ? '+' : ''}{quotes.SOL.change24h.toFixed(2)}%
+          {sq?.price != null ? fmtUsd(sq.price) : "…"}
+          {sq?.change24h != null && (
+            <span className={`ml-2 text-xs ${sq.change24h >= 0 ? 'text-up' : 'text-down'}`}>
+              {sq.change24h >= 0 ? '+' : ''}{sq.change24h.toFixed(2)}%
             </span>
           )}
         </span>
       </div>
-      <div className="h-48 px-2">
-        <MiniCandlestickChart data={candles} isLoading={candles.length === 0} />
+      <div className="h-44 shrink-0 px-2">
+        <MiniCandlestickChart data={data ?? []} isLoading={!data} />
       </div>
 
-      {/* Major rows */}
-      <div className={`border-t p-1.5 ${isDark ? 'border-white/10' : 'border-black/10'}`}>
+      <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain border-t p-1.5 ${isDark ? 'border-white/10' : 'border-black/10'}`}>
         {MAJORS.map((m) => {
           const q = quotes[m.symbol];
           const positive = (q?.change24h ?? 0) >= 0;
+          const active = m.symbol === selected;
           return (
             <button
               key={m.symbol}
-              onClick={() => onOpen(m.address)}
-              className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl text-left transition-colors ${
-                isDark ? 'hover:bg-white/5' : 'hover:bg-black/[0.04]'
+              onPointerEnter={(e) => { if (e.pointerType === "mouse") setSelected(m.symbol); }}
+              onPointerDown={(e) => {
+                if (e.pointerType === "mouse") return;
+                hold.current.fired = false;
+                hold.current.x = e.clientX;
+                hold.current.y = e.clientY;
+                clearHold();
+                hold.current.timer = setTimeout(() => {
+                  hold.current.fired = true;
+                  setSelected(m.symbol);
+                  feel("press");
+                }, HOLD_MS);
+              }}
+              onPointerMove={(e) => {
+                // Finger moved: that is a scroll, not a hold.
+                if (Math.abs(e.clientX - hold.current.x) > 8 || Math.abs(e.clientY - hold.current.y) > 8) clearHold();
+              }}
+              onPointerUp={clearHold}
+              onPointerCancel={clearHold}
+              onPointerLeave={clearHold}
+              onContextMenu={(e) => e.preventDefault()}
+              onClick={() => {
+                if (hold.current.fired) { hold.current.fired = false; return; }
+                onOpen(m.address);
+              }}
+              style={{ WebkitTouchCallout: "none" }}
+              className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl text-left select-none transition-colors ${
+                active
+                  ? isDark ? 'bg-white/[0.06]' : 'bg-black/[0.04]'
+                  : isDark ? 'hover:bg-white/5' : 'hover:bg-black/[0.04]'
               }`}
             >
               <div className="relative h-8 w-8 shrink-0 overflow-hidden rounded-full">
                 <Image src={m.logo} alt={m.symbol} fill className="object-cover" unoptimized />
               </div>
-              <div className="flex-1 min-w-0">
+              <div className="flex-1 min-w-0 flex items-baseline">
                 <span className={`font-semibold text-sm ${isDark ? 'text-white' : 'text-gray-900'}`}>{m.symbol}</span>
-                <span className={`ml-2 text-xs ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{m.name}</span>
+                <span className={`ml-2 text-xs truncate ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{m.name}</span>
               </div>
               <span className={`text-sm font-mono ${isDark ? 'text-white/80' : 'text-gray-800'}`}>
-                {q?.price != null ? `$${q.price >= 100 ? q.price.toFixed(2) : q.price.toFixed(4)}` : "…"}
+                {q?.price != null ? fmtUsd(q.price) : "…"}
               </span>
               <span className={`w-16 text-right text-xs font-mono tabular-nums ${positive ? 'text-up' : 'text-down'}`}>
                 {q?.change24h != null ? `${positive ? '+' : ''}${q.change24h.toFixed(1)}%` : ""}
@@ -113,7 +165,7 @@ export function LandingPage() {
   const router = useRouter();
   const { wallet, _hasHydrated } = useMobileWalletStore();
   const [isWalletOnboardingOpen, setIsWalletOnboardingOpen] = useState(false);
-  const [tab, setTab] = useState<"trending" | "majors">("trending");
+  const [tab, setTab] = useState<"polyx" | "trending" | "majors">("polyx");
 
   // Auto-show wallet onboarding on first load if no wallet (after hydration)
   useEffect(() => {
@@ -131,12 +183,13 @@ export function LandingPage() {
   };
 
   return (
-    <div className={`min-h-screen overflow-x-hidden transition-colors duration-300 ${isDark ? 'text-white' : 'text-black'}`}>
+    <div className={`h-[100dvh] flex flex-col overflow-hidden transition-colors duration-300 ${isDark ? 'text-white' : 'text-black'}`}>
       <StarBackground isDark={isDark} />
       <MobileHeader />
 
-      <main className="relative z-10 pt-20 md:pt-24 pb-10 px-4 md:px-8">
-        <div className="max-w-3xl mx-auto">
+      {/* One screen tall: the active panel stretches down to the footer. */}
+      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto flex flex-col pt-20 md:pt-24 pb-4 px-4 md:px-8">
+        <div className="max-w-3xl w-full mx-auto flex-1 min-h-0 flex flex-col">
           {/* Brand + tabs on one line */}
           <div className="mb-4 px-1 flex items-center justify-between">
             <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
@@ -147,33 +200,37 @@ export function LandingPage() {
             <div className={`flex items-center p-0.5 rounded-xl border ${
               isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
             }`}>
-              {(["trending", "majors"] as const).map((t) => (
+              {(["polyx", "trending", "majors"] as const).map((t) => (
                 <button
                   key={t}
                   onClick={() => setTab(t)}
-                  className={`px-3 py-1.5 rounded-[10px] text-xs font-medium capitalize transition-colors ${
+                  className={`px-3 py-1.5 rounded-[10px] text-xs font-medium transition-colors ${
                     tab === t
                       ? 'bg-[#D4785A]/15 text-[#D4785A]'
                       : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
                   }`}
                 >
-                  {t}
+                  {t === "polyx" ? "$POLYX" : t === "trending" ? "Trending" : "Majors"}
                 </button>
               ))}
             </div>
           </div>
 
-          {tab === "trending" ? (
-            <TrendingList heightClass="h-[60dvh]" />
-          ) : (
-            <MajorsPanel isDark={isDark} onOpen={openToken} />
-          )}
+          <div className={`flex-1 flex flex-col ${tab !== "polyx" ? "min-h-0" : ""}`}>
+            {tab === "polyx" ? (
+              <PolyxCoinPanel isDark={isDark} />
+            ) : tab === "trending" ? (
+              <TrendingList fill />
+            ) : (
+              <MajorsPanel isDark={isDark} onOpen={openToken} />
+            )}
+          </div>
 
           {/* New users: one quiet entry point */}
           {_hasHydrated && !wallet && (
             <button
               onClick={() => setIsWalletOnboardingOpen(true)}
-              className="mt-4 w-full py-3 rounded-xl text-sm font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors"
+              className="mt-4 shrink-0 w-full py-3 rounded-xl text-sm font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors"
             >
               Create a wallet to start trading
             </button>
@@ -181,27 +238,26 @@ export function LandingPage() {
         </div>
       </main>
 
-      {/* Footer */}
-      <footer className={`relative z-10 border-t py-4 px-4 md:px-8 ${isDark ? 'border-white/5' : 'border-black/10'}`}>
-        <div className="max-w-3xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3">
+      {/* Footer: one row. Ticker takes the slack and scrolls; links stay pinned right. */}
+      <footer className={`relative z-10 border-t px-4 md:px-8 ${isDark ? 'border-white/5' : 'border-black/10'}`}>
+        <div className={`max-w-3xl mx-auto h-11 flex items-center gap-4 text-xs ${isDark ? 'text-white/40' : 'text-black/40'}`}>
           <a
             href="https://x.com/solana"
             target="_blank"
             rel="noopener noreferrer"
-            className={`flex items-center gap-1.5 text-xs transition-colors ${isDark ? 'text-white/40 hover:text-white/60' : 'text-black/40 hover:text-black/60'}`}
+            className={`hidden sm:flex items-center gap-1.5 shrink-0 transition-colors ${isDark ? 'hover:text-white/60' : 'hover:text-black/60'}`}
           >
             <span>Backed by</span>
             <Image src="/solana-logo.png" alt="Solana" width={14} height={14} className="rounded-sm" />
             <span className={isDark ? 'text-white/60' : 'text-black/60'}>Solana</span>
           </a>
-
-          <div className={`flex items-center gap-4 text-xs ${isDark ? 'text-white/40' : 'text-black/40'}`}>
+          <div className="flex-1 min-w-0">
+            <PriceTicker isDark={isDark} />
+          </div>
+          <div className="flex items-center gap-3 shrink-0">
             <a href="/privacy" className={`transition-colors ${isDark ? 'hover:text-white' : 'hover:text-black'}`}>Privacy</a>
             <a href="/tos" className={`transition-colors ${isDark ? 'hover:text-white' : 'hover:text-black'}`}>Terms</a>
           </div>
-        </div>
-        <div className="max-w-3xl mx-auto mt-3 flex justify-center">
-          <PriceTicker isDark={isDark} />
         </div>
       </footer>
 

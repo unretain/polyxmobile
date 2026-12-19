@@ -101,9 +101,6 @@ export function WalletTracker({ isDark }: { isDark: boolean }) {
               </button>
             </div>
 
-            <p className={`text-xs mb-3 ${isDark ? "text-white/40" : "text-gray-500"}`}>
-              Get an in-app alert whenever a tracked wallet buys or sells on pump.fun.
-            </p>
 
             <div className="flex gap-2 mb-2">
               <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Wallet address" className={cn(input, "flex-[2] font-mono")} />

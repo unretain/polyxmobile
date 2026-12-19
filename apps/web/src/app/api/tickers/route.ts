@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { cachedUpstream } from "@/lib/upstreamCache";
 
 const COINS = [
   { id: "bitcoin", symbol: "BTC", logo: "https://assets.coingecko.com/coins/images/1/small/bitcoin.png" },
@@ -14,18 +15,21 @@ export interface Ticker {
   change24h: number | null;
 }
 
-// One upstream call per minute at most, shared by every visitor.
-export const revalidate = 60;
+// Never baked at build time; one upstream call per minute per server, and the
+// last good answer if CoinGecko is having a bad minute.
+export const dynamic = "force-dynamic";
 
 export async function GET() {
-  let data: Record<string, { usd?: number; usd_24h_change?: number }> = {};
-  try {
-    const res = await fetch(
-      `https://api.coingecko.com/api/v3/simple/price?ids=${COINS.map((c) => c.id).join(",")}&vs_currencies=usd&include_24hr_change=true`,
-      { next: { revalidate: 60 }, headers: { accept: "application/json" } }
-    );
-    if (res.ok) data = await res.json();
-  } catch {}
+  const data =
+    (await cachedUpstream<Record<string, { usd?: number; usd_24h_change?: number }>>("tickers", 60_000, async () => {
+      const res = await fetch(
+        `https://api.coingecko.com/api/v3/simple/price?ids=${COINS.map((c) => c.id).join(",")}&vs_currencies=usd&include_24hr_change=true`,
+        { cache: "no-store", headers: { accept: "application/json" }, signal: AbortSignal.timeout(8000) }
+      );
+      if (!res.ok) return null;
+      const json = await res.json();
+      return json && typeof json === "object" && Object.keys(json).length ? json : null;
+    })) ?? {};
 
   const tickers: Ticker[] = COINS.map((c) => ({
     symbol: c.symbol,
