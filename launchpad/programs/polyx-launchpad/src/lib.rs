@@ -175,12 +175,45 @@ pub mod polyx_launchpad {
              c.creator_fee_bps)
         };
 
-        let fee = fee_of(sol_in, fee_bps)?;
-        let curve_in = sub(sol_in, fee)?;
-        require!(curve_in > 0, LaunchpadError::ZeroAmount);
+        let fee0 = fee_of(sol_in, fee_bps)?;
+        let curve_in0 = sub(sol_in, fee0)?;
+        require!(curve_in0 > 0, LaunchpadError::ZeroAmount);
 
-        let token_out = curve::tokens_out_for_sol_in(curve_in, v_sol, v_tok, r_tok)
+        let token_out0 = curve::tokens_out_for_sol_in(curve_in0, v_sol, v_tok, r_tok)
             .ok_or(LaunchpadError::MathOverflow)?;
+        require!(token_out0 > 0, LaunchpadError::InsufficientReserves);
+
+        // Last-buyer protection. tokens_out caps its output at the curve's remaining
+        // reserve, so an order that asks for more than is left used to pay the full
+        // sol_in while receiving only what remained — the overspend vanished into the
+        // migration pool. When the order fills the curve, charge only what those last
+        // tokens actually cost: find the SOL that buys exactly the remainder, then
+        // re-gross the fee onto it so the creator's cut stays the same bps of what the
+        // buyer really pays. total_paid <= sol_in always, so nobody is overcharged.
+        let (curve_in, fee, token_out, total_paid) = if token_out0 >= r_tok {
+            // Smallest SOL that buys the whole remaining reserve, rounded UP so the
+            // curve is never short and the last tokens sell out exactly (reserve -> 0,
+            // which is what triggers graduation). If the buyer sent less than this,
+            // fall back to what they sent — a partial fill, not an overcharge.
+            let needed = curve::sol_to_buy_all(v_sol, v_tok, r_tok)
+                .ok_or(LaunchpadError::MathOverflow)?;
+            let c_in = needed.min(curve_in0);
+            require!(c_in > 0, LaunchpadError::ZeroAmount);
+            let t_out = curve::tokens_out_for_sol_in(c_in, v_sol, v_tok, r_tok)
+                .ok_or(LaunchpadError::MathOverflow)?;
+            let total = if fee_bps == 0 {
+                c_in
+            } else {
+                let denom = (BPS_DENOM as u128) - (fee_bps as u128);
+                let num = (c_in as u128).checked_mul(BPS_DENOM).ok_or(LaunchpadError::MathOverflow)?;
+                let t = num.checked_add(denom - 1).and_then(|v| v.checked_div(denom))
+                    .ok_or(LaunchpadError::MathOverflow)?;
+                u64::try_from(t).map_err(|_| LaunchpadError::MathOverflow)?.min(sol_in)
+            };
+            (c_in, sub(total, c_in)?, t_out, total)
+        } else {
+            (curve_in0, fee0, token_out0, sol_in)
+        };
         require!(token_out > 0, LaunchpadError::InsufficientReserves);
         require!(token_out >= min_token_out, LaunchpadError::SlippageExceeded);
 
@@ -192,7 +225,7 @@ pub mod polyx_launchpad {
                     to: ctx.accounts.bonding_curve.to_account_info(),
                 },
             ),
-            sol_in,
+            total_paid,
         )?;
         if fee > 0 {
             **ctx.accounts.bonding_curve.to_account_info().try_borrow_mut_lamports()? -= fee;
@@ -237,7 +270,7 @@ pub mod polyx_launchpad {
         }
         emit!(Traded {
             mint: mint_key, user: user_key, is_buy: true,
-            sol_amount: sol_in, token_amount: token_out, creator_fee: fee,
+            sol_amount: total_paid, token_amount: token_out, creator_fee: fee,
             virtual_sol_reserves: vsr, virtual_token_reserves: vtr,
         });
         Ok(())
@@ -667,7 +700,9 @@ pub mod curve {
         if sol_in == 0 { return Some(0); }
         let k = (virtual_sol as u128).checked_mul(virtual_token as u128)?;
         let new_virtual_sol = (virtual_sol as u128).checked_add(sol_in as u128)?;
-        let new_virtual_token = k.checked_div(new_virtual_sol)?;
+        // Round the remaining token reserve UP so the tokens handed out round DOWN:
+        // a sub-unit of rounding error stays with the curve, never the buyer.
+        let new_virtual_token = k.checked_add(new_virtual_sol - 1)?.checked_div(new_virtual_sol)?;
         let mut tokens_out = (virtual_token as u128).checked_sub(new_virtual_token)?;
         let real_token = real_token as u128;
         if tokens_out > real_token { tokens_out = real_token; }
@@ -677,6 +712,8 @@ pub mod curve {
     /// Lamports needed to drain `real_token` from the curve: the point at
     /// which the curve has sold its whole allocation. Inverting
     /// tokens_out = vTok - k/(vSol + x) gives x = k/(vTok - real_token) - vSol.
+    /// Floors — undershoots by at most dust, which is what keeps the graduation
+    /// threshold reachable at the top of the accepted band.
     pub fn sol_to_sell_out(virtual_sol: u64, virtual_token: u64, real_token: u64) -> Option<u64> {
         let k = (virtual_sol as u128).checked_mul(virtual_token as u128)?;
         let left = (virtual_token as u128).checked_sub(real_token as u128)?;
@@ -684,11 +721,25 @@ pub mod curve {
         u64::try_from(k.checked_div(left)?.checked_sub(virtual_sol as u128)?).ok()
     }
 
+    /// The same inversion as `sol_to_sell_out`, but CEILED: the smallest number of
+    /// lamports whose `tokens_out` reaches the entire `real_token` reserve. The
+    /// buy handler charges this when an order would overfill the curve, so the last
+    /// tokens sell out exactly (reserve -> 0) and the curve is never left short.
+    pub fn sol_to_buy_all(virtual_sol: u64, virtual_token: u64, real_token: u64) -> Option<u64> {
+        let k = (virtual_sol as u128).checked_mul(virtual_token as u128)?;
+        let left = (virtual_token as u128).checked_sub(real_token as u128)?;
+        if left == 0 { return None; }
+        let ceil = k.checked_add(left - 1)?.checked_div(left)?;
+        u64::try_from(ceil.checked_sub(virtual_sol as u128)?).ok()
+    }
+
     pub fn sol_out_for_tokens_in(token_in: u64, virtual_sol: u64, virtual_token: u64, real_sol: u64) -> Option<u64> {
         if token_in == 0 { return Some(0); }
         let k = (virtual_sol as u128).checked_mul(virtual_token as u128)?;
         let new_virtual_token = (virtual_token as u128).checked_add(token_in as u128)?;
-        let new_virtual_sol = k.checked_div(new_virtual_token)?;
+        // Round the remaining SOL reserve UP so the SOL paid out rounds DOWN: the
+        // curve keeps any sub-lamport of rounding error rather than the seller.
+        let new_virtual_sol = k.checked_add(new_virtual_token - 1)?.checked_div(new_virtual_token)?;
         let mut sol_out = (virtual_sol as u128).checked_sub(new_virtual_sol)?;
         let real_sol = real_sol as u128;
         if sol_out > real_sol { sol_out = real_sol; }
@@ -733,6 +784,41 @@ pub mod curve {
             let tok = tokens_out_for_sol_in(sol_in, V_SOL, V_TOK, R_TOK).unwrap();
             let back = sol_out_for_tokens_in(tok, V_SOL + sol_in, V_TOK - tok, sol_in).unwrap();
             assert!(back <= sol_in);
+        }
+
+        #[test]
+        fn quotes_round_against_the_trader() {
+            // The curve must never pay out more than the exact-math amount: buying
+            // yields no more tokens, selling no more SOL, than infinite precision.
+            let sol_in = 1_234_567u64;
+            let tok = tokens_out_for_sol_in(sol_in, V_SOL, V_TOK, R_TOK).unwrap();
+            let k = V_SOL as u128 * V_TOK as u128;
+            let exact_tok = V_TOK as u128 - k / (V_SOL as u128 + sol_in as u128);
+            assert!(tok as u128 <= exact_tok, "buy handed out a rounding unit to the trader");
+
+            let token_in = 9_876_543u64;
+            let sol = sol_out_for_tokens_in(token_in, V_SOL, V_TOK, R_TOK).unwrap();
+            let exact_sol = V_SOL as u128 - k / (V_TOK as u128 + token_in as u128);
+            assert!(sol as u128 <= exact_sol, "sell paid a rounding unit to the trader");
+        }
+
+        #[test]
+        fn overfilling_the_curve_costs_only_what_is_left() {
+            // The fix for the last-buyer overcharge: no matter how much SOL is thrown
+            // at a nearly-exhausted curve, the lamports that buy the whole remaining
+            // reserve are sol_to_buy_all(..) — the `buy` handler charges that, not the
+            // full send, so the surplus is never pocketed.
+            let needed = sol_to_buy_all(V_SOL, V_TOK, R_TOK).unwrap();
+            // Spending far more than `needed` still can't pull out more than R_TOK.
+            let got = tokens_out_for_sol_in(needed.saturating_mul(1000), V_SOL, V_TOK, R_TOK).unwrap();
+            assert_eq!(got, R_TOK, "an overspend must fill exactly the reserve");
+            // `needed` lamports fill the reserve EXACTLY — no dust left unsold, so the
+            // curve reaches zero and graduates, while the buyer pays no overspend.
+            let at_needed = tokens_out_for_sol_in(needed, V_SOL, V_TOK, R_TOK).unwrap();
+            assert_eq!(at_needed, R_TOK, "needed must sell the reserve out to zero");
+            // One lamport less must NOT reach the full reserve (needed is minimal).
+            let under = tokens_out_for_sol_in(needed - 1, V_SOL, V_TOK, R_TOK).unwrap();
+            assert!(under < R_TOK, "needed should be the smallest amount that fills it");
         }
     }
 }

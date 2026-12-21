@@ -120,7 +120,10 @@ export function quoteTokensOut(solIn: number, c: CurveState): number {
   if (sIn <= BigInt(0)) return 0;
   const k = c.virtualSolReserves * c.virtualTokenReserves;
   const newSol = c.virtualSolReserves + sIn;
-  const newTok = k / newSol;
+  // Match the program: round the remaining reserve up so the quote rounds down.
+  // A client that rounded the other way would show a token figure the curve will
+  // not actually pay, so every buy would look like it slipped by one unit.
+  const newTok = (k + newSol - BigInt(1)) / newSol;
   let out = c.virtualTokenReserves - newTok;
   if (out > c.realTokenReserves) out = c.realTokenReserves;
   return Number(out) / 10 ** DECIMALS;
