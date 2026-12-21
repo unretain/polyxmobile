@@ -10,6 +10,14 @@ import { tokenPnl } from "@/lib/portfolio";
 import { imgSrc } from "@/lib/imgSrc";
 import { formatNumber, shortenAddress, cn } from "@/lib/utils";
 import {
+  getLaunchedCoins,
+  claimAll,
+  claimableSol,
+  hasClaimable,
+  type LaunchedCoin,
+} from "@/lib/launchedCoins";
+import Link from "next/link";
+import {
   ChevronLeft,
   ChevronRight,
   TrendingUp,
@@ -193,7 +201,7 @@ export default function PortfolioPage() {
   const [serverData, setServerData] = useState<PnLData | null>(null);
   const [market, setMarket] = useState<Map<string, MarketInfo>>(new Map());
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"overview" | "positions">("overview");
+  const [activeTab, setActiveTab] = useState<"overview" | "positions" | "launched">("overview");
 
   // Share card state
   const [showShareModal, setShowShareModal] = useState(false);
@@ -549,9 +557,22 @@ export default function PortfolioPage() {
             >
               Positions
             </button>
+            <button
+              onClick={() => setActiveTab("launched")}
+              className={cn(
+                "flex-1 py-2 text-sm font-medium rounded-lg transition-colors",
+                activeTab === "launched"
+                  ? isDark ? "bg-white/20 text-white" : "bg-black/10 text-black"
+                  : isDark ? "text-white/50" : "text-gray-400"
+              )}
+            >
+              Launched
+            </button>
           </div>
 
-          {isLoading ? (
+          {activeTab === "launched" ? (
+            <LaunchedSection isDark={isDark} />
+          ) : isLoading ? (
             <div className="flex items-center justify-center py-20">
               <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4785A] border-t-transparent" />
             </div>
@@ -1119,5 +1140,167 @@ function PositionCard({ position, isDark }: { position: Position; isDark: boolea
         </div>
       </div>
     </div>
+  );
+}
+
+// Launched coins: every coin this wallet created on the Polyx launchpad, with the
+// creator fees it is owed (curve + graduated pool) and one button to claim them all.
+function LaunchedSection({ isDark }: { isDark: boolean }) {
+  const owner = useMobileWalletStore((s) => s.wallet?.publicKey);
+  const [coins, setCoins] = useState<LaunchedCoin[] | null>(null);
+  const [claiming, setClaiming] = useState(false);
+  const [error, setError] = useState("");
+  const reqId = useRef(0);
+
+  const load = useCallback(async () => {
+    const id = ++reqId.current;
+    if (!owner) { setCoins([]); return; }
+    try {
+      const list = await getLaunchedCoins(owner);
+      if (id === reqId.current) setCoins(list);
+    } catch {
+      if (id === reqId.current) setCoins((prev) => prev ?? []);
+    }
+  }, [owner]);
+
+  useEffect(() => {
+    setCoins(null);
+    load();
+    const t = setInterval(load, 20000);
+    return () => clearInterval(t);
+  }, [load]);
+
+  const total = useMemo(() => (coins || []).reduce((s, c) => s + claimableSol(c), 0), [coins]);
+  const canClaim = !!coins?.some(hasClaimable);
+
+  const onClaimAll = async () => {
+    if (!coins || !canClaim || claiming) return;
+    setError("");
+    setClaiming(true);
+    try {
+      const mnemonic = await useMobileWalletStore.getState().getMnemonic();
+      if (!mnemonic) throw new Error("Wallet locked");
+      await claimAll(mnemonic, coins);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Claim failed");
+    } finally {
+      await load();
+      setClaiming(false);
+    }
+  };
+
+  return (
+    <div>
+      <div className="flex items-center justify-between mb-3 gap-2">
+        <h3 className={`text-sm font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>
+          Launched ({coins?.length || 0})
+        </h3>
+        <div className="flex items-center gap-2">
+          <span className={`text-sm font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>
+            {total.toFixed(4)} SOL
+          </span>
+          <button
+            onClick={onClaimAll}
+            disabled={!canClaim || claiming}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4785A] text-white text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {claiming && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+            Claim all
+          </button>
+        </div>
+      </div>
+
+      {error && (
+        <div className="mb-3 text-xs text-down bg-down/10 border border-down/20 rounded-xl px-3 py-2">{error}</div>
+      )}
+
+      {coins === null ? (
+        <div className="flex items-center justify-center py-20">
+          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4785A] border-t-transparent" />
+        </div>
+      ) : coins.length === 0 ? (
+        <p className={`text-xs text-center py-4 ${isDark ? "text-white/40" : "text-gray-400"}`}>
+          No launched coins
+        </p>
+      ) : (
+        <div className="space-y-2">
+          {coins.map((c) => (
+            <LaunchedRow key={c.mint} coin={c} isDark={isDark} />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function LaunchedRow({ coin, isDark }: { coin: LaunchedCoin; isDark: boolean }) {
+  const [imgFailed, setImgFailed] = useState(false);
+  useEffect(() => { setImgFailed(false); }, [coin.image]);
+  const label = coin.symbol || shortenAddress(coin.mint, 4);
+  const sol = claimableSol(coin);
+  const tokens = Number(coin.poolTokenFees) / 10 ** coin.decimals;
+
+  return (
+    <Link
+      href={`/token/${coin.mint}?source=pulse`}
+      className={`block p-3 rounded-xl border transition-colors ${isDark ? "bg-white/5 border-white/10 hover:bg-white/10" : "bg-white border-gray-200 hover:bg-gray-50"}`}
+    >
+      <div className="flex items-center gap-3">
+        <div className="w-10 h-10 rounded-full overflow-hidden bg-white/10 flex-shrink-0">
+          {coin.image && !imgFailed ? (
+            <Image
+              src={imgSrc(coin.image)!}
+              alt={label}
+              width={40}
+              height={40}
+              unoptimized
+              onError={() => setImgFailed(true)}
+              className="w-full h-full object-cover"
+            />
+          ) : (
+            <div className="w-full h-full flex items-center justify-center text-xs font-bold text-white/50">
+              {label.slice(0, 2)}
+            </div>
+          )}
+        </div>
+
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-2">
+            <span className={`font-semibold text-sm truncate ${isDark ? "text-white" : "text-gray-900"}`}>
+              {label}
+            </span>
+            <span
+              className={cn(
+                "px-1.5 py-0.5 rounded text-[10px] font-medium flex-shrink-0",
+                coin.graduated
+                  ? "bg-[#D4785A]/15 text-[#D4785A]"
+                  : isDark ? "bg-white/10 text-white/60" : "bg-black/5 text-gray-500"
+              )}
+            >
+              {coin.graduated ? "Graduated" : "Bonding"}
+            </span>
+          </div>
+          {coin.name && (
+            <div className={`text-xs truncate ${isDark ? "text-white/50" : "text-gray-500"}`}>
+              {coin.name}
+            </div>
+          )}
+        </div>
+
+        <div className="text-right flex-shrink-0">
+          <div className={cn(
+            "text-sm font-semibold",
+            sol > 0 ? "text-up" : isDark ? "text-white/40" : "text-gray-400"
+          )}>
+            {sol.toFixed(4)} SOL
+          </div>
+          {tokens > 0 && (
+            <div className={`text-xs ${isDark ? "text-white/40" : "text-gray-400"}`}>
+              {formatNumber(tokens, 2)} {coin.symbol || ""}
+            </div>
+          )}
+        </div>
+      </div>
+    </Link>
   );
 }

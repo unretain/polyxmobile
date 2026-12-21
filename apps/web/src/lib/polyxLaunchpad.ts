@@ -35,6 +35,7 @@ const DISC = {
   create: Buffer.from([24, 30, 200, 40, 5, 28, 7, 119]),
   buy: Buffer.from([102, 6, 61, 18, 1, 218, 235, 234]),
   sell: Buffer.from([51, 230, 133, 164, 1, 127, 131, 173]),
+  claimCurveFees: Buffer.from([67, 48, 233, 11, 25, 119, 172, 15]),
 };
 
 const GLOBAL_SEED = Buffer.from("global");
@@ -50,6 +51,12 @@ export function globalPda(): PublicKey {
 
 export function curvePda(mint: PublicKey): PublicKey {
   return PublicKey.findProgramAddressSync([CURVE_SEED, mint.toBuffer()], LAUNCHPAD_PROGRAM_ID)[0];
+}
+
+/** Anchor's #[event_cpi] authority. create, buy and sell take it, then the
+ *  program itself, as their last two accounts. */
+export function eventAuthorityPda(): PublicKey {
+  return PublicKey.findProgramAddressSync([Buffer.from("__event_authority")], LAUNCHPAD_PROGRAM_ID)[0];
 }
 
 function ata(mint: PublicKey, owner: PublicKey, offCurve = false): PublicKey {
@@ -85,6 +92,8 @@ export interface CurveState {
   tokenTotalSupply: bigint;
   complete: boolean;
   creatorFeeBps: number;
+  /** Creator fees sitting on the curve, withdrawable with claimCurveFees. */
+  creatorFeeAccrued: bigint;
 }
 
 export async function getCurve(mint: string): Promise<CurveState | null> {
@@ -101,6 +110,9 @@ export async function getCurve(mint: string): Promise<CurveState | null> {
     const realTokenReserves = read();
     const realSolReserves = read();
     const tokenTotalSupply = read();
+    // complete(1) creatorFeeBps(2) migrationPrepared(1) bump(1)
+    // graduationSolLamports(8) then creatorFeeAccrued(8) at the tail.
+    const accruedOff = o + 13;
     return {
       mint: mintKey.toBase58(),
       creator: creator.toBase58(),
@@ -108,19 +120,42 @@ export async function getCurve(mint: string): Promise<CurveState | null> {
       realTokenReserves, realSolReserves, tokenTotalSupply,
       complete: d[o] === 1,
       creatorFeeBps: d.readUInt16LE(o + 1),
+      creatorFeeAccrued: d.length >= accruedOff + 8 ? d.readBigUInt64LE(accruedOff) : BigInt(0),
     };
   } catch {
     return null;
   }
 }
 
+const BPS = BigInt(10000);
+const ZERO = BigInt(0);
+const ONE = BigInt(1);
+
+/** ceil(amount * bps / 10000): the program rounds every fee up. */
+export function feeCeil(amount: bigint, bps: number): bigint {
+  if (bps === 0) return ZERO;
+  return (amount * BigInt(bps) + BPS - ONE) / BPS;
+}
+
+/** The program's buy split (pump's): the curve gets floor(sent * 10000 /
+ *  (10000 + bps)) and the fee is bps of that, rounded up, charged on top. */
+export function splitBuy(solIn: bigint, bps: number): { curveIn: bigint; fee: bigint } {
+  let curveIn = (solIn * BPS) / (BPS + BigInt(bps));
+  const fee = feeCeil(curveIn, bps);
+  if (curveIn + fee > solIn) curveIn -= curveIn + fee - solIn;
+  return { curveIn, fee };
+}
+
 export function quoteTokensOut(solIn: number, c: CurveState): number {
   const gross = BigInt(Math.round(solIn * 1e9));
-  const sIn = gross - (gross * BigInt(c.creatorFeeBps)) / BigInt(10000);
-  if (sIn <= BigInt(0)) return 0;
+  const sIn = splitBuy(gross, c.creatorFeeBps).curveIn;
+  if (sIn <= ZERO) return 0;
   const k = c.virtualSolReserves * c.virtualTokenReserves;
   const newSol = c.virtualSolReserves + sIn;
-  const newTok = k / newSol;
+  // Match the program: round the remaining reserve up so the quote rounds down.
+  // A client that rounded the other way would show a token figure the curve will
+  // not actually pay, so every buy would look like it slipped by one unit.
+  const newTok = (k + newSol - BigInt(1)) / newSol;
   let out = c.virtualTokenReserves - newTok;
   if (out > c.realTokenReserves) out = c.realTokenReserves;
   return Number(out) / 10 ** DECIMALS;
@@ -147,6 +182,8 @@ function createIx(
       ro(ASSOCIATED_TOKEN_PROGRAM_ID),
       ro(SystemProgram.programId),
       ro(SYSVAR_RENT_PUBKEY),
+      ro(eventAuthorityPda()),
+      ro(LAUNCHPAD_PROGRAM_ID),
     ],
     data: Buffer.concat([
       DISC.create, borshString(name), borshString(symbol), borshString(uri),
@@ -169,9 +206,11 @@ function tradeIx(
       rw(ata(mint, curve, true)),
       rw(ata(mint, user)),
       sg(user),
-      rw(creator),
+      ro(creator),
       ro(TOKEN_2022_PROGRAM_ID),
       ro(SystemProgram.programId),
+      ro(eventAuthorityPda()),
+      ro(LAUNCHPAD_PROGRAM_ID),
     ],
     data: Buffer.concat([DISC[kind], u64(amount), u64(minOut)]),
   });
@@ -184,6 +223,14 @@ async function sign(connection: Connection, tx: Transaction, signers: Keypair[],
   const sig = await connection.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
   await connection.confirmTransaction(sig, "confirmed");
   return sig;
+}
+
+/** The program refuses a buy with no minimum. Quote it and allow `slippage`
+ *  (0.05 = 5%), never below one base unit. */
+function minTokensFor(solIn: number, c: CurveState, slippage: number): bigint {
+  const quoted = BigInt(Math.floor(quoteTokensOut(solIn, c) * 10 ** DECIMALS));
+  const min = (quoted * BigInt(Math.floor((1 - slippage) * 10000))) / BPS;
+  return min > ZERO ? min : ONE;
 }
 
 const explorer = (sig: string) =>
@@ -211,6 +258,8 @@ export async function launchToken(
 
     if (devBuySol > 0) {
       try {
+        const fresh = await getCurve(mintKp.publicKey.toBase58());
+        if (!fresh) throw new Error("curve not readable after create");
         const userAta = ata(mintKp.publicKey, wallet.publicKey);
         const tx = new Transaction()
           .add(createAssociatedTokenAccountInstruction(
@@ -219,7 +268,7 @@ export async function launchToken(
           ))
           .add(tradeIx(
             "buy", mintKp.publicKey, wallet.publicKey, wallet.publicKey,
-            BigInt(Math.round(devBuySol * 1e9)), BigInt(0)
+            BigInt(Math.round(devBuySol * 1e9)), minTokensFor(devBuySol, fresh, 0.1)
           ));
         await sign(connection, tx, [wallet], wallet.publicKey);
       } catch (e) {
@@ -234,7 +283,7 @@ export async function launchToken(
 }
 
 export async function buyOnCurve(
-  mnemonic: string, mint: string, solIn: number, minTokenOut = 0
+  mnemonic: string, mint: string, solIn: number, minTokenOut?: number, slippage = 0.05
 ): Promise<{ signature: string; explorerUrl: string }> {
   const { secretKey } = deriveKeypairFromMnemonic(mnemonic);
   const wallet = Keypair.fromSecretKey(secretKey);
@@ -255,7 +304,9 @@ export async function buyOnCurve(
     tx.add(tradeIx(
       "buy", mintPk, wallet.publicKey, creator,
       BigInt(Math.round(solIn * 1e9)),
-      BigInt(Math.round(minTokenOut * 10 ** DECIMALS))
+      minTokenOut && minTokenOut > 0
+        ? BigInt(Math.round(minTokenOut * 10 ** DECIMALS))
+        : minTokensFor(solIn, curve, slippage)
     ));
     const sig = await sign(connection, tx, [wallet], wallet.publicKey);
     return { signature: sig, explorerUrl: explorer(sig) };
@@ -281,6 +332,40 @@ export async function sellOnCurve(
     );
     const sig = await sign(connection, tx, [wallet], wallet.publicKey);
     return { signature: sig, explorerUrl: explorer(sig) };
+  } finally {
+    secretKey.fill(0);
+  }
+}
+
+/** Withdraw the creator fees a curve has accrued, to the creator's own wallet.
+ *  The creator signs, so the payout always lands in a live account — trading no
+ *  longer pays the creator directly, which is why a buy/sell can never be frozen
+ *  by the creator's wallet balance. */
+export async function claimCurveFees(
+  mnemonic: string, mint: string
+): Promise<{ signature: string; explorerUrl: string; claimed: number }> {
+  const { secretKey } = deriveKeypairFromMnemonic(mnemonic);
+  const wallet = Keypair.fromSecretKey(secretKey);
+  try {
+    const connection = conn();
+    const mintPk = new PublicKey(mint);
+    const curve = await getCurve(mint);
+    if (!curve) throw new Error("This mint has no Polyx bonding curve.");
+    if (curve.creator !== wallet.publicKey.toBase58()) {
+      throw new Error("Only the coin's creator can claim its fees.");
+    }
+    if (curve.creatorFeeAccrued <= BigInt(0)) throw new Error("No fees to claim yet.");
+    const ix = new TransactionInstruction({
+      programId: LAUNCHPAD_PROGRAM_ID,
+      keys: [rw(curvePda(mintPk)), sg(wallet.publicKey)],
+      data: DISC.claimCurveFees,
+    });
+    const sig = await sign(connection, new Transaction().add(ix), [wallet], wallet.publicKey);
+    return {
+      signature: sig,
+      explorerUrl: explorer(sig),
+      claimed: Number(curve.creatorFeeAccrued) / 1e9,
+    };
   } finally {
     secretKey.fill(0);
   }

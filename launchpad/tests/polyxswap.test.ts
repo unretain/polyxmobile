@@ -2,10 +2,15 @@ import * as anchor from "@coral-xyz/anchor";
 import { PublicKey, Keypair, SystemProgram, LAMPORTS_PER_SOL } from "@solana/web3.js";
 import {
   TOKEN_PROGRAM_ID,
+  TOKEN_2022_PROGRAM_ID,
   ASSOCIATED_TOKEN_PROGRAM_ID,
+  ExtensionType,
   createMint,
   createAssociatedTokenAccountIdempotentInstruction,
+  createInitializeMintCloseAuthorityInstruction,
+  createInitializeMintInstruction,
   getAssociatedTokenAddressSync,
+  getMintLen,
   mintTo,
 } from "@solana/spl-token";
 import { assert } from "chai";
@@ -24,14 +29,33 @@ const ata = (mint: PublicKey, owner: PublicKey) =>
 const DECIMALS = 6;
 const UNIT = 10 ** DECIMALS;
 const FEE_BPS = 300;
-const LP_FEE_BPS = 25;
+const LP_FEE_BPS = 30;
 const MIN_LIQUIDITY = 1_000;
 
 const bn = (n: number | string | bigint) => new anchor.BN(n.toString());
+const big = (x: { toString(): string }) => BigInt(x.toString());
+
+// Mirrors of amm.rs `math::*`, in exact bigint. Fees round UP.
+const BPS = 10_000n;
+const feeOf = (amount: bigint, bps: number) =>
+  bps === 0 ? 0n : (amount * BigInt(bps) + BPS - 1n) / BPS;
+const mulDivFloor = (a: bigint, b: bigint, d: bigint) => (a * b) / d;
+const mulDivCeil = (a: bigint, b: bigint, d: bigint) => (a * b + d - 1n) / d;
+function isqrt(n: bigint): bigint {
+  if (n < 2n) return n;
+  let x = n;
+  let y = (x + 1n) / 2n;
+  while (y < x) {
+    x = y;
+    y = (x + n / x) / 2n;
+  }
+  return x;
+}
 
 describe("polyxswap", () => {
-  const creatorKp = Keypair.generate();
-  const creator = creatorKp.publicKey;
+  // Someone who is NOT the pool's creator: used to prove they cannot pose as one.
+  const strangerKp = Keypair.generate();
+  const stranger = strangerKp.publicKey;
 
   let mintA: PublicKey;
   let mintB: PublicKey;
@@ -42,6 +66,50 @@ describe("polyxswap", () => {
   let myA: PublicKey;
   let myB: PublicKey;
   let myLp: PublicKey;
+
+  // The first deposit. sqrt(100k * 400k) = 200k LP, exactly.
+  const FIRST_A = 100_000 * UNIT;
+  const FIRST_B = 400_000 * UNIT;
+  const FIRST_LP = isqrt(BigInt(FIRST_A) * BigInt(FIRST_B));
+
+  // create_pool's NewPool: a nested `amm: CreatePool` block plus the depositor's
+  // accounts. The creator must be the signing depositor (`user`).
+  const newPoolAccounts = (o: {
+    mintA: PublicKey; mintB: PublicKey; userA: PublicKey; userB: PublicKey;
+    creator?: PublicKey; tokenProgramA?: PublicKey; tokenProgramB?: PublicKey;
+  }) => {
+    const tokenProgramA = o.tokenProgramA ?? TOKEN_PROGRAM_ID;
+    const tokenProgramB = o.tokenProgramB ?? TOKEN_PROGRAM_ID;
+    const p = pda([enc("pool"), o.mintA.toBuffer(), o.mintB.toBuffer()]);
+    const lp = pda([enc("lp"), p.toBuffer()]);
+    return {
+      amm: {
+        pool: p,
+        mintA: o.mintA,
+        mintB: o.mintB,
+        lpMint: lp,
+        vaultA: getAssociatedTokenAddressSync(o.mintA, p, true, tokenProgramA, ASSOCIATED_TOKEN_PROGRAM_ID),
+        vaultB: getAssociatedTokenAddressSync(o.mintB, p, true, tokenProgramB, ASSOCIATED_TOKEN_PROGRAM_ID),
+        creator: o.creator ?? me,
+        payer: me,
+        tokenProgramA,
+        tokenProgramB,
+        lpTokenProgram: TOKEN_PROGRAM_ID,
+        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+        systemProgram: SystemProgram.programId,
+        curveA: pda([enc("bonding_curve"), o.mintA.toBuffer()]),
+        curveB: pda([enc("bonding_curve"), o.mintB.toBuffer()]),
+      },
+      userA: o.userA,
+      userB: o.userB,
+      lpMint: lp,
+      lpTokenProgram: TOKEN_PROGRAM_ID,
+      user: me,
+      associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+      systemProgram: SystemProgram.programId,
+      userLp: ata(lp, me),
+    };
+  };
 
   const liquidityAccounts = () => ({
     pool, mintA, mintB, lpMint, vaultA, vaultB,
@@ -63,6 +131,20 @@ describe("polyxswap", () => {
     tokenProgramB: TOKEN_PROGRAM_ID,
   });
 
+  const claimAccounts = (creator: PublicKey) => ({
+    pool, mintA, mintB, vaultA, vaultB,
+    creatorA: ata(mintA, creator), creatorB: ata(mintB, creator),
+    creator,
+    payer: me,
+    tokenProgramA: TOKEN_PROGRAM_ID,
+    tokenProgramB: TOKEN_PROGRAM_ID,
+    associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
+    systemProgram: SystemProgram.programId,
+  });
+
+  const balance = async (account: PublicKey) =>
+    BigInt((await connection.getTokenAccountBalance(account)).value.amount);
+
   async function assertVaultInvariant(where: string) {
     const p = await swap.account.pool.fetch(pool);
     const [a, b] = await Promise.all([
@@ -82,7 +164,7 @@ describe("polyxswap", () => {
   }
 
   before(async () => {
-    const sig = await connection.requestAirdrop(creator, LAMPORTS_PER_SOL);
+    const sig = await connection.requestAirdrop(stranger, LAMPORTS_PER_SOL);
     await connection.confirmTransaction(sig, "confirmed");
 
     const one = await createMint(connection, (provider.wallet as any).payer, me, null, DECIMALS);
@@ -110,21 +192,10 @@ describe("polyxswap", () => {
   });
 
   it("refuses a pair that is not in canonical order", async () => {
-    const reversed = pda([enc("pool"), mintB.toBuffer(), mintA.toBuffer()]);
     try {
       await swap.methods
-        .createPool(0)
-        .accounts({
-          pool: reversed, mintA: mintB, mintB: mintA,
-          lpMint: pda([enc("lp"), reversed.toBuffer()]),
-          vaultA: ata(mintB, reversed), vaultB: ata(mintA, reversed),
-          creator, payer: me,
-          tokenProgramA: TOKEN_PROGRAM_ID,
-          tokenProgramB: TOKEN_PROGRAM_ID,
-          lpTokenProgram: TOKEN_PROGRAM_ID,
-          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-          systemProgram: SystemProgram.programId,
-        })
+        .createPool(0, bn(FIRST_B), bn(FIRST_A), bn(0))
+        .accounts(newPoolAccounts({ mintA: mintB, mintB: mintA, userA: myB, userB: myA }))
         .rpc();
       assert.fail("an unsorted pair should have been rejected");
     } catch (e: any) {
@@ -135,16 +206,8 @@ describe("polyxswap", () => {
   it("refuses a fee above the 5% ceiling", async () => {
     try {
       await swap.methods
-        .createPool(501)
-        .accounts({
-          pool, mintA, mintB, lpMint, vaultA, vaultB,
-          creator, payer: me,
-          tokenProgramA: TOKEN_PROGRAM_ID,
-          tokenProgramB: TOKEN_PROGRAM_ID,
-          lpTokenProgram: TOKEN_PROGRAM_ID,
-          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-          systemProgram: SystemProgram.programId,
-        })
+        .createPool(501, bn(FIRST_A), bn(FIRST_B), bn(0))
+        .accounts(newPoolAccounts({ mintA, mintB, userA: myA, userB: myB }))
         .rpc();
       assert.fail("501 bps should have been rejected");
     } catch (e: any) {
@@ -152,59 +215,157 @@ describe("polyxswap", () => {
     }
   });
 
-  it("opens a pool, recording a creator who never signed", async () => {
+  it("refuses to record a creator who does not sign and deposit", async () => {
+    // The fee payee is whoever opens the pool with their own first deposit. Naming
+    // someone else (who never signed) would let anyone squat a pair's fee stream.
+    try {
+      await swap.methods
+        .createPool(FEE_BPS, bn(FIRST_A), bn(FIRST_B), bn(0))
+        .accounts(newPoolAccounts({ mintA, mintB, userA: myA, userB: myB, creator: stranger }))
+        .rpc();
+      assert.fail("a creator other than the signing depositor must be rejected");
+    } catch (e: any) {
+      assert.match(String(e), /CreatorMustSign/);
+    }
+  });
+
+  it("refuses a Token-2022 mint with an extension other than metadata", async () => {
+    // MintCloseAuthority stands in for the dangerous ones (transfer fee, permanent
+    // delegate, hook...): anything but MetadataPointer/TokenMetadata is refused.
+    const oddKp = Keypair.generate();
+    const odd = oddKp.publicKey;
+    const space = getMintLen([ExtensionType.MintCloseAuthority]);
+    const lamports = await connection.getMinimumBalanceForRentExemption(space);
+    const myOdd = getAssociatedTokenAddressSync(odd, me, false, TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
+    await provider.sendAndConfirm(
+      new anchor.web3.Transaction().add(
+        SystemProgram.createAccount({
+          fromPubkey: me, newAccountPubkey: odd, space, lamports, programId: TOKEN_2022_PROGRAM_ID,
+        }),
+        createInitializeMintCloseAuthorityInstruction(odd, me, TOKEN_2022_PROGRAM_ID),
+        createInitializeMintInstruction(odd, DECIMALS, me, null, TOKEN_2022_PROGRAM_ID),
+        createAssociatedTokenAccountIdempotentInstruction(
+          me, myOdd, me, odd, TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID
+        )
+      ),
+      [oddKp]
+    );
+
+    const oddFirst = Buffer.compare(odd.toBuffer(), mintA.toBuffer()) < 0;
+    const [x, y] = oddFirst ? [odd, mintA] : [mintA, odd];
+    try {
+      await swap.methods
+        .createPool(0, bn(UNIT), bn(UNIT), bn(0))
+        .accounts(
+          newPoolAccounts({
+            mintA: x,
+            mintB: y,
+            userA: oddFirst ? myOdd : myA,
+            userB: oddFirst ? myA : myOdd,
+            tokenProgramA: oddFirst ? TOKEN_2022_PROGRAM_ID : TOKEN_PROGRAM_ID,
+            tokenProgramB: oddFirst ? TOKEN_PROGRAM_ID : TOKEN_2022_PROGRAM_ID,
+          })
+        )
+        .rpc();
+      assert.fail("a mint with a non-metadata extension must be refused");
+    } catch (e: any) {
+      assert.match(String(e), /MintExtensionNotAllowed/);
+    }
+  });
+
+  it("refuses a first deposit that would mint less than the caller's minimum", async () => {
+    try {
+      await swap.methods
+        .createPool(FEE_BPS, bn(FIRST_A), bn(FIRST_B), bn(FIRST_LP + 1n))
+        .accounts(newPoolAccounts({ mintA, mintB, userA: myA, userB: myB }))
+        .rpc();
+      assert.fail("min_lp above what the deposit earns should have been rejected");
+    } catch (e: any) {
+      assert.match(String(e), /SlippageExceeded/);
+    }
+  });
+
+  it("opens a pool and makes its first deposit in one instruction, even with its vaults pre-created", async () => {
+    // Anyone can create the pool PDA's ATAs ahead of time. A plain `init` would
+    // then fail forever; the program must take them as they are.
+    await provider.sendAndConfirm(
+      new anchor.web3.Transaction().add(
+        createAssociatedTokenAccountIdempotentInstruction(
+          stranger, vaultA, pool, mintA, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID
+        ),
+        createAssociatedTokenAccountIdempotentInstruction(
+          stranger, vaultB, pool, mintB, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID
+        )
+      ),
+      [strangerKp]
+    );
+    assert.isNotNull(await connection.getAccountInfo(vaultA), "vault A exists before the pool does");
+    assert.isNull(await connection.getAccountInfo(pool), "the pool itself does not exist yet");
+
     await swap.methods
-      .createPool(FEE_BPS)
-      .accounts({
-        pool, mintA, mintB, lpMint, vaultA, vaultB,
-        creator, payer: me,
-        tokenProgramA: TOKEN_PROGRAM_ID,
-        tokenProgramB: TOKEN_PROGRAM_ID,
-        lpTokenProgram: TOKEN_PROGRAM_ID,
-        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-        systemProgram: SystemProgram.programId,
-      })
+      .createPool(FEE_BPS, bn(FIRST_A), bn(FIRST_B), bn(FIRST_LP))
+      .accounts(newPoolAccounts({ mintA, mintB, userA: myA, userB: myB }))
       .rpc();
 
     const p = await swap.account.pool.fetch(pool);
     assert.equal(p.mintA.toBase58(), mintA.toBase58());
     assert.equal(p.mintB.toBase58(), mintB.toBase58());
-    assert.equal(p.creator.toBase58(), creator.toBase58());
+    assert.equal(p.creator.toBase58(), me.toBase58(), "the creator is the signing first depositor");
     assert.equal(p.creatorFeeBps, FEE_BPS);
-    assert.equal(p.reserveA.toString(), "0");
-    assert.equal(p.lpSupply.toString(), "0");
+    // No pool is ever empty, so add_liquidity's EmptyPool guard has nothing to
+    // catch and nobody can seed a fresh pool with dust to set its price.
+    assert.isTrue(p.reserveA.gtn(0) && p.reserveB.gtn(0), "a pool is born with liquidity");
+    assert.isTrue(p.lpSupply.gtn(MIN_LIQUIDITY), "and with LP supply above the locked minimum");
   });
 
   it("takes the first deposit as given and never mints the minimum", async () => {
-    const a = 100_000 * UNIT;
-    const b = 400_000 * UNIT;
-    await swap.methods
-      .addLiquidity(bn(a), bn(b), bn(0))
-      .accounts(liquidityAccounts())
-      .rpc();
-
     const p = await swap.account.pool.fetch(pool);
-    assert.equal(p.reserveA.toString(), a.toString(), "the first deposit sets the price, unscaled");
-    assert.equal(p.reserveB.toString(), b.toString());
+    assert.equal(p.reserveA.toString(), FIRST_A.toString(), "the first deposit sets the price, unscaled");
+    assert.equal(p.reserveB.toString(), FIRST_B.toString());
 
-    const expectedLp = 200_000 * UNIT;
+    const expectedLp = 200_000n * BigInt(UNIT);
+    assert.equal(FIRST_LP.toString(), expectedLp.toString(), "self-check of the isqrt mirror");
     assert.equal(p.lpSupply.toString(), expectedLp.toString());
 
     const supply = await connection.getTokenSupply(lpMint);
-    assert.equal(supply.value.amount, (expectedLp - MIN_LIQUIDITY).toString(),
+    assert.equal(supply.value.amount, (expectedLp - BigInt(MIN_LIQUIDITY)).toString(),
       "MIN_LIQUIDITY is counted in lp_supply but never minted, so no token can redeem it");
     const mine = await connection.getTokenAccountBalance(myLp);
-    assert.equal(mine.value.amount, (expectedLp - MIN_LIQUIDITY).toString(),
+    assert.equal(mine.value.amount, (expectedLp - BigInt(MIN_LIQUIDITY)).toString(),
       "the depositor gets the rest, and lp_supply covers both");
     await assertVaultInvariant("after first deposit");
+  });
+
+  it("cannot be opened a second time", async () => {
+    try {
+      await swap.methods
+        .createPool(0, bn(UNIT), bn(UNIT), bn(0))
+        .accounts(newPoolAccounts({ mintA, mintB, userA: myA, userB: myB }))
+        .rpc();
+      assert.fail("re-creating an existing pool must fail");
+    } catch (e: any) {
+      assert.match(String(e), /already in use|custom program error/i);
+    }
+    const p = await swap.account.pool.fetch(pool);
+    assert.equal(p.creatorFeeBps, FEE_BPS, "the pool's terms are untouched");
   });
 
   it("scales a later deposit to the pool's ratio, so the price cannot move", async () => {
     const before = await swap.account.pool.fetch(pool);
     const priceBefore = Number(before.reserveB.toString()) / Number(before.reserveA.toString());
+    const maxA = 50_000n * BigInt(UNIT);
+    const maxB = 40_000n * BigInt(UNIT);
+
+    const [rA, rB, s] = [big(before.reserveA), big(before.reserveB), big(before.lpSupply)];
+    const fromA = mulDivFloor(maxA, s, rA);
+    const fromB = mulDivFloor(maxB, s, rB);
+    const lp = fromA < fromB ? fromA : fromB;
+    const inA = mulDivCeil(lp, rA, s);
+    const inB = mulDivCeil(lp, rB, s);
+    const myLpBefore = await balance(myLp);
 
     await swap.methods
-      .addLiquidity(bn(50_000 * UNIT), bn(40_000 * UNIT), bn(0))
+      .addLiquidity(bn(maxA), bn(maxB), bn(lp))
       .accounts(liquidityAccounts())
       .rpc();
 
@@ -212,33 +373,36 @@ describe("polyxswap", () => {
     const priceAfter = Number(after.reserveB.toString()) / Number(after.reserveA.toString());
     assert.approximately(priceAfter, priceBefore, priceBefore * 1e-6,
       "a deposit must not move the price");
-    assert.isTrue(after.reserveA.sub(before.reserveA).lten(50_000 * UNIT), "side A respected its ceiling");
-    assert.isTrue(after.reserveB.sub(before.reserveB).lten(40_000 * UNIT), "side B respected its ceiling");
+    assert.equal((big(after.reserveA) - rA).toString(), inA.toString(), "side A takes exactly its share");
+    assert.equal((big(after.reserveB) - rB).toString(), inB.toString(), "side B takes exactly its share");
+    assert.isTrue(inA <= maxA, "side A respected its ceiling");
+    assert.isTrue(inB <= maxB, "side B respected its ceiling");
+    assert.equal((big(after.lpSupply) - s).toString(), lp.toString());
+    assert.equal(((await balance(myLp)) - myLpBefore).toString(), lp.toString(),
+      "a later depositor is minted all of their LP");
     await assertVaultInvariant("after second deposit");
   });
 
   it("swaps, taking the fee off the input and leaving it out of the reserves", async () => {
     const before = await swap.account.pool.fetch(pool);
-    const amountIn = 10_000 * UNIT;
-    const expectedFee = Math.floor((amountIn * FEE_BPS) / 10_000);
-    const expectedLpFee = Math.floor((amountIn * LP_FEE_BPS) / 10_000);
+    const amountIn = 10_000n * BigInt(UNIT);
+    const expectedFee = feeOf(amountIn, FEE_BPS);
+    const expectedLpFee = feeOf(amountIn, LP_FEE_BPS);
     // The creator's cut leaves; the LPs' cut stays in the vault but is withheld
     // from what the curve prices against, which is how it becomes their income.
     const netIn = amountIn - expectedFee;
     const pricedIn = netIn - expectedLpFee;
-    const expectedOut = Math.floor(
-      (pricedIn * Number(before.reserveB.toString())) / (Number(before.reserveA.toString()) + pricedIn)
-    );
+    const expectedOut = (pricedIn * big(before.reserveB)) / (big(before.reserveA) + pricedIn);
 
-    const myBBefore = await connection.getTokenAccountBalance(myB);
+    const myBBefore = await balance(myB);
     await swap.methods
       .swap(bn(amountIn), bn(expectedOut), true)
       .accounts(swapAccounts())
       .rpc();
-    const myBAfter = await connection.getTokenAccountBalance(myB);
+    const myBAfter = await balance(myB);
 
     assert.equal(
-      (Number(myBAfter.value.amount) - Number(myBBefore.value.amount)).toString(),
+      (myBAfter - myBBefore).toString(),
       expectedOut.toString(),
       "the client's own arithmetic must match the program's exactly, or every quote is a lie"
     );
@@ -260,6 +424,24 @@ describe("polyxswap", () => {
     await assertVaultInvariant("after swap");
   });
 
+  it("rounds fees up, so dust still pays them", async () => {
+    // 1_001 base units at 300 bps is 30.03 -> 31 creator fee; at 30 bps 3.003 -> 4 LP fee.
+    const before = await swap.account.pool.fetch(pool);
+    const amountIn = 1_001n;
+    const fee = feeOf(amountIn, FEE_BPS);
+    assert.equal(fee.toString(), "31", "self-check of the fee mirror");
+    const pricedIn = amountIn - fee - feeOf(amountIn, LP_FEE_BPS);
+    const expectedOut = (pricedIn * big(before.reserveB)) / (big(before.reserveA) + pricedIn);
+
+    await swap.methods.swap(bn(amountIn), bn(expectedOut), true).accounts(swapAccounts()).rpc();
+
+    const after = await swap.account.pool.fetch(pool);
+    assert.equal(after.creatorFeesA.sub(before.creatorFeesA).toString(), fee.toString());
+    assert.equal(after.reserveA.sub(before.reserveA).toString(), (amountIn - fee).toString());
+    assert.equal(before.reserveB.sub(after.reserveB).toString(), expectedOut.toString());
+    await assertVaultInvariant("after a dust swap");
+  });
+
   it("pays liquidity providers by growing what each LP token can redeem", async () => {
     // An LP's only compensation for impermanent loss. lp_supply does not move on
     // a swap, so if k/supply^2 did not rise, holding LP tokens earned nothing and
@@ -276,7 +458,7 @@ describe("polyxswap", () => {
     const out = 2_000 * UNIT;
     await swap.methods.swap(bn(out), bn(0), true).accounts(swapAccounts()).rpc();
     const mid = await swap.account.pool.fetch(pool);
-    const back = Math.floor(Number(mid.reserveB.toString()) * 0.01);
+    const back = big(mid.reserveB) / 100n;
     await swap.methods.swap(bn(back), bn(0), false).accounts(swapAccounts()).rpc();
 
     const after = await swap.account.pool.fetch(pool);
@@ -312,25 +494,21 @@ describe("polyxswap", () => {
   it("pays accrued fees to the pool's creator and nobody else", async () => {
     const p = await swap.account.pool.fetch(pool);
     assert.isTrue(p.creatorFeesA.gtn(0), "there should be fees to claim by now");
-    const owed = p.creatorFeesA.toString();
-    const creatorA = ata(mintA, creator);
+    const owedA = big(p.creatorFeesA);
+    const owedB = big(p.creatorFeesB);
+    // The creator is `me`, so the payout lands in my own ATAs: measure the change.
+    const aBefore = await balance(myA);
+    const bBefore = await balance(myB);
 
     await swap.methods
       .claimCreatorFees()
-      .accounts({
-        pool, mintA, mintB, vaultA, vaultB,
-        creatorA, creatorB: ata(mintB, creator),
-        creator,
-        payer: me,
-        tokenProgramA: TOKEN_PROGRAM_ID,
-        tokenProgramB: TOKEN_PROGRAM_ID,
-        associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-        systemProgram: SystemProgram.programId,
-      })
+      .accounts(claimAccounts(me))
       .rpc();
 
-    const paid = await connection.getTokenAccountBalance(creatorA);
-    assert.equal(paid.value.amount, owed, "the creator should receive exactly what accrued");
+    assert.equal(((await balance(myA)) - aBefore).toString(), owedA.toString(),
+      "the creator should receive exactly what accrued on side A");
+    assert.equal(((await balance(myB)) - bBefore).toString(), owedB.toString(),
+      "and exactly what accrued on side B");
 
     const after = await swap.account.pool.fetch(pool);
     assert.equal(after.creatorFeesA.toString(), "0");
@@ -339,50 +517,43 @@ describe("polyxswap", () => {
   });
 
   it("refuses a claim aimed at an account that is not the creator's", async () => {
+    // Accrue something first, so the only thing that can stop this is the address check.
+    await swap.methods.swap(bn(1_000 * UNIT), bn(1), true).accounts(swapAccounts()).rpc();
+    const p = await swap.account.pool.fetch(pool);
+    assert.isTrue(p.creatorFeesA.gtn(0));
     try {
       await swap.methods
         .claimCreatorFees()
-        .accounts({
-          pool, mintA, mintB, vaultA, vaultB,
-          creatorA: myA, creatorB: myB,
-          creator: me,
-          payer: me,
-          tokenProgramA: TOKEN_PROGRAM_ID,
-          tokenProgramB: TOKEN_PROGRAM_ID,
-          associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
-          systemProgram: SystemProgram.programId,
-        })
+        .accounts(claimAccounts(stranger))
         .rpc();
       assert.fail("a claim naming the wrong creator should have been rejected");
     } catch (e: any) {
-      assert.match(String(e), /ConstraintAddress|NoFeesToClaim|custom program error/i);
+      assert.match(String(e), /ConstraintAddress/);
     }
+    const after = await swap.account.pool.fetch(pool);
+    assert.equal(after.creatorFeesA.toString(), p.creatorFeesA.toString(), "nothing was paid out");
   });
 
   it("returns a proportional slice on withdrawal", async () => {
     const before = await swap.account.pool.fetch(pool);
-    const myLpBefore = await connection.getTokenAccountBalance(myLp);
-    const burn = Math.floor(Number(myLpBefore.value.amount) / 4);
+    const burn = (await balance(myLp)) / 4n;
 
-    const aBefore = Number((await connection.getTokenAccountBalance(myA)).value.amount);
-    const bBefore = Number((await connection.getTokenAccountBalance(myB)).value.amount);
+    const aBefore = await balance(myA);
+    const bBefore = await balance(myB);
 
     await swap.methods
       .removeLiquidity(bn(burn), bn(0), bn(0))
       .accounts(liquidityAccounts())
       .rpc();
 
-    const aAfter = Number((await connection.getTokenAccountBalance(myA)).value.amount);
-    const bAfter = Number((await connection.getTokenAccountBalance(myB)).value.amount);
-    const share = burn / Number(before.lpSupply.toString());
-
-    const expectA = Math.floor(share * Number(before.reserveA.toString()));
-    const expectB = Math.floor(share * Number(before.reserveB.toString()));
-    assert.approximately(aAfter - aBefore, expectA, 2);
-    assert.approximately(bAfter - bBefore, expectB, 2);
+    const s = big(before.lpSupply);
+    const expectA = mulDivFloor(burn, big(before.reserveA), s);
+    const expectB = mulDivFloor(burn, big(before.reserveB), s);
+    assert.equal(((await balance(myA)) - aBefore).toString(), expectA.toString());
+    assert.equal(((await balance(myB)) - bBefore).toString(), expectB.toString());
 
     const after = await swap.account.pool.fetch(pool);
-    assert.equal(after.lpSupply.toString(), before.lpSupply.subn(burn).toString());
+    assert.equal(after.lpSupply.toString(), (s - burn).toString());
     await assertVaultInvariant("after withdrawal");
   });
 

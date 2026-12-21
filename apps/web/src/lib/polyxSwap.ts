@@ -30,7 +30,7 @@ export const WSOL_MINT = NATIVE_MINT;
 
 export const MAX_CREATOR_FEE_BPS = 500;
 /** polyx_swap::LP_FEE_BPS. Every pool, not configurable; this is the LPs' pay. */
-export const LP_FEE_BPS = 25;
+export const LP_FEE_BPS = 30;
 
 const DISC = {
   createPool: Buffer.from([233, 146, 209, 142, 207, 104, 64, 188]),
@@ -158,9 +158,11 @@ export function quoteSwap(amountIn: bigint, pool: PoolState, inputIsA: boolean):
   const reserveOut = inputIsA ? pool.reserveB : pool.reserveA;
   if (reserveIn <= BigInt(0) || reserveOut <= BigInt(0)) return null;
 
+  // Fees round UP, as the program does.
   const bps = BigInt(10000);
-  const creatorFee = (amountIn * BigInt(pool.creatorFeeBps)) / bps;
-  const lpFee = (amountIn * BigInt(LP_FEE_BPS)) / bps;
+  const ceil = (x: bigint, b: number) => (b === 0 ? BigInt(0) : (x * BigInt(b) + bps - BigInt(1)) / bps);
+  const creatorFee = ceil(amountIn, pool.creatorFeeBps);
+  const lpFee = ceil(amountIn, LP_FEE_BPS);
   const pricedIn = amountIn - creatorFee - lpFee;
   if (pricedIn <= BigInt(0)) return null;
 
@@ -435,23 +437,53 @@ export async function getLpBalance(owner: string, mint: string): Promise<number>
   }
 }
 
+/**
+ * Open a pool and make its first deposit in one transaction, as the program now
+ * requires: no pool ever exists empty. Amounts are raw base units for each mint.
+ * The connected wallet is the creator, signs, and deposits. A wSOL side is
+ * wrapped from SOL first and the leftover unwrapped after.
+ */
 export async function createPool(
-  mnemonic: string, mintX: string, mintY: string, creatorFeeBps = 0
+  mnemonic: string, mintX: string, mintY: string, amountX: bigint, amountY: bigint,
+  creatorFeeBps = 0, minLp = BigInt(0)
 ): Promise<{ signature: string; explorerUrl: string; pool: string }> {
   const { secretKey } = deriveKeypairFromMnemonic(mnemonic);
   const wallet = Keypair.fromSecretKey(secretKey);
   try {
     const connection = conn();
     const bps = Math.max(0, Math.min(MAX_CREATOR_FEE_BPS, Math.round(creatorFeeBps)));
-    const c = await pairContext(connection, new PublicKey(mintX), new PublicKey(mintY));
+    if (amountX <= BigInt(0) || amountY <= BigInt(0)) throw new Error("Both sides need an amount.");
+    const x = new PublicKey(mintX);
+    const c = await pairContext(connection, x, new PublicKey(mintY));
     if (await connection.getAccountInfo(c.pool)) {
       throw new Error("A pool for this pair already exists.");
     }
+    const xIsA = c.mintA.equals(x);
+    const [amountA, amountB] = xIsA ? [amountX, amountY] : [amountY, amountX];
 
-    const tx = new Transaction().add(
+    const tx = new Transaction();
+    let unwrap: TransactionInstruction | null = null;
+    const userSide = (mint: PublicKey, program: PublicKey, amount: bigint) => {
+      if (mint.equals(WSOL_MINT)) {
+        const sol = wrapSol(wallet.publicKey, amount);
+        tx.add(...sol.pre);
+        unwrap = sol.post;
+        return sol.account;
+      }
+      const account = ata(mint, wallet.publicKey, program);
+      tx.add(createAssociatedTokenAccountIdempotentInstruction(
+        wallet.publicKey, account, wallet.publicKey, mint, program, ASSOCIATED_TOKEN_PROGRAM_ID
+      ));
+      return account;
+    };
+    const userA = userSide(c.mintA, c.programA, amountA);
+    const userB = userSide(c.mintB, c.programB, amountB);
+
+    tx.add(
       new TransactionInstruction({
         programId: POLYX_SWAP_PROGRAM_ID,
         keys: [
+          // CreatePool (nested)
           ...poolMetas(c),
           ro(wallet.publicKey),
           sg(wallet.publicKey),
@@ -460,10 +492,19 @@ export async function createPool(
           // The program refuses a pool for a Polyx launch coin; these let it check.
           ro(curvePda(c.mintA)),
           ro(curvePda(c.mintB)),
+          // NewPool
+          rw(userA),
+          rw(userB),
+          ro(c.lpMint),
+          ro(TOKEN_PROGRAM_ID),
+          sg(wallet.publicKey),
+          ...tailMetas,
+          rw(ata(c.lpMint, wallet.publicKey, TOKEN_PROGRAM_ID)),
         ],
-        data: Buffer.concat([DISC.createPool, u16(bps)]),
+        data: Buffer.concat([DISC.createPool, u16(bps), u64(amountA), u64(amountB), u64(minLp)]),
       })
     );
+    if (unwrap) tx.add(unwrap);
 
     const signature = await sign(connection, tx, [wallet], wallet.publicKey);
     return { signature, explorerUrl: explorer(signature), pool: c.pool.toBase58() };
