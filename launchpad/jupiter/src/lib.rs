@@ -95,7 +95,8 @@ pub mod math {
         if bps == 0 {
             return Some(0);
         }
-        let f = (amount as u128).checked_mul(bps as u128)?.checked_div(BPS_DENOM)?;
+        // Rounded UP, exactly as the program's amm::math::fee_of.
+        let f = (amount as u128).checked_mul(bps as u128)?.checked_add(BPS_DENOM - 1)?.checked_div(BPS_DENOM)?;
         u64::try_from(f).ok()
     }
 
@@ -116,7 +117,7 @@ pub mod math {
     ) -> Option<(u64, u64, u64)> {
         let creator_fee = fee_of(amount_in, creator_fee_bps)?;
         let lp_fee = fee_of(amount_in, super::LP_FEE_BPS)?;
-        let priced_in = amount_in.checked_sub(creator_fee)?.checked_sub(lp_fee)?;
+        let priced_in = amount_in.saturating_sub(creator_fee).saturating_sub(lp_fee);
         Some((amount_out(priced_in, reserve_in, reserve_out)?, creator_fee, lp_fee))
     }
 }
@@ -392,7 +393,10 @@ mod tests {
         assert!(amm.quote(&params(1_000, Pubkey::new_unique(), pool.mint_a)).is_err());
         assert!(amm.quote(&params(1_000, pool.mint_a, Pubkey::new_unique())).is_err());
         assert!(amm.quote(&params(1, pool.mint_a, pool.mint_b)).is_err());
-        assert!(amm.quote(&params(1, pool.mint_b, pool.mint_a)).is_ok());
+        // Fees round up, so a single unit is eaten by them and prices to nothing;
+        // the program rejects a zero-output swap and the adapter must too.
+        assert!(amm.quote(&params(1, pool.mint_b, pool.mint_a)).is_err());
+        assert!(amm.quote(&params(1_000, pool.mint_b, pool.mint_a)).is_ok());
     }
 
     #[test]

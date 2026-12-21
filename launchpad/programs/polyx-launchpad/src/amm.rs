@@ -145,11 +145,13 @@ pub fn sub(a: u64, b: u64) -> Result<u64> {
 pub mod math {
     use super::BPS_DENOM;
 
+    /// ceil(amount * bps / 10_000), as PumpSwap rounds its fees: no swap is
+    /// small enough to slip under them.
     pub fn fee_of(amount: u64, bps: u16) -> Option<u64> {
         if bps == 0 {
             return Some(0);
         }
-        let f = (amount as u128).checked_mul(bps as u128)?.checked_div(BPS_DENOM)?;
+        let f = (amount as u128).checked_mul(bps as u128)?.checked_add(BPS_DENOM - 1)?.checked_div(BPS_DENOM)?;
         u64::try_from(f).ok()
     }
 
@@ -161,7 +163,9 @@ pub mod math {
     ) -> Option<(u64, u64, u64)> {
         let creator_fee = fee_of(amount_in, creator_fee_bps)?;
         let lp_fee = fee_of(amount_in, super::LP_FEE_BPS)?;
-        let priced_in = amount_in.checked_sub(creator_fee)?.checked_sub(lp_fee)?;
+        // Dust whose fees eat the whole input prices to zero output; the swap
+        // handler rejects a zero output.
+        let priced_in = amount_in.saturating_sub(creator_fee).saturating_sub(lp_fee);
         Some((amount_out(priced_in, reserve_in, reserve_out)?, creator_fee, lp_fee))
     }
 
@@ -252,11 +256,12 @@ pub mod math {
         }
 
         #[test]
-        fn fee_is_bounded_and_rounds_down() {
+        fn fee_is_bounded_and_rounds_up() {
             assert_eq!(fee_of(1_000_000_000, 0).unwrap(), 0);
             assert_eq!(fee_of(1_000_000_000, crate::LP_FEE_BPS).unwrap(), 3_000_000);
             assert_eq!(fee_of(1_000_000_000, 300).unwrap(), 30_000_000);
-            assert_eq!(fee_of(1, 300).unwrap(), 0);
+            assert_eq!(fee_of(1, 300).unwrap(), 1, "dust still pays the fee");
+            assert_eq!(fee_of(0, 300).unwrap(), 0);
             for amount in [0u64, 1, 9_999, u64::MAX] {
                 for bps in [0u16, 1, 300, 500] {
                     assert!(fee_of(amount, bps).unwrap() <= amount);
@@ -335,14 +340,17 @@ mod lp_fee_tests {
         assert!(ri as u128 * ro as u128 > k0, "the pool must keep the difference");
     }
 
-    /// Dust rounds the fees to zero rather than overcharging; it must never
-    /// price more output than a fee-free pool would.
+    /// Fees round up, so dust always pays something, but a fee can never
+    /// exceed the input and a quote never prices more output than a fee-free pool.
     #[test]
-    fn dust_is_never_overcharged() {
+    fn dust_pays_but_is_never_overcharged() {
         for amount in [1u64, 2, 10, 100, 399] {
             let (out, creator, lp) = quote(amount, RI, RO, 300).unwrap();
+            assert!(creator >= 1 && lp >= 1, "rounded-up fees must not vanish on dust");
             assert!(creator <= amount && lp <= amount);
             assert!(out <= amount_out(amount, RI, RO).unwrap());
         }
+        // A single unit is eaten by fees entirely and prices to zero.
+        assert_eq!(quote(1, RI, RO, 300).unwrap().0, 0);
     }
 }

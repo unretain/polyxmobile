@@ -13,10 +13,18 @@ Two fees exist, and neither is ours:
 | fee | rate | who sets it | who is paid |
 |---|---|---|---|
 | creator fee | 0–500 bps (0–5%) | the launcher, at `create`, immutable after | that creator |
-| LP fee | 25 bps (0.25%), fixed | nobody — a program constant | whoever holds LP tokens |
+| LP fee | 30 bps (0.30%), fixed | nobody — a program constant | whoever holds LP tokens |
 
 The **creator fee** applies on the curve and on the pool after graduation. Pass 0
-for a launch that charges nothing at all, which is the app's default.
+for a launch that charges nothing at all; the app defaults to 0.5%. Fees round
+up, as pump's do, so no trade is too small to pay them. On a buy the fee is
+charged on top of what the curve receives (pump's split), so buys and sells pay
+the same rate.
+
+On the curve the fee is **never paid to the creator's wallet during a trade**: it
+accrues in `creator_fee_accrued` on the curve PDA and the creator withdraws it
+with `claim_curve_fees`, before or after graduation. Paying a wallet mid-trade
+let a drained creator wallet freeze every buy and sell on the coin.
 
 The **LP fee** applies only on a pool, because only a pool has liquidity
 providers. It is not configurable: one rate for every Polyx pool means one quote
@@ -60,14 +68,24 @@ Token-2022 launch mint.
 
 The creator fee accrues against a counter **inside** the pool rather than being
 pushed to a wallet mid-swap, and `reserve_a`/`reserve_b` exclude it. So a swap
-needs no extra writable account, a quote is exact, and the invariant is simply:
+needs no extra writable account, a quote is exact, and the invariant is:
 
 ```
-vault_a.amount == pool.reserve_a + pool.creator_fees_a
+vault_a.amount >= pool.reserve_a + pool.creator_fees_a
 ```
 
-That is what makes aggregator quote-parity achievable, and `tests/polyxswap.test.ts`
-asserts it after every mutation.
+The program checks it on-chain at the end of every instruction that moves pool
+tokens (`VaultShort`), so a counter bug can never pay LP money out as fees.
+
+Public pools only accept plain mints: legacy SPL, or Token-2022 with nothing but
+metadata extensions. Transfer fees, permanent delegates, hooks, pausable or
+default-frozen mints would let an issuer move vault balances behind the
+counters. PumpSwap enforces the same set.
+
+**No pool is ever empty.** `create_pool` makes its first deposit in the same
+instruction (the creator signs and deposits), graduation's `open_pool` seeds
+from the curve in the same instruction, and `add_liquidity` refuses an empty
+pool. An empty pool could be seeded with dust by anyone, at any price.
 
 ## Lifecycle
 
@@ -76,28 +94,31 @@ initialize                  once, by authority — sets curve params
   → create                  mint fixed supply into the curve vault, lock supply,
                             open trading, record the creator's chosen fee
   → buy / sell              constant-product curve on virtual reserves,
-                            slippage-guarded, creator fee off the top
-  → (auto) graduate         when real SOL hits the threshold, the curve flips
-                            `complete` — which blocks buy AND sell
+                            slippage-guarded (a buy needs a nonzero minimum),
+                            creator fee accrued on the curve
+  → (auto) graduate         when the last token sells (real_token_reserves
+                            hits 0), as on pump, the curve flips `complete` —
+                            which blocks buy AND sell
   → prepare_migration       wrap the raised SOL (the AMM is token/token)
-  → open_pool               open the PolyxSwap pool, naming the launch's own
-                            creator as fee payee
-  → seed_pool               deposit everything the curve holds. The LP it earns
+  → open_pool               create the PolyxSwap pool AND deposit everything
+                            the curve holds, in one instruction, naming the
+                            launch's own creator as fee payee. The LP it earns
                             is counted in lp_supply but never minted, so no
                             token exists that could withdraw it: burned by
-                            construction, as PumpSwap burns graduated LP
+                            construction, as PumpSwap burns graduated LP.
+                            Closes the curve's empty wSOL account.
   → swap        trade the pool forever, no protocol fee;
-                            25 bps stays in the reserves for the LPs
+                            30 bps stays in the reserves for the LPs
   → add_liquidity / remove_liquidity   anyone can deepen it
 ```
 
-Graduation is three instructions, all permissionless, and the crank sends them
+Graduation is two instructions, both permissionless, and the crank sends them
 as **one transaction** with a raised compute limit. That matters: if they land
 separately, a coin sits `complete` — buy and sell both blocked — with no pool to
 trade on, and the window lasts until whatever stopped gets retried. Atomically,
 either the coin is on the curve or it is on a pool, never in between.
 
-They stay three separate instructions so that a coin which somehow did stop
+They stay two separate instructions so that a coin which somehow did stop
 half-way can still be finished. The crank falls back to stepping through them one
 at a time, resuming from on-chain state, if the batch will not fit or will not
 land.
@@ -105,7 +126,7 @@ land.
 ### Something has to call them
 
 `complete` blocks buy and sell, so a graduated coin cannot trade until
-`seed_pool` has run. Permissionless means anyone *may* do it and therefore
+`open_pool` has run. Permissionless means anyone *may* do it and therefore
 nobody *will*. The operator is `apps/api/src/services/launchpadCrank.ts`, off
 unless `POLYX_CRANK_ENABLED=true` with a funded signer. Without it, graduating
 coins stop trading with their raised SOL stuck in the curve PDA.
@@ -121,6 +142,11 @@ coins stop trading with their raised SOL stuck in the curve PDA.
 | initial_virtual_sol_reserves | 30 × 10^9 (30 SOL) |
 | initial_real_token_reserves | 793_100_000 × 10^6 |
 | graduation_sol_lamports | 85 × 10^9 (85 SOL) |
+
+Graduation now triggers when the curve's last token sells, exactly as on pump,
+so nothing unsold can ever be handed to the pool and the threshold no longer
+decides when a coin graduates. It is still validated and snapshotted (below),
+which keeps it meaningful as a reference figure.
 
 **85 SOL is enforced, not suggested.** 793.1M is exactly `1.073B × 85/115` — the
 point at which the curve sells out — and `InitializeParams::validate` computes
@@ -150,7 +176,7 @@ The Anchor programs need Rust 1.86 (solana-program 1.18); the Jupiter adapter
 needs a modern stable, pinned in its own `rust-toolchain.toml`.
 
 ```sh
-cargo test --workspace --lib   # curve, AMM, fee and LP-fee math — 24 tests
+cargo test --workspace --lib   # curve, AMM, fee and LP-fee math — 28 tests
 anchor build && anchor test    # integration: needs Anchor + Solana CLI
 cd jupiter && cargo test       # adapter, incl. quote parity — 6 tests
 ```
@@ -162,8 +188,8 @@ These programs custody user funds. Before touching real SOL:
 1. **Run `anchor test`.** The unit tests cover the math; the integration tests
    in `tests/` have never been executed against a validator, because there is no
    Anchor or Solana CLI on the machine they were written on.
-2. Run the whole path on devnet: create → buy to threshold → all three
-   graduation steps → swap → add and remove liquidity.
+2. Run the whole path on devnet: create → buy out the curve → both
+   graduation steps → swap → add and remove liquidity → claim fees.
 3. `initialize` with **85 SOL**. `validate` enforces the band;
    `set_launch_params` re-points it for future launches afterwards.
 4. Back up `target/deploy/polyx_launchpad-keypair.json` — it is gitignored and

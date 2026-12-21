@@ -53,6 +53,12 @@ export function curvePda(mint: PublicKey): PublicKey {
   return PublicKey.findProgramAddressSync([CURVE_SEED, mint.toBuffer()], LAUNCHPAD_PROGRAM_ID)[0];
 }
 
+/** Anchor's #[event_cpi] authority. create, buy and sell take it, then the
+ *  program itself, as their last two accounts. */
+export function eventAuthorityPda(): PublicKey {
+  return PublicKey.findProgramAddressSync([Buffer.from("__event_authority")], LAUNCHPAD_PROGRAM_ID)[0];
+}
+
 function ata(mint: PublicKey, owner: PublicKey, offCurve = false): PublicKey {
   return getAssociatedTokenAddressSync(mint, owner, offCurve, TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
 }
@@ -121,10 +127,29 @@ export async function getCurve(mint: string): Promise<CurveState | null> {
   }
 }
 
+const BPS = BigInt(10000);
+const ZERO = BigInt(0);
+const ONE = BigInt(1);
+
+/** ceil(amount * bps / 10000): the program rounds every fee up. */
+export function feeCeil(amount: bigint, bps: number): bigint {
+  if (bps === 0) return ZERO;
+  return (amount * BigInt(bps) + BPS - ONE) / BPS;
+}
+
+/** The program's buy split (pump's): the curve gets floor(sent * 10000 /
+ *  (10000 + bps)) and the fee is bps of that, rounded up, charged on top. */
+export function splitBuy(solIn: bigint, bps: number): { curveIn: bigint; fee: bigint } {
+  let curveIn = (solIn * BPS) / (BPS + BigInt(bps));
+  const fee = feeCeil(curveIn, bps);
+  if (curveIn + fee > solIn) curveIn -= curveIn + fee - solIn;
+  return { curveIn, fee };
+}
+
 export function quoteTokensOut(solIn: number, c: CurveState): number {
   const gross = BigInt(Math.round(solIn * 1e9));
-  const sIn = gross - (gross * BigInt(c.creatorFeeBps)) / BigInt(10000);
-  if (sIn <= BigInt(0)) return 0;
+  const sIn = splitBuy(gross, c.creatorFeeBps).curveIn;
+  if (sIn <= ZERO) return 0;
   const k = c.virtualSolReserves * c.virtualTokenReserves;
   const newSol = c.virtualSolReserves + sIn;
   // Match the program: round the remaining reserve up so the quote rounds down.
@@ -157,6 +182,8 @@ function createIx(
       ro(ASSOCIATED_TOKEN_PROGRAM_ID),
       ro(SystemProgram.programId),
       ro(SYSVAR_RENT_PUBKEY),
+      ro(eventAuthorityPda()),
+      ro(LAUNCHPAD_PROGRAM_ID),
     ],
     data: Buffer.concat([
       DISC.create, borshString(name), borshString(symbol), borshString(uri),
@@ -179,9 +206,11 @@ function tradeIx(
       rw(ata(mint, curve, true)),
       rw(ata(mint, user)),
       sg(user),
-      rw(creator),
+      ro(creator),
       ro(TOKEN_2022_PROGRAM_ID),
       ro(SystemProgram.programId),
+      ro(eventAuthorityPda()),
+      ro(LAUNCHPAD_PROGRAM_ID),
     ],
     data: Buffer.concat([DISC[kind], u64(amount), u64(minOut)]),
   });
@@ -194,6 +223,14 @@ async function sign(connection: Connection, tx: Transaction, signers: Keypair[],
   const sig = await connection.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
   await connection.confirmTransaction(sig, "confirmed");
   return sig;
+}
+
+/** The program refuses a buy with no minimum. Quote it and allow `slippage`
+ *  (0.05 = 5%), never below one base unit. */
+function minTokensFor(solIn: number, c: CurveState, slippage: number): bigint {
+  const quoted = BigInt(Math.floor(quoteTokensOut(solIn, c) * 10 ** DECIMALS));
+  const min = (quoted * BigInt(Math.floor((1 - slippage) * 10000))) / BPS;
+  return min > ZERO ? min : ONE;
 }
 
 const explorer = (sig: string) =>
@@ -221,6 +258,8 @@ export async function launchToken(
 
     if (devBuySol > 0) {
       try {
+        const fresh = await getCurve(mintKp.publicKey.toBase58());
+        if (!fresh) throw new Error("curve not readable after create");
         const userAta = ata(mintKp.publicKey, wallet.publicKey);
         const tx = new Transaction()
           .add(createAssociatedTokenAccountInstruction(
@@ -229,7 +268,7 @@ export async function launchToken(
           ))
           .add(tradeIx(
             "buy", mintKp.publicKey, wallet.publicKey, wallet.publicKey,
-            BigInt(Math.round(devBuySol * 1e9)), BigInt(0)
+            BigInt(Math.round(devBuySol * 1e9)), minTokensFor(devBuySol, fresh, 0.1)
           ));
         await sign(connection, tx, [wallet], wallet.publicKey);
       } catch (e) {
@@ -244,7 +283,7 @@ export async function launchToken(
 }
 
 export async function buyOnCurve(
-  mnemonic: string, mint: string, solIn: number, minTokenOut = 0
+  mnemonic: string, mint: string, solIn: number, minTokenOut?: number, slippage = 0.05
 ): Promise<{ signature: string; explorerUrl: string }> {
   const { secretKey } = deriveKeypairFromMnemonic(mnemonic);
   const wallet = Keypair.fromSecretKey(secretKey);
@@ -265,7 +304,9 @@ export async function buyOnCurve(
     tx.add(tradeIx(
       "buy", mintPk, wallet.publicKey, creator,
       BigInt(Math.round(solIn * 1e9)),
-      BigInt(Math.round(minTokenOut * 10 ** DECIMALS))
+      minTokenOut && minTokenOut > 0
+        ? BigInt(Math.round(minTokenOut * 10 ** DECIMALS))
+        : minTokensFor(solIn, curve, slippage)
     ));
     const sig = await sign(connection, tx, [wallet], wallet.publicKey);
     return { signature: sig, explorerUrl: explorer(sig) };

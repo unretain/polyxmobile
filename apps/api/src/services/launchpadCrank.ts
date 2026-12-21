@@ -26,19 +26,16 @@ const INTERVAL_MS = Number(process.env.POLYX_CRANK_INTERVAL_MS || 60_000);
 const DISC = {
   prepareMigration: Buffer.from([59, 118, 102, 18, 9, 133, 23, 172]),
   openPool: Buffer.from([96, 215, 110, 61, 1, 246, 205, 228]),
-  seedPool: Buffer.from([111, 214, 148, 46, 108, 2, 217, 18]),
 };
 
-const CURVE_LEN = 125;
+/** BondingCurve::LEN — must track the Rust struct exactly: it is a dataSize filter. */
+const CURVE_LEN = 133;
 const OFF_MINT = 8;
 const OFF_CREATOR = 40;
 const OFF_REAL_SOL = 96;
 const OFF_COMPLETE = 112;
 const OFF_PREPARED = 115;
 
-const POOL_RESERVE_A = 168;
-const POOL_RESERVE_B = 176;
-const POOL_LEN = 245;
 
 interface Curve {
   address: PublicKey;
@@ -130,25 +127,12 @@ function prepareMigrationIx(curve: Curve, payer: PublicKey): TransactionInstruct
   });
 }
 
+/**
+ * open_pool creates the pool AND seeds it from the curve in one instruction, so
+ * a pool never exists empty. Account order mirrors the OpenPool struct: the
+ * curve and its two token accounts first, then the nested CreatePool.
+ */
 function openPoolIx(curve: Curve, payer: PublicKey, k: Keys): TransactionInstruction {
-  return new TransactionInstruction({
-    programId: LAUNCHPAD_PROGRAM_ID,
-    keys: [
-      ro(curve.address),
-      ...poolMetas(k),
-      ro(curve.creator),
-      signer(payer),
-      ...tpMetas(k),
-      ...tailMetas,
-      // CreatePool's launch-coin guard; open_pool itself does not check them.
-      ro(curvePda(k.mintA)),
-      ro(curvePda(k.mintB)),
-    ],
-    data: DISC.openPool,
-  });
-}
-
-function seedPoolIx(curve: Curve, payer: PublicKey, k: Keys): TransactionInstruction {
   return new TransactionInstruction({
     programId: LAUNCHPAD_PROGRAM_ID,
     keys: [
@@ -157,17 +141,18 @@ function seedPoolIx(curve: Curve, payer: PublicKey, k: Keys): TransactionInstruc
       rw(ata(curve.mint, curve.address, TOKEN_2022_PROGRAM_ID)),
       ro(NATIVE_MINT),
       rw(ata(NATIVE_MINT, curve.address, TOKEN_PROGRAM_ID)),
-      rw(k.pool),
-      ro(k.mintA),
-      ro(k.mintB),
-      rw(k.vaultA),
-      rw(k.vaultB),
-      signer(payer),
       ro(TOKEN_2022_PROGRAM_ID),
       ro(TOKEN_PROGRAM_ID),
+      // CreatePool
+      ...poolMetas(k),
+      ro(curve.creator),
+      signer(payer),
+      ...tpMetas(k),
       ...tailMetas,
+      ro(curvePda(k.mintA)),
+      ro(curvePda(k.mintB)),
     ],
-    data: DISC.seedPool,
+    data: DISC.openPool,
   });
 }
 
@@ -195,9 +180,9 @@ async function send(connection: Connection, payer: Keypair, ...ixs: TransactionI
 
 /**
  * Graduate in a single transaction so a coin is never left `complete` with no
- * pool to trade on. The three instructions are permissionless, so this is also
- * what a third party would send; if it will not fit or will not land, advance()
- * still walks the same steps one at a time and picks up wherever it stopped.
+ * pool to trade on. Both instructions are permissionless, so this is also what a
+ * third party would send; if it will not fit or will not land, advance() still
+ * walks the same two steps one at a time and picks up wherever it stopped.
  */
 async function graduate(connection: Connection, payer: Keypair, curve: Curve): Promise<string | null> {
   const mint = curve.mint.toBase58();
@@ -213,8 +198,7 @@ async function graduate(connection: Connection, payer: Keypair, curve: Curve): P
         // fit the 200k default.
         ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
         prepareMigrationIx(curve, payer.publicKey),
-        openPoolIx(curve, payer.publicKey, k),
-        seedPoolIx(curve, payer.publicKey, k)
+        openPoolIx(curve, payer.publicKey, k)
       );
       return `graduated ${mint} atomically, ${Number(curve.realSolReserves) / 1e9} SOL (${sig})`;
     } catch (e) {
@@ -239,22 +223,15 @@ async function advance(connection: Connection, payer: Keypair, curve: Curve): Pr
   const poolInfo = await connection.getAccountInfo(k.pool);
 
   if (!poolInfo) {
-    const sig = await send(connection, payer, openPoolIx(curve, payer.publicKey, k));
-    return `opened pool ${k.pool.toBase58()} for ${mint} (${sig})`;
+    const sig = await send(
+      connection, payer,
+      ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+      openPoolIx(curve, payer.publicKey, k)
+    );
+    return `opened and seeded pool ${k.pool.toBase58()} for ${mint} (${sig})`;
   }
 
-  const data = poolInfo.data as Buffer;
-  if (data.length < POOL_LEN) {
-    console.error(`[crank] pool ${k.pool.toBase58()} is ${data.length} bytes, expected ${POOL_LEN}`);
-    return null;
-  }
-  const seeded = data.readBigUInt64LE(POOL_RESERVE_A) > BigInt(0) &&
-    data.readBigUInt64LE(POOL_RESERVE_B) > BigInt(0);
-  if (!seeded) {
-    const sig = await send(connection, payer, seedPoolIx(curve, payer.publicKey, k));
-    return `seeded pool for ${mint} (${sig})`;
-  }
-
+  // The pool exists, and open_pool only ever creates it already seeded.
   return null;
 }
 

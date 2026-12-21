@@ -202,7 +202,7 @@ export default function LaunchPage() {
               </div>
               <div>
                 <label className={label}>Ticker</label>
-                <input value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} maxLength={10} placeholder="COIN" className={input} />
+                <input value={symbol} onChange={(e) => setSymbol(e.target.value.toUpperCase())} maxLength={13} placeholder="COIN" className={input} />
               </div>
             </div>
           </div>
