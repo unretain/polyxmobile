@@ -125,7 +125,6 @@ describe("migrate after a clean sellout", () => {
     curveB: swapPda([enc("bonding_curve"), mintB.toBuffer()]),
   });
 
-  // create/buy/sell are #[event_cpi]; `.accounts()` fills in eventAuthority + program.
   const tradeAccounts = () => ({
     global, bondingCurve: curve, mint, curveVault, userAta: myAta, user: me,
     creator: me,

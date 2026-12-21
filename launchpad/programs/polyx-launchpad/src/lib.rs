@@ -1,19 +1,19 @@
 use anchor_lang::prelude::*;
+use anchor_lang::solana_program::program::{invoke, invoke_signed};
 use anchor_lang::system_program;
 use anchor_spl::{
-    associated_token::AssociatedToken,
+    associated_token::{self, AssociatedToken},
     token::Token,
     token_2022::{
         spl_token_2022::{
-            extension::{BaseStateWithExtensions, ExtensionType, StateWithExtensions},
+            self as spl_t22,
+            extension::{
+                metadata_pointer, BaseStateWithExtensions, ExtensionType, StateWithExtensions,
+            },
             instruction::AuthorityType,
             state::Mint as SplMint,
         },
         Token2022,
-    },
-    token_2022_extensions::{
-        spl_pod::optional_keys::OptionalNonZeroPubkey, token_metadata_initialize,
-        token_metadata_update_authority, TokenMetadataInitialize, TokenMetadataUpdateAuthority,
     },
     token_interface::{
         burn, close_account, mint_to, set_authority, sync_native, transfer_checked, Burn, CloseAccount, Mint,
@@ -26,7 +26,11 @@ use anchor_spl::{
 pub mod amm;
 use amm::*;
 
-const BPS_DENOM: u128 = 10_000;
+// Written for Anchor 0.29 / spl-token-2022 0.9, the versions Solana Playground
+// builds with. Anchor 0.29 has no Token-2022 metadata helpers, so `create`
+// makes the mint with direct Token-2022 instructions.
+use spl_pod::optional_keys::OptionalNonZeroPubkey;
+use spl_token_metadata_interface::{instruction as metadata_ix, state::TokenMetadata};
 
 declare_id!("CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4");
 
@@ -136,40 +140,72 @@ pub mod polyx_launchpad {
         }
 
         let seeds: &[&[u8]] = &[BONDING_CURVE_SEED, mint_key.as_ref(), &[bump]];
+        let curve_key = ctx.accounts.bonding_curve.key();
+        let token_program = ctx.accounts.token_program.to_account_info();
+        let mint_ai = ctx.accounts.mint.to_account_info();
+        let curve_ai = ctx.accounts.bonding_curve.to_account_info();
 
-        token_metadata_initialize(
-            CpiContext::new_with_signer(
-                ctx.accounts.token_program.to_account_info(),
-                TokenMetadataInitialize {
-                    token_program_id: ctx.accounts.token_program.to_account_info(),
-                    mint: ctx.accounts.mint.to_account_info(),
-                    metadata: ctx.accounts.mint.to_account_info(),
-                    mint_authority: ctx.accounts.bonding_curve.to_account_info(),
-                    update_authority: ctx.accounts.bonding_curve.to_account_info(),
-                },
-                &[seeds],
-            ),
-            name.clone(),
-            symbol.clone(),
-            uri.clone(),
+        // 1. Allocate the mint, owned by Token-2022, with room for the metadata
+        //    pointer. Token-2022 grows it for the metadata in step 4; the rent
+        //    for that growth is deposited now, so the account is never short.
+        let base_len =
+            ExtensionType::try_calculate_account_len::<SplMint>(&[ExtensionType::MetadataPointer])?;
+        let metadata = TokenMetadata {
+            update_authority: OptionalNonZeroPubkey::try_from(Some(curve_key))?,
+            mint: mint_key,
+            name: name.clone(),
+            symbol: symbol.clone(),
+            uri: uri.clone(),
+            additional_metadata: vec![],
+        };
+        let full_len = base_len
+            .checked_add(metadata.tlv_size_of()?)
+            .ok_or(LaunchpadError::MathOverflow)?;
+        create_owned_account(
+            &ctx.accounts.creator.to_account_info(),
+            &mint_ai,
+            &ctx.accounts.system_program.to_account_info(),
+            Rent::get()?.minimum_balance(full_len),
+            base_len,
+            &spl_t22::ID,
         )?;
-        // Lock the metadata for good, as pump does: with no update authority the
-        // name, symbol and image can never be changed, by us or by an upgrade.
-        // Rug checkers flag coins whose metadata is still mutable.
-        token_metadata_update_authority(
-            CpiContext::new_with_signer(
-                ctx.accounts.token_program.to_account_info(),
-                TokenMetadataUpdateAuthority {
-                    token_program_id: ctx.accounts.token_program.to_account_info(),
-                    metadata: ctx.accounts.mint.to_account_info(),
-                    current_authority: ctx.accounts.bonding_curve.to_account_info(),
-                    new_authority: ctx.accounts.system_program.to_account_info(),
-                },
-                &[seeds],
-            ),
-            OptionalNonZeroPubkey::default(),
+
+        // 2. The metadata lives in the mint itself. No pointer authority, so the
+        //    pointer can never be moved.
+        invoke(
+            &metadata_pointer::instruction::initialize(&spl_t22::ID, &mint_key, None, Some(mint_key))?,
+            &[mint_ai.clone(), token_program.clone()],
         )?;
-        ctx.accounts.mint.reload()?;
+
+        // 3. Mint with the curve as mint authority and no freeze authority.
+        invoke(
+            &spl_t22::instruction::initialize_mint2(&spl_t22::ID, &mint_key, &curve_key, None, DECIMALS)?,
+            &[mint_ai.clone(), token_program.clone()],
+        )?;
+
+        // 4. Name, symbol and image link, signed by the curve as mint authority.
+        invoke_signed(
+            &metadata_ix::initialize(
+                &spl_t22::ID, &mint_key, &curve_key, &mint_key, &curve_key,
+                name.clone(), symbol.clone(), uri.clone(),
+            ),
+            &[mint_ai.clone(), curve_ai.clone(), mint_ai.clone(), curve_ai.clone(), token_program.clone()],
+            &[seeds],
+        )?;
+
+        // 5. Lock the metadata for good, as pump does: with no update authority
+        //    the name, symbol and image can never be changed, by us or by an
+        //    upgrade. Rug checkers flag coins whose metadata is still mutable.
+        invoke_signed(
+            &metadata_ix::update_authority(
+                &spl_t22::ID, &mint_key, &curve_key, OptionalNonZeroPubkey::default(),
+            ),
+            &[mint_ai.clone(), curve_ai.clone(), token_program.clone()],
+            &[seeds],
+        )?;
+
+        // Belt and braces: if the metadata ever came out larger than sized for,
+        // the creator tops the mint up to rent-exempt.
         {
             let mint_ai = ctx.accounts.mint.to_account_info();
             let needed = Rent::get()?.minimum_balance(mint_ai.data_len());
@@ -187,6 +223,19 @@ pub mod polyx_launchpad {
                 )?;
             }
         }
+
+        // 6. The curve's token account. Its address is pinned in `Create`.
+        associated_token::create(CpiContext::new(
+            ctx.accounts.associated_token_program.to_account_info(),
+            associated_token::Create {
+                payer: ctx.accounts.creator.to_account_info(),
+                associated_token: ctx.accounts.curve_vault.to_account_info(),
+                authority: ctx.accounts.bonding_curve.to_account_info(),
+                mint: ctx.accounts.mint.to_account_info(),
+                system_program: ctx.accounts.system_program.to_account_info(),
+                token_program: ctx.accounts.token_program.to_account_info(),
+            },
+        ))?;
 
         mint_to(
             CpiContext::new_with_signer(
@@ -229,8 +278,7 @@ pub mod polyx_launchpad {
             token_total_supply: total_supply,
             token_program: ctx.accounts.token_program.key(),
         };
-        emit!(event.clone());
-        emit_cpi!(event);
+        emit!(event);
         Ok(())
     }
 
@@ -326,8 +374,7 @@ pub mod polyx_launchpad {
         };
 
         let traded = traded_event(&ctx.accounts.bonding_curve, user_key, true, curve_in, token_out, fee)?;
-        emit!(traded.clone());
-        emit_cpi!(traded);
+        emit!(traded);
         if just_graduated {
             let done = Graduated {
                 mint: mint_key,
@@ -337,8 +384,7 @@ pub mod polyx_launchpad {
                 bonding_curve: ctx.accounts.bonding_curve.key(),
                 timestamp: Clock::get()?.unix_timestamp,
             };
-            emit!(done.clone());
-            emit_cpi!(done);
+            emit!(done);
         }
         Ok(())
     }
@@ -396,8 +442,7 @@ pub mod polyx_launchpad {
         }
 
         let traded = traded_event(&ctx.accounts.bonding_curve, user_key, false, sol_out, token_in, fee)?;
-        emit!(traded.clone());
-        emit_cpi!(traded);
+        emit!(traded);
         Ok(())
     }
 
@@ -1130,31 +1175,28 @@ pub struct SetLaunchParams<'info> {
     pub authority: Signer<'info>,
 }
 
-#[event_cpi]
 #[derive(Accounts)]
 pub struct Create<'info> {
     #[account(seeds = [GLOBAL_SEED], bump = global.bump)]
     pub global: Account<'info, Global>,
-    #[account(
-        init, payer = creator,
-        mint::decimals = DECIMALS,
-        mint::authority = bonding_curve,
-        mint::token_program = token_program,
-        extensions::metadata_pointer::metadata_address = mint,
-    )]
-    pub mint: InterfaceAccount<'info, Mint>,
+    /// A fresh keypair. The handler creates it as a Token-2022 mint with
+    /// metadata; it signs so nobody else can create an account at its address.
+    #[account(mut)]
+    pub mint: Signer<'info>,
     #[account(
         init, payer = creator, space = BondingCurve::LEN,
         seeds = [BONDING_CURVE_SEED, mint.key().as_ref()], bump
     )]
     pub bonding_curve: Account<'info, BondingCurve>,
+    /// CHECK: the curve's associated token account for `mint`. The address is
+    /// pinned here; the handler creates it once the mint exists.
     #[account(
-        init, payer = creator,
-        associated_token::mint = mint,
-        associated_token::authority = bonding_curve,
-        associated_token::token_program = token_program,
+        mut,
+        address = associated_token::get_associated_token_address_with_program_id(
+            &bonding_curve.key(), &mint.key(), &token_program.key(),
+        ),
     )]
-    pub curve_vault: InterfaceAccount<'info, TokenAccount>,
+    pub curve_vault: UncheckedAccount<'info>,
     #[account(mut)]
     pub creator: Signer<'info>,
     pub token_program: Program<'info, Token2022>,
@@ -1163,7 +1205,6 @@ pub struct Create<'info> {
     pub rent: Sysvar<'info, Rent>,
 }
 
-#[event_cpi]
 #[derive(Accounts)]
 pub struct Trade<'info> {
     #[account(seeds = [GLOBAL_SEED], bump = global.bump)]
@@ -1576,10 +1617,49 @@ impl BondingCurve {
     }
 }
 
+/// Create `account` owned by `owner` with `space` bytes and `lamports`,
+/// paid by `payer`. If someone already sent lamports to the address (which
+/// would make a plain create_account fail), top it up, allocate and assign
+/// instead, as Anchor's `init` does.
+fn create_owned_account<'info>(
+    payer: &AccountInfo<'info>,
+    account: &AccountInfo<'info>,
+    system: &AccountInfo<'info>,
+    lamports: u64,
+    space: usize,
+    owner: &Pubkey,
+) -> Result<()> {
+    let current = account.lamports();
+    if current == 0 {
+        return system_program::create_account(
+            CpiContext::new(
+                system.clone(),
+                system_program::CreateAccount { from: payer.clone(), to: account.clone() },
+            ),
+            lamports,
+            space as u64,
+            owner,
+        );
+    }
+    if lamports > current {
+        system_program::transfer(
+            CpiContext::new(system.clone(), system_program::Transfer { from: payer.clone(), to: account.clone() }),
+            lamports - current,
+        )?;
+    }
+    system_program::allocate(
+        CpiContext::new(system.clone(), system_program::Allocate { account_to_allocate: account.clone() }),
+        space as u64,
+    )?;
+    system_program::assign(
+        CpiContext::new(system.clone(), system_program::Assign { account_to_assign: account.clone() }),
+        owner,
+    )
+}
+
 // Events carry pump's fields. The original fields come first, in their old
 // order, so a decoder written for the old layout still reads its prefix.
 #[event]
-#[derive(Clone)]
 pub struct TokenCreated {
     pub mint: Pubkey, pub creator: Pubkey, pub creator_fee_bps: u16,
     pub name: String, pub symbol: String, pub uri: String,
@@ -1593,7 +1673,6 @@ pub struct TokenCreated {
 /// `sol_amount` is the curve-side amount on both buy and sell (fee excluded),
 /// as pump reports it; `creator_fee` is the fee on top.
 #[event]
-#[derive(Clone)]
 pub struct Traded {
     pub mint: Pubkey, pub user: Pubkey, pub is_buy: bool,
     pub sol_amount: u64, pub token_amount: u64,
@@ -1605,7 +1684,6 @@ pub struct Traded {
 }
 
 #[event]
-#[derive(Clone)]
 pub struct Graduated {
     pub mint: Pubkey, pub real_sol_reserves: u64, pub real_token_reserves: u64,
     pub user: Pubkey, pub bonding_curve: Pubkey, pub timestamp: i64,

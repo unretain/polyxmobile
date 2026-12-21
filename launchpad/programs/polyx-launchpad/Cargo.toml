@@ -17,6 +17,10 @@ no-log-ix-name = []
 idl-build = ["anchor-lang/idl-build", "anchor-spl/idl-build"]
 
 [dependencies]
-anchor-lang = { version = "0.30.1", features = ["init-if-needed", "event-cpi"] }
-anchor-spl = { version = "0.30.1", features = ["token_2022_extensions"] }
+# Pinned to what Solana Playground builds with (Anchor 0.29, spl-token-2022 0.9),
+# so the repo source is exactly what gets deployed. Cargo.lock is Playground's.
+anchor-lang = { version = "=0.29.0", features = ["init-if-needed"] }
+anchor-spl = "=0.29.0"
+spl-pod = "=0.1.0"
+spl-token-metadata-interface = "=0.2.0"
 

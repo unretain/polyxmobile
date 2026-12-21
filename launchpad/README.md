@@ -172,14 +172,22 @@ keeps the terms it launched under.
 
 ## Building and testing
 
-The Anchor programs need Rust 1.86 (solana-program 1.18); the Jupiter adapter
-needs a modern stable, pinned in its own `rust-toolchain.toml`.
+The program is pinned to what Solana Playground builds with: Anchor 0.29.0,
+spl-token-2022 0.9.0, solana-program 1.16, compiled by Solana 1.17's Rust 1.68.
+`Cargo.lock` is Playground's own lockfile, so the repo builds exactly what gets
+deployed. Newer Rust refuses the locked `wasm-bindgen`; build with 1.68, and
+keep the lockfile at `version = 3` (newer Cargo rewrites it to 4, which 1.68
+cannot read). The Jupiter adapter needs a modern stable, pinned in its own
+`rust-toolchain.toml`.
 
 ```sh
-cargo test --workspace --lib   # curve, AMM, fee and LP-fee math — 28 tests
-anchor build && anchor test    # integration: needs Anchor + Solana CLI
-cd jupiter && cargo test       # adapter, incl. quote parity — 6 tests
+cargo +1.68.0 test --workspace --lib   # curve, AMM, fee and LP-fee math — 28 tests
+cd jupiter && cargo test               # adapter, incl. quote parity — 6 tests
 ```
+
+To deploy from Playground, paste the single-file bundle (`lib.rs` with
+`amm.rs` inlined) and the merged test file. They are generated into
+`playground/`, which is gitignored.
 
 ## Before mainnet — non-negotiable
 

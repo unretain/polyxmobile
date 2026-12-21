@@ -53,12 +53,6 @@ export function curvePda(mint: PublicKey): PublicKey {
   return PublicKey.findProgramAddressSync([CURVE_SEED, mint.toBuffer()], LAUNCHPAD_PROGRAM_ID)[0];
 }
 
-/** Anchor's #[event_cpi] authority. create, buy and sell take it, then the
- *  program itself, as their last two accounts. */
-export function eventAuthorityPda(): PublicKey {
-  return PublicKey.findProgramAddressSync([Buffer.from("__event_authority")], LAUNCHPAD_PROGRAM_ID)[0];
-}
-
 function ata(mint: PublicKey, owner: PublicKey, offCurve = false): PublicKey {
   return getAssociatedTokenAddressSync(mint, owner, offCurve, TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID);
 }
@@ -182,8 +176,6 @@ function createIx(
       ro(ASSOCIATED_TOKEN_PROGRAM_ID),
       ro(SystemProgram.programId),
       ro(SYSVAR_RENT_PUBKEY),
-      ro(eventAuthorityPda()),
-      ro(LAUNCHPAD_PROGRAM_ID),
     ],
     data: Buffer.concat([
       DISC.create, borshString(name), borshString(symbol), borshString(uri),
@@ -209,8 +201,6 @@ function tradeIx(
       ro(creator),
       ro(TOKEN_2022_PROGRAM_ID),
       ro(SystemProgram.programId),
-      ro(eventAuthorityPda()),
-      ro(LAUNCHPAD_PROGRAM_ID),
     ],
     data: Buffer.concat([DISC[kind], u64(amount), u64(minOut)]),
   });
