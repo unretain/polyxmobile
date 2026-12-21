@@ -111,7 +111,7 @@ describe("optional creator fee", () => {
     assert.equal(c.creator.toBase58(), creator.toBase58());
   });
 
-  it("pays the creator on a buy and books only the net on the curve", async () => {
+  it("accrues the fee on the curve on a buy and never touches the creator wallet", async () => {
     const creatorBefore = BigInt(await connection.getBalance(creator));
     const before = await program.account.bondingCurve.fetch(curve);
 
@@ -128,28 +128,35 @@ describe("optional creator fee", () => {
     const expectedFee = feeOf(BigInt(BUY_LAMPORTS), FEE_BPS);
     const creatorAfter = BigInt(await connection.getBalance(creator));
     assert.equal(
-      (creatorAfter - creatorBefore).toString(), expectedFee.toString(),
-      "creator should receive exactly sol_in * bps / 10000"
+      (creatorAfter - creatorBefore).toString(), "0",
+      "a trade must never write to the creator wallet — that is the rent-freeze bug"
     );
 
     const after = await program.account.bondingCurve.fetch(curve);
     const booked = BigInt(after.realSolReserves.toString()) - BigInt(before.realSolReserves.toString());
     assert.equal(
       booked.toString(), (BigInt(BUY_LAMPORTS) - expectedFee).toString(),
-      "the curve must book only the net, or it owes lamports the fee already took"
+      "the curve must book only the net into its reserves"
+    );
+
+    const accrued = BigInt(after.creatorFeeAccrued.toString()) - BigInt(before.creatorFeeAccrued.toString());
+    assert.equal(
+      accrued.toString(), expectedFee.toString(),
+      "the fee the trade took must be parked as accrued, claimable later"
     );
 
     const curveLamports = BigInt(await connection.getBalance(curve));
     assert.isAtLeast(
-      Number(curveLamports), Number(BigInt(after.realSolReserves.toString())),
-      "curve PDA must hold at least its booked reserves"
+      Number(curveLamports),
+      Number(BigInt(after.realSolReserves.toString()) + BigInt(after.creatorFeeAccrued.toString())),
+      "curve PDA must hold its booked reserves plus every parked fee lamport"
     );
 
     const bal = await connection.getTokenAccountBalance(myAta);
     assert.isAbove(Number(bal.value.amount), 0, "buyer should hold tokens");
   });
 
-  it("skims the fee off the seller's proceeds on a sell", async () => {
+  it("accrues the fee off the seller's proceeds on a sell", async () => {
     const bal = await connection.getTokenAccountBalance(myAta);
     const tokenIn = new anchor.BN(bal.value.amount).divn(2);
 
@@ -168,12 +175,79 @@ describe("optional creator fee", () => {
     const expectedFee = feeOf(gross, FEE_BPS);
     const creatorAfter = BigInt(await connection.getBalance(creator));
     assert.equal(
-      (creatorAfter - creatorBefore).toString(), expectedFee.toString(),
-      "creator should receive the fee cut of the gross proceeds"
+      (creatorAfter - creatorBefore).toString(), "0",
+      "a sell must not write to the creator wallet either"
+    );
+
+    const accrued = BigInt(after.creatorFeeAccrued.toString()) - BigInt(before.creatorFeeAccrued.toString());
+    assert.equal(
+      accrued.toString(), expectedFee.toString(),
+      "the fee cut of the gross proceeds must be parked as accrued"
     );
   });
 
-  it("moves nothing to the creator on a 0 bps launch", async () => {
+  it("lets the creator claim the accrued fees into their wallet", async () => {
+    const before = await program.account.bondingCurve.fetch(curve);
+    const accrued = BigInt(before.creatorFeeAccrued.toString());
+    assert.isAbove(Number(accrued), 0, "there should be fees parked from the buy and sell above");
+
+    const creatorBefore = BigInt(await connection.getBalance(creator));
+    const curveBefore = BigInt(await connection.getBalance(curve));
+
+    await program.methods
+      .claimCurveFees()
+      .accounts({ bondingCurve: curve, creator })
+      .signers([creatorKp])
+      .rpc();
+
+    const after = await program.account.bondingCurve.fetch(curve);
+    assert.equal(after.creatorFeeAccrued.toString(), "0", "claim must zero the accrued counter");
+
+    const creatorAfter = BigInt(await connection.getBalance(creator));
+    assert.equal(
+      (creatorAfter - creatorBefore).toString(), accrued.toString(),
+      "the creator wallet must grow by exactly the accrued amount"
+    );
+
+    const curveAfter = BigInt(await connection.getBalance(curve));
+    assert.equal(
+      (curveBefore - curveAfter).toString(), accrued.toString(),
+      "the parked lamports must leave the curve PDA — its booked reserves stay put"
+    );
+  });
+
+  it("rejects a claim when nothing is accrued", async () => {
+    try {
+      await program.methods
+        .claimCurveFees()
+        .accounts({ bondingCurve: curve, creator })
+        .signers([creatorKp])
+        .rpc();
+      assert.fail("claiming an empty balance should revert");
+    } catch (e: any) {
+      assert.match(String(e), /NoFeesToClaim|custom program error/i);
+    }
+  });
+
+  it("lets only the recorded creator claim", async () => {
+    // seed one lamport of fees with a buy, then try to claim as a stranger
+    await program.methods
+      .buy(new anchor.BN(BUY_LAMPORTS), new anchor.BN(0))
+      .accounts(tradeAccounts(mint, curve, creator))
+      .rpc();
+
+    try {
+      await program.methods
+        .claimCurveFees()
+        .accounts({ bondingCurve: curve, creator: me })
+        .rpc();
+      assert.fail("a non-creator must not be able to claim");
+    } catch (e: any) {
+      assert.match(String(e), /has_one|ConstraintHasOne|custom program error|2001/i);
+    }
+  });
+
+  it("accrues nothing to the creator on a 0 bps launch", async () => {
     await program.methods
       .create("Free Coin", "FREE", "", 0)
       .accounts(createAccounts(freeMint, freeCurve, creator))
@@ -205,6 +279,10 @@ describe("optional creator fee", () => {
     assert.equal(
       after.realSolReserves.toString(), String(BUY_LAMPORTS),
       "with no fee the curve books the whole buy"
+    );
+    assert.equal(
+      after.creatorFeeAccrued.toString(), "0",
+      "with no fee nothing is parked either"
     );
   });
   it("will not configure a threshold off the curve's sellout point", async () => {

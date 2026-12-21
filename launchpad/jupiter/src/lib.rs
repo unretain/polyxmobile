@@ -13,7 +13,7 @@ pub const LABEL: &str = "PolyxSwap";
 
 pub const MAX_CREATOR_FEE_BPS: u16 = 500;
 /// Must match LP_FEE_BPS in programs/polyx-launchpad/src/amm.rs or every quote this adapter serves is wrong.
-pub const LP_FEE_BPS: u16 = 25;
+pub const LP_FEE_BPS: u16 = 50;
 const BPS_DENOM: u128 = 10_000;
 
 #[allow(dead_code)]
@@ -345,7 +345,7 @@ mod tests {
         let (expected, creator_fee, lp_fee) =
             math::quote(amount_in, pool.reserve_b, pool.reserve_a, pool.creator_fee_bps).unwrap();
         assert_eq!(creator_fee, 30_000_000, "3% creator fee");
-        assert_eq!(lp_fee, 2_500_000, "0.25% to the LPs");
+        assert_eq!(lp_fee, 5_000_000, "0.5% to the LPs");
 
         let amm = PolyxSwapAmm {
             key: Pubkey::new_unique(),
@@ -369,7 +369,7 @@ mod tests {
         assert_eq!(quote.fee_amount, creator_fee + lp_fee,
             "the trader is quoted both fees, not just the creator's");
         assert_eq!(quote.fee_mint, pool.mint_b);
-        assert_eq!(quote.fee_pct.to_string(), "0.0325", "3% creator + 0.25% LP");
+        assert_eq!(quote.fee_pct.to_string(), "0.035", "3% creator + 0.5% LP");
     }
 
     #[test]

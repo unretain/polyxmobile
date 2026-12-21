@@ -35,6 +35,7 @@ const DISC = {
   create: Buffer.from([24, 30, 200, 40, 5, 28, 7, 119]),
   buy: Buffer.from([102, 6, 61, 18, 1, 218, 235, 234]),
   sell: Buffer.from([51, 230, 133, 164, 1, 127, 131, 173]),
+  claimCurveFees: Buffer.from([67, 48, 233, 11, 25, 119, 172, 15]),
 };
 
 const GLOBAL_SEED = Buffer.from("global");
@@ -85,6 +86,8 @@ export interface CurveState {
   tokenTotalSupply: bigint;
   complete: boolean;
   creatorFeeBps: number;
+  /** Creator fees sitting on the curve, withdrawable with claimCurveFees. */
+  creatorFeeAccrued: bigint;
 }
 
 export async function getCurve(mint: string): Promise<CurveState | null> {
@@ -101,6 +104,9 @@ export async function getCurve(mint: string): Promise<CurveState | null> {
     const realTokenReserves = read();
     const realSolReserves = read();
     const tokenTotalSupply = read();
+    // complete(1) creatorFeeBps(2) migrationPrepared(1) bump(1)
+    // graduationSolLamports(8) then creatorFeeAccrued(8) at the tail.
+    const accruedOff = o + 13;
     return {
       mint: mintKey.toBase58(),
       creator: creator.toBase58(),
@@ -108,6 +114,7 @@ export async function getCurve(mint: string): Promise<CurveState | null> {
       realTokenReserves, realSolReserves, tokenTotalSupply,
       complete: d[o] === 1,
       creatorFeeBps: d.readUInt16LE(o + 1),
+      creatorFeeAccrued: d.length >= accruedOff + 8 ? d.readBigUInt64LE(accruedOff) : BigInt(0),
     };
   } catch {
     return null;
@@ -284,6 +291,40 @@ export async function sellOnCurve(
     );
     const sig = await sign(connection, tx, [wallet], wallet.publicKey);
     return { signature: sig, explorerUrl: explorer(sig) };
+  } finally {
+    secretKey.fill(0);
+  }
+}
+
+/** Withdraw the creator fees a curve has accrued, to the creator's own wallet.
+ *  The creator signs, so the payout always lands in a live account — trading no
+ *  longer pays the creator directly, which is why a buy/sell can never be frozen
+ *  by the creator's wallet balance. */
+export async function claimCurveFees(
+  mnemonic: string, mint: string
+): Promise<{ signature: string; explorerUrl: string; claimed: number }> {
+  const { secretKey } = deriveKeypairFromMnemonic(mnemonic);
+  const wallet = Keypair.fromSecretKey(secretKey);
+  try {
+    const connection = conn();
+    const mintPk = new PublicKey(mint);
+    const curve = await getCurve(mint);
+    if (!curve) throw new Error("This mint has no Polyx bonding curve.");
+    if (curve.creator !== wallet.publicKey.toBase58()) {
+      throw new Error("Only the coin's creator can claim its fees.");
+    }
+    if (curve.creatorFeeAccrued <= BigInt(0)) throw new Error("No fees to claim yet.");
+    const ix = new TransactionInstruction({
+      programId: LAUNCHPAD_PROGRAM_ID,
+      keys: [rw(curvePda(mintPk)), sg(wallet.publicKey)],
+      data: DISC.claimCurveFees,
+    });
+    const sig = await sign(connection, new Transaction().add(ix), [wallet], wallet.publicKey);
+    return {
+      signature: sig,
+      explorerUrl: explorer(sig),
+      claimed: Number(curve.creatorFeeAccrued) / 1e9,
+    };
   } finally {
     secretKey.fill(0);
   }

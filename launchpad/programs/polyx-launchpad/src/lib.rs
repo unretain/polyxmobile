@@ -96,6 +96,7 @@ pub mod polyx_launchpad {
             curve.migration_prepared = false;
             curve.bump = bump;
             curve.graduation_sol_lamports = grad;
+            curve.creator_fee_accrued = 0;
         }
 
         let seeds: &[&[u8]] = &[BONDING_CURVE_SEED, mint_key.as_ref(), &[bump]];
@@ -227,10 +228,9 @@ pub mod polyx_launchpad {
             ),
             total_paid,
         )?;
-        if fee > 0 {
-            **ctx.accounts.bonding_curve.to_account_info().try_borrow_mut_lamports()? -= fee;
-            **ctx.accounts.creator.to_account_info().try_borrow_mut_lamports()? += fee;
-        }
+        // The fee stays in the curve account as the creator's accrued income (booked
+        // below); nothing is sent to the creator's wallet here, so trading can never
+        // be frozen by the state of that wallet.
 
         let seeds: &[&[u8]] = &[BONDING_CURVE_SEED, mint_key.as_ref(), &[bump]];
         transfer_checked(
@@ -257,6 +257,7 @@ pub mod polyx_launchpad {
             curve.virtual_token_reserves = sub(curve.virtual_token_reserves, token_out)?;
             curve.real_sol_reserves = add(curve.real_sol_reserves, curve_in)?;
             curve.real_token_reserves = sub(curve.real_token_reserves, token_out)?;
+            curve.creator_fee_accrued = add(curve.creator_fee_accrued, fee)?;
             let grad = !curve.complete && curve.real_sol_reserves >= graduation_threshold;
             if grad {
                 curve.complete = true;
@@ -308,11 +309,12 @@ pub mod polyx_launchpad {
             DECIMALS,
         )?;
 
-        **ctx.accounts.bonding_curve.to_account_info().try_borrow_mut_lamports()? -= sol_out;
+        // Pay the seller only their net; the fee stays in the curve account as the
+        // creator's accrued income (booked below). The curve's lamports fall by
+        // user_out = sol_out - fee, which is exactly real_sol_reserves down by sol_out
+        // and creator_fee_accrued up by fee.
+        **ctx.accounts.bonding_curve.to_account_info().try_borrow_mut_lamports()? -= user_out;
         **ctx.accounts.user.to_account_info().try_borrow_mut_lamports()? += user_out;
-        if fee > 0 {
-            **ctx.accounts.creator.to_account_info().try_borrow_mut_lamports()? += fee;
-        }
 
         let user_key = ctx.accounts.user.key();
         let (vsr, vtr) = {
@@ -321,6 +323,7 @@ pub mod polyx_launchpad {
             curve.virtual_sol_reserves = sub(curve.virtual_sol_reserves, sol_out)?;
             curve.real_token_reserves = add(curve.real_token_reserves, token_in)?;
             curve.real_sol_reserves = sub(curve.real_sol_reserves, sol_out)?;
+            curve.creator_fee_accrued = add(curve.creator_fee_accrued, fee)?;
             (curve.virtual_sol_reserves, curve.virtual_token_reserves)
         };
 
@@ -329,6 +332,22 @@ pub mod polyx_launchpad {
             sol_amount: sol_out, token_amount: token_in, creator_fee: fee,
             virtual_sol_reserves: vsr, virtual_token_reserves: vtr,
         });
+        Ok(())
+    }
+
+    /// Pay out the creator fees a curve has accrued from trading. The creator
+    /// signs, so the destination is always a live account — a buy or sell never
+    /// touches it, so no wallet state can stall trading. Works before or after
+    /// graduation; the parked fee lamports are never swept into the pool.
+    pub fn claim_curve_fees(ctx: Context<ClaimCurveFees>) -> Result<()> {
+        let amount = ctx.accounts.bonding_curve.creator_fee_accrued;
+        require!(amount > 0, LaunchpadError::NoFeesToClaim);
+        **ctx.accounts.bonding_curve.to_account_info().try_borrow_mut_lamports()? -= amount;
+        **ctx.accounts.creator.to_account_info().try_borrow_mut_lamports()? += amount;
+        let mint = ctx.accounts.bonding_curve.mint;
+        let curve = &mut ctx.accounts.bonding_curve;
+        curve.creator_fee_accrued = 0;
+        emit!(CurveFeesClaimed { mint, creator: curve.creator, amount });
         Ok(())
     }
 
@@ -949,15 +968,28 @@ pub struct Trade<'info> {
     pub user_ata: InterfaceAccount<'info, TokenAccount>,
     #[account(mut)]
     pub user: Signer<'info>,
-    /// Payee for the optional creator fee. Pinned to the address recorded on the
-    /// curve at launch, so a caller cannot redirect the fee. Still required when
-    /// the fee is 0 (it is simply never credited) to keep the account layout the
-    /// same for every launch.
-    /// CHECK: address-constrained to bonding_curve.creator; lamports only.
-    #[account(mut, address = bonding_curve.creator)]
+    /// The curve's creator, kept in the account list for a stable instruction
+    /// layout. Fees are no longer paid here — they accrue on the curve and the
+    /// creator withdraws them with `claim_curve_fees` — but the address is still
+    /// pinned so a caller cannot substitute a different one.
+    /// CHECK: address-constrained to bonding_curve.creator; not read or written.
+    #[account(address = bonding_curve.creator)]
     pub creator: UncheckedAccount<'info>,
     pub token_program: Program<'info, Token2022>,
     pub system_program: Program<'info, System>,
+}
+
+/// Creator withdraws the fees their curve has accrued. The creator signs, so the
+/// payout always lands in a live, rent-exempt account.
+#[derive(Accounts)]
+pub struct ClaimCurveFees<'info> {
+    #[account(
+        mut, seeds = [BONDING_CURVE_SEED, bonding_curve.mint.as_ref()], bump = bonding_curve.bump,
+        has_one = creator,
+    )]
+    pub bonding_curve: Account<'info, BondingCurve>,
+    #[account(mut)]
+    pub creator: Signer<'info>,
 }
 
 #[derive(Accounts)]
@@ -1307,9 +1339,14 @@ pub struct BondingCurve {
     /// Snapshotted from the global config at `create`. Appended last so the
     /// offsets of every field before it stay put for off-chain decoders.
     pub graduation_sol_lamports: u64,
+    /// Creator fees earned on the curve, parked in this account's lamports until
+    /// the creator calls `claim_curve_fees`. Appended last so earlier offsets
+    /// stay put. Trading never pays the creator's wallet directly, so a drained
+    /// creator wallet can no longer freeze buys and sells on their coin.
+    pub creator_fee_accrued: u64,
 }
 impl BondingCurve {
-    pub const LEN: usize = 8 + 32 + 32 + 8 * 5 + 1 + 2 + 1 + 1 + 8;
+    pub const LEN: usize = 8 + 32 + 32 + 8 * 5 + 1 + 2 + 1 + 1 + 8 + 8;
 
     fn require_prepared(&self) -> Result<()> {
         require!(self.complete, LaunchpadError::NotGraduated);
@@ -1331,6 +1368,9 @@ pub struct Traded {
 
 #[event]
 pub struct Graduated { pub mint: Pubkey, pub real_sol_reserves: u64, pub real_token_reserves: u64 }
+
+#[event]
+pub struct CurveFeesClaimed { pub mint: Pubkey, pub creator: Pubkey, pub amount: u64 }
 
 #[event]
 pub struct LaunchParamsChanged {
