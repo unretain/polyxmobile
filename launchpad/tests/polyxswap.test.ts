@@ -24,7 +24,7 @@ const ata = (mint: PublicKey, owner: PublicKey) =>
 const DECIMALS = 6;
 const UNIT = 10 ** DECIMALS;
 const FEE_BPS = 300;
-const LP_FEE_BPS = 25;
+const LP_FEE_BPS = 30;
 const MIN_LIQUIDITY = 1_000;
 
 const bn = (n: number | string | bigint) => new anchor.BN(n.toString());

@@ -30,7 +30,7 @@ export const WSOL_MINT = NATIVE_MINT;
 
 export const MAX_CREATOR_FEE_BPS = 500;
 /** polyx_swap::LP_FEE_BPS. Every pool, not configurable; this is the LPs' pay. */
-export const LP_FEE_BPS = 50;
+export const LP_FEE_BPS = 30;
 
 const DISC = {
   createPool: Buffer.from([233, 146, 209, 142, 207, 104, 64, 188]),

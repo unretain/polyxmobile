@@ -9,11 +9,11 @@ use anchor_spl::token_interface::{mint_to, transfer_checked, MintTo, TransferChe
 pub const POOL_SEED: &[u8] = b"pool";
 pub const LP_MINT_SEED: &[u8] = b"lp";
 /// Paid by every swapper to the LPs. Fixed: one rate for every Polyx pool.
-/// 50 bps (0.5%) — double the 25 bps standard to reward liquidity more, while
+/// 30 bps (0.3%) — a touch above the 25 bps standard to reward liquidity more, while
 /// staying well under the ~1% band where the fee suppresses volume faster than it
 /// pays LPs. It stacks on top of the optional creator fee, so this is the ceiling
 /// worth running.
-pub const LP_FEE_BPS: u16 = 50;
+pub const LP_FEE_BPS: u16 = 30;
 pub const MIN_LIQUIDITY: u64 = 1_000;
 const BPS_DENOM: u128 = 10_000;
 
@@ -254,7 +254,7 @@ pub mod math {
         #[test]
         fn fee_is_bounded_and_rounds_down() {
             assert_eq!(fee_of(1_000_000_000, 0).unwrap(), 0);
-            assert_eq!(fee_of(1_000_000_000, crate::LP_FEE_BPS).unwrap(), 5_000_000);
+            assert_eq!(fee_of(1_000_000_000, crate::LP_FEE_BPS).unwrap(), 3_000_000);
             assert_eq!(fee_of(1_000_000_000, 300).unwrap(), 30_000_000);
             assert_eq!(fee_of(1, 300).unwrap(), 0);
             for amount in [0u64, 1, 9_999, u64::MAX] {
@@ -286,7 +286,7 @@ mod lp_fee_tests {
     fn lp_is_paid_even_with_no_creator_fee() {
         let (_, creator, lp) = quote(1_000_000, RI, RO, 0).unwrap();
         assert_eq!(creator, 0);
-        assert_eq!(lp, 5_000);
+        assert_eq!(lp, 3_000);
     }
 
     /// The two fees stack rather than share: the creator's cut does not come
@@ -295,7 +295,7 @@ mod lp_fee_tests {
     fn the_two_fees_stack() {
         let (_, creator, lp) = quote(1_000_000, RI, RO, 300).unwrap();
         assert_eq!(creator, 30_000);
-        assert_eq!(lp, 5_000);
+        assert_eq!(lp, 3_000);
     }
 
     /// The payment mechanism itself: the swapper pays amount_in, the creator
