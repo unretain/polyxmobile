@@ -26,7 +26,7 @@ export default function LaunchPage() {
   const [telegram, setTelegram] = useState("");
   const [website, setWebsite] = useState("");
   const [devBuy, setDevBuy] = useState("0");
-  const [creatorFee, setCreatorFee] = useState("0");
+  const [creatorFee, setCreatorFee] = useState("0.5");
   const [image, setImage] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -235,7 +235,7 @@ export default function LaunchPage() {
           </div>
 
           <div>
-                          <label className={label}>Creator fee (%, max {MAX_CREATOR_FEE_BPS / 100})</label>
+                          <label className={label}>Token fee (%, max {MAX_CREATOR_FEE_BPS / 100})</label>
             <input
               type="number"
               min={0}
