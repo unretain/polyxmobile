@@ -118,14 +118,40 @@ async function getMany(connection: Connection, keys: PublicKey[]) {
 
 // ---- discovery ----
 
-export async function getLaunchedCoins(owner: string): Promise<LaunchedCoin[]> {
-  const connection = conn();
-  const curves = await connection.getProgramAccounts(LAUNCHPAD_PROGRAM_ID, {
+/**
+ * This wallet's bonding curves. The API feed lists the mints it saw this wallet
+ * launch, and each curve is then read directly and its creator checked on chain.
+ * Finding them by scanning the program (getProgramAccounts) is the fallback only:
+ * the free RPCs refuse that call, which left this tab always empty.
+ */
+async function findCurves(connection: Connection, owner: string): Promise<readonly { account: { data: Buffer } }[]> {
+  try {
+    const r = await fetch(`/api/pulse/polyx-launches/${owner}`, { cache: "no-store" });
+    if (r.ok) {
+      const mints: string[] = (await r.json())?.data || [];
+      if (!mints.length) return [];
+      const ownerPk = new PublicKey(owner);
+      const infos = await getMany(connection, mints.map((m) => curvePda(new PublicKey(m))));
+      return infos
+        .filter((i): i is NonNullable<typeof i> =>
+          !!i && i.owner.equals(LAUNCHPAD_PROGRAM_ID) && i.data.length === CURVE_LEN &&
+          new PublicKey(i.data.subarray(CREATOR_OFFSET, CREATOR_OFFSET + 32)).equals(ownerPk))
+        .map((i) => ({ account: { data: i.data } }));
+    }
+  } catch {
+    /* fall through to the program scan */
+  }
+  return connection.getProgramAccounts(LAUNCHPAD_PROGRAM_ID, {
     filters: [
       { dataSize: CURVE_LEN },
       { memcmp: { offset: CREATOR_OFFSET, bytes: new PublicKey(owner).toBase58() } },
     ],
   });
+}
+
+export async function getLaunchedCoins(owner: string): Promise<LaunchedCoin[]> {
+  const connection = conn();
+  const curves = await findCurves(connection, owner);
 
   const decoded = curves.map(({ account }) => {
     const d = account.data;

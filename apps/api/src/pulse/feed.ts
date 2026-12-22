@@ -1711,6 +1711,15 @@ function notePolyxTrade(wallet: string, t: PolyxWalletTrade) {
   list.push(t);
   polyxTradesByWallet.set(wallet, list);
 }
+/** Polyx coins this wallet created (from the launch events this feed decoded). */
+export function getPolyxLaunchesBy(creator: string): string[] {
+  const mints = new Set<string>(polyxMints);
+  for (const m of [state.newTokens, state.graduatingTokens, state.graduatedTokens]) {
+    for (const t of m.values()) if (t.launchpad === "polyx") mints.add(t.address);
+  }
+  return [...mints].filter((m) => devOf.get(m) === creator);
+}
+
 export function getPolyxTradesFor(wallet: string): PolyxWalletTrade[] {
   return [...(polyxTradesByWallet.get(wallet) || [])].sort((a, b) => a.ts - b.ts);
 }
