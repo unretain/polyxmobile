@@ -37,11 +37,13 @@ export async function GET(
     const limitParam = req.nextUrl.searchParams.get("limit");
     const limit = limitParam && /^\d+$/.test(limitParam) ? parseInt(limitParam) : 50;
 
-    // Prefer the shared ClickHouse trade history.
-    const feed = await feedFetch(`/api/feed/trades/${address}?limit=${limit}`);
-    if (feed && Array.isArray(feed.data)) {
+    // The shared ClickHouse trade history. The API serves it at /api/pulse/trades;
+    // this used to ask /api/feed/trades, which never existed, so every coin's
+    // history came back empty and the tab only showed trades seen live.
+    const feed = await feedFetch(`/api/pulse/trades/${address}?limit=${limit}`);
+    if (feed && Array.isArray(feed.trades)) {
       return NextResponse.json(
-        { address, trades: feed.data, data: feed.data, total: feed.data.length, source: "clickhouse" },
+        { address, trades: feed.trades, data: feed.trades, total: feed.trades.length, source: "clickhouse" },
         { headers: { "Cache-Control": "public, max-age=2" } }
       );
     }

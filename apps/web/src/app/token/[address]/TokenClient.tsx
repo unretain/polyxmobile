@@ -997,8 +997,14 @@ export default function TokenClient() {
         const response = await fetch(`/api/pulse/trades/${address}?limit=50`);
         if (response.ok && !cancelled) {
           const data = await response.json();
-          // Only seed if the socket hasn't already populated the list.
-          setTrades((prev) => (prev.length ? prev : data.trades || []));
+          // Merge with whatever the socket already delivered (it can beat this fetch,
+          // and replacing-only-when-empty then threw the whole history away).
+          const hist: Trade[] = data.trades || [];
+          setTrades((prev) => {
+            const seen = new Set(prev.map((t) => t.txHash).filter(Boolean));
+            const merged = [...prev, ...hist.filter((t) => !t.txHash || !seen.has(t.txHash))];
+            return merged.sort((a, b) => b.timestamp - a.timestamp);
+          });
         }
       } catch (err) {
         console.error("Failed to fetch trades:", err);
