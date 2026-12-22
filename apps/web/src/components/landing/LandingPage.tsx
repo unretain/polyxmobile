@@ -10,6 +10,12 @@ import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { TrendingList } from "@/components/trending/TrendingList";
 import { PolyxCoinPanel } from "@/components/landing/PolyxCoinPanel";
+
+/**
+ * The $POLYX tab (PolyxCoinPanel: "Launching soon", then the coin's chart and buy
+ * box). Hidden for now; every line of it is kept. Set to true to bring it back.
+ */
+const SHOW_POLYX_TAB = false;
 import { MiniCandlestickChart } from "@/components/charts/MiniCandlestickChart";
 import { PriceTicker } from "@/components/layout/PriceTicker";
 import type { OHLCV } from "@/stores/pulseStore";
@@ -165,7 +171,7 @@ export function LandingPage() {
   const router = useRouter();
   const { wallet, _hasHydrated } = useMobileWalletStore();
   const [isWalletOnboardingOpen, setIsWalletOnboardingOpen] = useState(false);
-  const [tab, setTab] = useState<"polyx" | "trending" | "majors">("polyx");
+  const [tab, setTab] = useState<"polyx" | "trending" | "majors">(SHOW_POLYX_TAB ? "polyx" : "trending");
 
   // Auto-show wallet onboarding on first load if no wallet (after hydration)
   useEffect(() => {
@@ -200,7 +206,7 @@ export function LandingPage() {
             <div className={`flex items-center p-0.5 rounded-xl border ${
               isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
             }`}>
-              {(["polyx", "trending", "majors"] as const).map((t) => (
+              {(SHOW_POLYX_TAB ? (["polyx", "trending", "majors"] as const) : (["trending", "majors"] as const)).map((t) => (
                 <button
                   key={t}
                   onClick={() => setTab(t)}
