@@ -25,6 +25,12 @@ async function q<T>(sql: string, params: Record<string, unknown>): Promise<T[]> 
   return (await rs.json()) as T[];
 }
 
+/** Every mint tagged as a Polyx launch. */
+export async function getPolyxLaunches(): Promise<string[]> {
+  const rows = await q<{ mint: string }>(`SELECT DISTINCT mint FROM polyx_launches`, {});
+  return rows.map((r) => r.mint);
+}
+
 // Logo URLs are built by the SHARED proxyImg in ../lib/imgurl. This file used to
 // carry its own copy, which drifted out of sync with feed.ts — it still dropped
 // ipfs:// URLs and still pointed at the API host. Most list rows come from here, so
