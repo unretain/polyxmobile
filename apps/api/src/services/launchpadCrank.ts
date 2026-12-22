@@ -12,6 +12,7 @@ import {
   NATIVE_MINT,
   TOKEN_2022_PROGRAM_ID,
   TOKEN_PROGRAM_ID,
+  createAssociatedTokenAccountIdempotentInstruction,
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
 import bs58 from "bs58";
@@ -156,6 +157,19 @@ function openPoolIx(curve: Curve, payer: PublicKey, k: Keys): TransactionInstruc
   });
 }
 
+/** open_pool requires the pool's two vaults to exist; create them first (a
+ *  no-op if anyone already did). */
+function vaultIxs(k: Keys, payer: PublicKey): TransactionInstruction[] {
+  return [
+    createAssociatedTokenAccountIdempotentInstruction(
+      payer, k.vaultA, k.pool, k.mintA, k.programA, ASSOCIATED_TOKEN_PROGRAM_ID
+    ),
+    createAssociatedTokenAccountIdempotentInstruction(
+      payer, k.vaultB, k.pool, k.mintB, k.programB, ASSOCIATED_TOKEN_PROGRAM_ID
+    ),
+  ];
+}
+
 async function findGraduated(connection: Connection): Promise<Curve[]> {
   const accounts = await connection.getProgramAccounts(LAUNCHPAD_PROGRAM_ID, {
     filters: [
@@ -198,6 +212,7 @@ async function graduate(connection: Connection, payer: Keypair, curve: Curve): P
         // fit the 200k default.
         ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
         prepareMigrationIx(curve, payer.publicKey),
+        ...vaultIxs(k, payer.publicKey),
         openPoolIx(curve, payer.publicKey, k)
       );
       return `graduated ${mint} atomically, ${Number(curve.realSolReserves) / 1e9} SOL (${sig})`;
@@ -226,6 +241,7 @@ async function advance(connection: Connection, payer: Keypair, curve: Curve): Pr
     const sig = await send(
       connection, payer,
       ComputeBudgetProgram.setComputeUnitLimit({ units: 1_400_000 }),
+      ...vaultIxs(k, payer.publicKey),
       openPoolIx(curve, payer.publicKey, k)
     );
     return `opened and seeded pool ${k.pool.toBase58()} for ${mint} (${sig})`;

@@ -478,6 +478,16 @@ export async function createPool(
     };
     const userA = userSide(c.mintA, c.programA, amountA);
     const userB = userSide(c.mintB, c.programB, amountB);
+    // The program requires the pool's two vaults to exist already; create them
+    // here (a no-op if someone already did).
+    for (const [vault, mint, program] of [
+      [c.vaultA, c.mintA, c.programA],
+      [c.vaultB, c.mintB, c.programB],
+    ] as const) {
+      tx.add(createAssociatedTokenAccountIdempotentInstruction(
+        wallet.publicKey, vault, c.pool, mint, program, ASSOCIATED_TOKEN_PROGRAM_ID
+      ));
+    }
 
     tx.add(
       new TransactionInstruction({

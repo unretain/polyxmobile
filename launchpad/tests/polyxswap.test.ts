@@ -82,7 +82,7 @@ describe("polyxswap", () => {
     const tokenProgramB = o.tokenProgramB ?? TOKEN_PROGRAM_ID;
     const p = pda([enc("pool"), o.mintA.toBuffer(), o.mintB.toBuffer()]);
     const lp = pda([enc("lp"), p.toBuffer()]);
-    return {
+    return (lastPool = {
       amm: {
         pool: p,
         mintA: o.mintA,
@@ -108,8 +108,22 @@ describe("polyxswap", () => {
       associatedTokenProgram: ASSOCIATED_TOKEN_PROGRAM_ID,
       systemProgram: SystemProgram.programId,
       userLp: ata(lp, me),
-    };
+    });
   };
+  // The program requires a pool's vaults to exist; clients create them in the
+  // same transaction. This builds those two instructions for the accounts the
+  // last newPoolAccounts() call produced.
+  let lastPool: any;
+  const vaultIxs = () => [
+    createAssociatedTokenAccountIdempotentInstruction(
+      me, lastPool.amm.vaultA, lastPool.amm.pool, lastPool.amm.mintA, lastPool.amm.tokenProgramA,
+      ASSOCIATED_TOKEN_PROGRAM_ID
+    ),
+    createAssociatedTokenAccountIdempotentInstruction(
+      me, lastPool.amm.vaultB, lastPool.amm.pool, lastPool.amm.mintB, lastPool.amm.tokenProgramB,
+      ASSOCIATED_TOKEN_PROGRAM_ID
+    ),
+  ];
 
   const liquidityAccounts = () => ({
     pool, mintA, mintB, lpMint, vaultA, vaultB,
@@ -196,6 +210,7 @@ describe("polyxswap", () => {
       await swap.methods
         .createPool(0, bn(FIRST_B), bn(FIRST_A), bn(0))
         .accounts(newPoolAccounts({ mintA: mintB, mintB: mintA, userA: myB, userB: myA }))
+        .preInstructions(vaultIxs())
         .rpc();
       assert.fail("an unsorted pair should have been rejected");
     } catch (e: any) {
@@ -208,6 +223,7 @@ describe("polyxswap", () => {
       await swap.methods
         .createPool(501, bn(FIRST_A), bn(FIRST_B), bn(0))
         .accounts(newPoolAccounts({ mintA, mintB, userA: myA, userB: myB }))
+        .preInstructions(vaultIxs())
         .rpc();
       assert.fail("501 bps should have been rejected");
     } catch (e: any) {
@@ -222,6 +238,7 @@ describe("polyxswap", () => {
       await swap.methods
         .createPool(FEE_BPS, bn(FIRST_A), bn(FIRST_B), bn(0))
         .accounts(newPoolAccounts({ mintA, mintB, userA: myA, userB: myB, creator: stranger }))
+        .preInstructions(vaultIxs())
         .rpc();
       assert.fail("a creator other than the signing depositor must be rejected");
     } catch (e: any) {
@@ -266,6 +283,7 @@ describe("polyxswap", () => {
             tokenProgramB: oddFirst ? TOKEN_PROGRAM_ID : TOKEN_2022_PROGRAM_ID,
           })
         )
+        .preInstructions(vaultIxs())
         .rpc();
       assert.fail("a mint with a non-metadata extension must be refused");
     } catch (e: any) {
@@ -278,6 +296,7 @@ describe("polyxswap", () => {
       await swap.methods
         .createPool(FEE_BPS, bn(FIRST_A), bn(FIRST_B), bn(FIRST_LP + 1n))
         .accounts(newPoolAccounts({ mintA, mintB, userA: myA, userB: myB }))
+        .preInstructions(vaultIxs())
         .rpc();
       assert.fail("min_lp above what the deposit earns should have been rejected");
     } catch (e: any) {
@@ -305,7 +324,8 @@ describe("polyxswap", () => {
     await swap.methods
       .createPool(FEE_BPS, bn(FIRST_A), bn(FIRST_B), bn(FIRST_LP))
       .accounts(newPoolAccounts({ mintA, mintB, userA: myA, userB: myB }))
-      .rpc();
+      .preInstructions(vaultIxs())
+        .rpc();
 
     const p = await swap.account.pool.fetch(pool);
     assert.equal(p.mintA.toBase58(), mintA.toBase58());
@@ -341,6 +361,7 @@ describe("polyxswap", () => {
       await swap.methods
         .createPool(0, bn(UNIT), bn(UNIT), bn(0))
         .accounts(newPoolAccounts({ mintA, mintB, userA: myA, userB: myB }))
+        .preInstructions(vaultIxs())
         .rpc();
       assert.fail("re-creating an existing pool must fail");
     } catch (e: any) {

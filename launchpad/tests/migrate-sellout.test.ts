@@ -125,6 +125,7 @@ describe("migrate after a clean sellout", () => {
     curveB: swapPda([enc("bonding_curve"), mintB.toBuffer()]),
   });
 
+  // create/buy/sell are #[event_cpi]; `.accounts()` fills in eventAuthority + program.
   const tradeAccounts = () => ({
     global, bondingCurve: curve, mint, curveVault, userAta: myAta, user: me,
     creator: me,
@@ -327,9 +328,13 @@ describe("migrate after a clean sellout", () => {
       })
       .rpc();
 
-    const wrapped = await connection.getTokenAccountBalance(curveWsol);
-    assert.equal(wrapped.value.amount, before.realSolReserves.toString(),
-      "every raised lamport should be wrapped, and nothing more");
+    // The SOL arrives as lamports; open_pool syncs the token amount (step 2).
+    const wsolRent = BigInt(await connection.getMinimumBalanceForRentExemption(165));
+    assert.equal(
+      (BigInt(await connection.getBalance(curveWsol)) - wsolRent).toString(),
+      before.realSolReserves.toString(),
+      "every raised lamport should be moved into the wSOL account, and nothing more"
+    );
     const c = await program.account.bondingCurve.fetch(curve);
     assert.isTrue(c.migrationPrepared, "the curve should be marked prepared");
     assert.equal(
@@ -381,6 +386,12 @@ describe("migrate after a clean sellout", () => {
           createAssociatedTokenAccountIdempotentInstruction(
             me, myWsol, me, NATIVE_MINT, TOKEN_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID
           ),
+          createAssociatedTokenAccountIdempotentInstruction(
+            me, vaultA, pool, mintA, programOf(mintA), ASSOCIATED_TOKEN_PROGRAM_ID
+          ),
+          createAssociatedTokenAccountIdempotentInstruction(
+            me, vaultB, pool, mintB, programOf(mintB), ASSOCIATED_TOKEN_PROGRAM_ID
+          ),
         ])
         .rpc();
       assert.fail("a public create_pool for a launch coin must be refused");
@@ -410,7 +421,9 @@ describe("migrate after a clean sellout", () => {
 
     const before = await program.account.bondingCurve.fetch(curve);
     const reserved = BigInt(cfg.tokenTotalSupply.toString()) - BigInt(cfg.initialRealTokenReserves.toString());
-    const raised = BigInt((await connection.getTokenAccountBalance(curveWsol)).value.amount);
+    // still lamports until open_pool syncs them
+    const raised = BigInt(await connection.getBalance(curveWsol))
+      - BigInt(await connection.getMinimumBalanceForRentExemption(165));
     assert.equal(raised.toString(), before.realSolReserves.toString());
     assert.equal((await tokenBalance(curveVault)).toString(), reserved.toString(),
       "only the reserved allocation is left in the curve vault");

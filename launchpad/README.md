@@ -172,22 +172,38 @@ keeps the terms it launched under.
 
 ## Building and testing
 
-The program is pinned to what Solana Playground builds with: Anchor 0.29.0,
-spl-token-2022 0.9.0, solana-program 1.16, compiled by Solana 1.17's Rust 1.68.
-`Cargo.lock` is Playground's own lockfile, so the repo builds exactly what gets
-deployed. Newer Rust refuses the locked `wasm-bindgen`; build with 1.68, and
-keep the lockfile at `version = 3` (newer Cargo rewrites it to 4, which 1.68
-cannot read). The Jupiter adapter needs a modern stable, pinned in its own
-`rust-toolchain.toml`.
+Devnet, testnet and mainnet only accept new deployments built as **SBPF v3**
+(SBPF v0-v2 deployment is disabled cluster-wide), which rules out Solana
+Playground (Solana 1.17 tools, v0 only). Build with Agave's `cargo build-sbf`
+(4.x defaults to `--arch v3`; the ELF header's `e_flags` reads 3). Host unit
+tests need Rust 1.86 (solana-program 1.18); the Jupiter adapter needs a modern
+stable, pinned in its own `rust-toolchain.toml`.
 
 ```sh
-cargo +1.68.0 test --workspace --lib   # curve, AMM, fee and LP-fee math — 28 tests
-cd jupiter && cargo test               # adapter, incl. quote parity — 6 tests
+cargo test --workspace --lib                       # math — 28 tests
+cd programs/polyx-launchpad && cargo build-sbf     # v3 .so
+solana-test-validator --upgradeable-program <ID> <so> <authority>
+ANCHOR_PROVIDER_URL=http://127.0.0.1:8899 ANCHOR_WALLET=<key> \
+  npx ts-mocha -p ./tsconfig.json -t 1000000 'tests/**/*.ts'   # integration — 44 tests
+cd jupiter && cargo test                           # adapter, incl. quote parity — 6 tests
 ```
 
-To deploy from Playground, paste the single-file bundle (`lib.rs` with
-`amm.rs` inlined) and the merged test file. They are generated into
-`playground/`, which is gitignored.
+The tests read `target/idl/polyx_launchpad.json`. Anchor CLI 1.x cannot build
+this 0.30 program's IDL; print it with
+`cargo test -p polyx-launchpad --features idl-build __anchor_private_print_idl -- --show-output`
+(with `ANCHOR_IDL_BUILD_PROGRAM_PATH` set) and merge the sections.
+
+Two runtime rules the integration tests caught:
+
+- **No CPI after a direct lamport move in the same instruction.** The runtime
+  only syncs the accounts a CPI names, so it sees the credit without the debit
+  and fails the instruction as unbalanced. `prepare_migration` therefore only
+  moves the raised SOL into the wSOL account, and `open_pool` runs
+  `sync_native` first thing.
+- **4 KB stack frame.** `init_if_needed` on the pool vaults pushed
+  `CreatePool`'s account validation to 4.6 KB. The vaults are now required to
+  exist; every client creates them in the same transaction with the ATA
+  program's idempotent create, so pre-creating them still can't block a pool.
 
 ## Before mainnet — non-negotiable
 

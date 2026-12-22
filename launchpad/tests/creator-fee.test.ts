@@ -75,6 +75,8 @@ describe("optional creator fee", () => {
   // 13 characters: the new ceiling for a symbol.
   const SYMBOL = "THIRTEENCHARS";
 
+  // create/buy/sell are #[event_cpi]: `eventAuthority` and `program` are appended
+  // and resolved by Anchor's `.accounts()`, so they are not listed here.
   const createAccounts = (m: PublicKey, c: PublicKey, cr: PublicKey) => ({
     global,
     mint: m,
