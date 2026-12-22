@@ -108,8 +108,9 @@ function imageFromUri(uri: string): Promise<string | null> {
 
 async function getMany(connection: Connection, keys: PublicKey[]) {
   const out: (Awaited<ReturnType<Connection["getAccountInfo"]>>)[] = [];
-  for (let i = 0; i < keys.length; i += 100) {
-    out.push(...(await connection.getMultipleAccountsInfo(keys.slice(i, i + 100))));
+  // 10 per call: public RPCs such as publicnode refuse larger batches.
+  for (let i = 0; i < keys.length; i += 10) {
+    out.push(...(await connection.getMultipleAccountsInfo(keys.slice(i, i + 10))));
   }
   return out;
 }
