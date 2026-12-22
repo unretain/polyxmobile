@@ -529,6 +529,35 @@ export class JupiterService {
   /**
    * Get token accounts for a wallet using Moralis API (with RPC fallback)
    */
+  /**
+   * Empty token accounts this wallet can close for their rent, under both token
+   * programs. Server-side because listing a wallet's token accounts is an indexed
+   * call the free client RPCs refuse (publicnode: "require a personal token";
+   * Tatum: "paid plans only"), which kept the rent banner from ever appearing.
+   */
+  async getClosableTokenAccounts(
+    walletAddress: string
+  ): Promise<{ accounts: string[]; programs: string[]; sol: number }> {
+    const { TOKEN_PROGRAM_ID, TOKEN_2022_PROGRAM_ID } = await import("@solana/spl-token");
+    const owner = new PublicKey(walletAddress);
+    const [legacy, t22] = await Promise.all([
+      this.connection.getParsedTokenAccountsByOwner(owner, { programId: TOKEN_PROGRAM_ID }),
+      this.connection.getParsedTokenAccountsByOwner(owner, { programId: TOKEN_2022_PROGRAM_ID }),
+    ]);
+    const closable = [...legacy.value, ...t22.value].filter((a) => {
+      const info = (a.account.data as any)?.parsed?.info;
+      if (!info || info.tokenAmount?.amount !== "0" || info.state === "frozen") return false;
+      // Token-2022 refuses to close an account still holding withheld transfer fees.
+      const fee = (info.extensions || []).find((e: any) => e.extension === "transferFeeAmount");
+      return !(fee && Number(fee.state?.withheldAmount || 0) > 0);
+    });
+    return {
+      accounts: closable.map((a) => a.pubkey.toBase58()),
+      programs: closable.map((a) => a.account.owner.toBase58()),
+      sol: closable.reduce((s, a) => s + a.account.lamports, 0) / 1e9,
+    };
+  }
+
   async getTokenAccounts(
     walletAddress: string
   ): Promise<Array<{ mint: string; balance: string; decimals: number }>> {
