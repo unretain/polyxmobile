@@ -46,6 +46,18 @@ export async function initClickHouseSchema(): Promise<boolean> {
     for (const stmt of SCHEMA_STATEMENTS) {
       await ch.command({ query: stmt });
     }
+    // Trades used to expire after 14 days. Full history is the point, so drop the
+    // TTL from tables created before that. Checked first because REMOVE TTL throws
+    // on a table without one, and any throw here turns persistence off entirely.
+    const ttl = await ch.query({
+      query: "SELECT engine_full LIKE '%TTL%' AS has_ttl FROM system.tables WHERE database = currentDatabase() AND name = 'trades'",
+      format: "JSONEachRow",
+    });
+    const [row] = (await ttl.json()) as { has_ttl: number }[];
+    if (row && Number(row.has_ttl) === 1) {
+      await ch.command({ query: "ALTER TABLE trades REMOVE TTL" });
+      console.log("[clickhouse] trades: 14-day TTL removed, history is kept");
+    }
     schemaReady = true;
     console.log("[clickhouse] schema ready");
     return true;

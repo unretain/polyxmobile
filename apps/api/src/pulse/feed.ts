@@ -1105,6 +1105,11 @@ function handleTransaction(update: any) {
 
 // Price from pool reserves (uiAmount handles decimals) — IDL-independent, robust
 // to pump changing their event layout. quote=WSOL(9), base=token.
+// Last PumpSwap price of coins NOT in memory, for the outlier check below. Bounded
+// LRU: one entry per recently traded coin, never one per coin ever seen.
+const ammRef = new Map<string, number>();
+const AMM_REF_MAX = 50_000;
+
 function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot = 0, curveMints?: Set<string>, txGasSol = 0, gasCharged?: Set<string>, platform?: PlatformPool) {
   const post = tx.meta.postTokenBalances || [];
   if (!post.length) return;
@@ -1112,11 +1117,12 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
   if (mints.length !== 1) return;
   const mint = mints[0];
   if (curveMints?.has(mint)) return; // already recorded from this tx's curve event
-  // Only tokens we already know (migrated out of our own feed). Ones created
-  // before we started need the RPC backfill instead.
   const token = state.newTokens.get(mint) || state.graduatingTokens.get(mint) || state.graduatedTokens.get(mint);
-  // Process if we track this token OR it's an on-demand watched (searched) mint.
-  if (!token && !state.watched.has(mint)) return;
+  // "live": a coin we track or someone has open. Only those get in-memory candles and
+  // holder books; every other PumpSwap trade is still decoded and stored in ClickHouse,
+  // so any coin's full history survives without memory growing with every coin ever.
+  const live = !!token || state.watched.has(mint);
+  if (!live && !PUMPSWAP_ALL) return;
   // A Polyx coin trades on Polyx's own curve/pool; a PumpSwap pool someone opened
   // for it must not mark it migrated or overwrite its price.
   if (token?.launchpad) return;
@@ -1226,8 +1232,13 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
   const protocolFeeSol = Math.max(0, feeSol - creatorFeeSol);
 
   // Safety net: drop an egregious outlier so one bad decode can't spike the chart.
-  const ref = lastPrice.get(mint);
+  const ref = lastPrice.get(mint) ?? ammRef.get(mint);
   if (ref && ref > 0 && (priceSol > ref * 20 || priceSol < ref * 0.05)) return;
+  if (!live) {
+    ammRef.delete(mint);
+    ammRef.set(mint, priceSol);
+    if (ammRef.size > AMM_REF_MAX) ammRef.delete(ammRef.keys().next().value as string);
+  }
 
   // Gas + tip for THIS tx, at most once per coin (handleTransaction shares the set).
   const gasFeeSolAmm = gasCharged?.has(mint) ? 0 : txGasSol;
@@ -1257,7 +1268,7 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
     chargeFees(token, gasFeeSolAmm, platformSolAmm);
     token.txCount++;
   }
-  recordCandle(mint, priceSol, volSol); // keep charting under the same mint
+  if (live) recordCandle(mint, priceSol, volSol); // keep charting under the same mint
   // Per-trade event for the live trades panel. Buy/sell from the pool's token
   // reserve change (pool = largest token holder): pool loses tokens => user bought.
   let poolPre = 0, poolPost = -1;
@@ -1268,8 +1279,10 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
   }
   const isBuy = poolPost < poolPre;
   const trader = keys[0] ? b58(Buffer.from(keys[0])) : "";
-  noteHolderTrade(mint, trader, absTok, isBuy, slot);
-  if (poolPost >= 0) { const hb = bookOf(mint); hb.pool = poolPost; hb.curve = undefined; }
+  if (live) {
+    noteHolderTrade(mint, trader, absTok, isBuy, slot);
+    if (poolPost >= 0) { const hb = bookOf(mint); hb.pool = poolPost; hb.curve = undefined; }
+  }
   // Persist post-migration trades too, so ClickHouse holds a graduated coin's full
   // history (not just its bonding-curve life) and the chart's durable fallback works
   // after migration. real_token_reserves isn't tracked on PumpSwap (pool AMM) -> 0.
@@ -1321,6 +1334,12 @@ const GRADUATED_MAX = 120;
 // 10 accounts. We own the node now and set its filter limits ourselves (1000), so the
 // only real constraint is this process keeping up — watch feedLag after changing it.
 const MAX_SUB_MINTS = Number(process.env.PULSE_MAX_SUB_MINTS || 500);
+// Subscribe to the WHOLE PumpSwap program, so every migrated coin's trades are
+// stored for good, not just the coins migrated in the last few hours or open on
+// someone's screen. Measured 2026-12-22 at ~31 tx/s next to pump.fun's ~14: well
+// within one decoder now that the trial provider's 50 TPS ceiling is gone. Set
+// PULSE_PUMPSWAP_ALL=false to go back to the per-mint watch list.
+const PUMPSWAP_ALL = String(process.env.PULSE_PUMPSWAP_ALL ?? "true").toLowerCase() !== "false";
 
 // Mints trading on PumpSwap (post-migration). We watch ONLY these, never the full
 // PumpSwap firehose — that's what blows the rate limit. Scoped like this it's tiny.
@@ -1404,7 +1423,9 @@ function buildSubscribeRequest() {
     polyx: { vote: false, failed: false, accountInclude: [POLYX_PROGRAM], accountExclude: [], accountRequired: [] },
   };
   const mints = pumpswapWatchMints();
-  if (mints.length > 0) {
+  if (PUMPSWAP_ALL) {
+    transactions.pumpswap = { vote: false, failed: false, accountInclude: [PUMPSWAP_PROGRAM], accountExclude: [], accountRequired: [] };
+  } else if (mints.length > 0) {
     // Post-migration trades for tokens we track/view. Per-mint (NOT the whole
     // PumpSwap program) — subscribing to the entire AMM firehose overloads the
     // single decoder and backs up the pump.fun (new-pairs) stream.
@@ -1427,6 +1448,7 @@ function writeSubscription(): Promise<void> {
 // When a token is watched/migrates, re-write the subscription so its PumpSwap trades
 // start streaming. Only re-writes when the watched-mint set actually changes.
 async function maybeResubscribe() {
+  if (PUMPSWAP_ALL) return; // the subscription is the whole program; nothing to update
   if (!state.connected || !state.stream) return;
   // Sort so a pure reordering (same membership) doesn't churn the subscription;
   // we only re-write when the SET of watched mints actually changes.
@@ -1899,6 +1921,7 @@ async function backfillPumpSwapGap(mint: string, sinceMs: number): Promise<void>
 // stale, fill the missed PumpSwap trades from RPC. Cheap-gated: skips coins still on
 // the bonding curve (their gaps are handled by backfillToken) and rate-limited per mint.
 function maybeFillPumpSwapGap(mint: string) {
+  if (PUMPSWAP_ALL) return; // every PumpSwap trade is already captured live
   if (state.newTokens.has(mint) || state.graduatingTokens.has(mint)) return; // still on curve
   const now = Date.now();
   if (now - (gapCooldown.get(mint) || 0) < GAP_COOLDOWN_MS) return;
