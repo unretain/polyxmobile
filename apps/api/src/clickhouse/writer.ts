@@ -58,6 +58,13 @@ async function flush() {
   }
 }
 
+/** Persist a Polyx launch tag. Rare (one per launch), so written straight through. */
+export async function recordPolyxLaunch(mint: string): Promise<void> {
+  const ch = getClickHouse();
+  if (!ch || READONLY) return;
+  await ch.insert({ table: "polyx_launches", values: [{ mint }], format: "JSONEachRow" });
+}
+
 /** Start the 1s flush timer. No-op if ClickHouse isn't configured. */
 export function startChWriter() {
   if (flushTimer) return;

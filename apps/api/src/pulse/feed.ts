@@ -13,8 +13,8 @@ import { PublicKey, Connection } from "@solana/web3.js";
 import bs58 from "bs58";
 import { createHash } from "crypto";
 // Dual-write persistence: this single decoder feeds ClickHouse too (no 2nd gRPC).
-import { recordToken, recordTrade, recordGraduation, chDateTime } from "../clickhouse/writer";
-import { getGraduatingPairs as chGraduatingPairs, getGraduatedPairs as chGraduatedPairs, getNewPairs as chNewPairs, getTokensMissingImages, getTokensMissingSocials, getSocialsForMints, getFeesForMints } from "../clickhouse/queries";
+import { recordToken, recordTrade, recordGraduation, recordPolyxLaunch, chDateTime } from "../clickhouse/writer";
+import { getGraduatingPairs as chGraduatingPairs, getGraduatedPairs as chGraduatedPairs, getNewPairs as chNewPairs, getTokensMissingImages, getTokensMissingSocials, getSocialsForMints, getFeesForMints, getPolyxLaunches } from "../clickhouse/queries";
 import { clickhouseEnabled } from "../clickhouse/client";
 import { memo } from "../lib/memo";
 import { proxyImg } from "../lib/imgurl";
@@ -664,9 +664,35 @@ export function setWatchedTraders(all: Iterable<string>): void {
 export function tagPolyxLaunch(mint: string): void {
   if (polyxMints.has(mint)) return;
   polyxMints.add(mint);
+  recordPolyxLaunch(mint).catch((e) => console.error("[pulse] polyx tag persist:", (e as Error).message));
   try { require("fs").writeFileSync(POLYX_LAUNCH_FILE, JSON.stringify([...polyxMints])); }
   catch { /* best effort — the in-memory tag still works */ }
   console.log(`[pulse] tagged polyx launch: ${mint} (${polyxMints.size} total)`);
+}
+
+/** Oldest entry that may be evicted. Polyx coins never are: there are few of them,
+ *  and the Polyx filter and their pages rely on them staying in memory. */
+function oldestEvictable(map: Map<string, PulseToken>): string | undefined {
+  for (const [m, t] of map) if (!t.launchpad) return m;
+  return undefined;
+}
+
+/**
+ * A pulse column with every Polyx coin that belongs in it. The columns are
+ * otherwise the newest N coins, and pump.fun's launch rate pushes ours out of that
+ * window within minutes, which left the Polyx filter empty. A Polyx coin already in
+ * the list is swapped for the live copy (it carries the launchpad tag).
+ */
+export function withPolyx<T extends { address: string }>(list: T[], column: "new" | "final" | "migrated"): (T | PulseToken)[] {
+  const map = column === "new" ? state.newTokens : column === "final" ? state.graduatingTokens : state.graduatedTokens;
+  const mine: PulseToken[] = [];
+  for (const t of map.values()) if (t.launchpad) mine.push(usd(t));
+  if (!mine.length) return list;
+  const byAddr = new Map(mine.map((t) => [t.address, t]));
+  const out: (T | PulseToken)[] = list.map((t) => byAddr.get(t.address) ?? t);
+  const listed = new Set(list.map((t) => t.address));
+  for (const t of mine) if (!listed.has(t.address)) out.push(t);
+  return out;
 }
 
 function usd(token: PulseToken): PulseToken {
@@ -901,7 +927,7 @@ function applyCurveTrade(t: CurveTrade, cx: CurveTradeCtx): void {
     if (state.graduatingTokens.size > MAX_GRADUATING) {
       // Drop the oldest graduating coin (hit final stretch long ago, never
       // graduated — dumped/stalled) so checkGraduations' RPC load stays bounded.
-      const oldest = state.graduatingTokens.keys().next().value;
+      const oldest = oldestEvictable(state.graduatingTokens);
       if (oldest && oldest !== mint) state.graduatingTokens.delete(oldest);
     }
   }
@@ -986,7 +1012,7 @@ function handleTransaction(update: any) {
           for (const [m, t] of state.newTokens) {
             if ((t.peakMcapUsd || 0) < NOTABLE_MCAP_USD && !t.launchpad) { victim = m; break; }
           }
-          if (!victim) victim = state.newTokens.keys().next().value;
+          if (!victim) victim = oldestEvictable(state.newTokens);
           if (victim) { state.newTokens.delete(victim); dropCandles(victim); }
         }
         state.stats.creates++;
@@ -1056,7 +1082,7 @@ function handleTransaction(update: any) {
         state.graduatedTokens.set(mint, token);
         recordGraduation({ mint, ts: chDateTime(Date.now()) });
         if (state.graduatedTokens.size > GRADUATED_MAX) {
-          const oldest = state.graduatedTokens.keys().next().value;
+          const oldest = oldestEvictable(state.graduatedTokens);
           if (oldest) { state.graduatedTokens.delete(oldest); dropCandles(oldest); }
         }
         state.stats.graduations++;
@@ -1091,6 +1117,9 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
   const token = state.newTokens.get(mint) || state.graduatingTokens.get(mint) || state.graduatedTokens.get(mint);
   // Process if we track this token OR it's an on-demand watched (searched) mint.
   if (!token && !state.watched.has(mint)) return;
+  // A Polyx coin trades on Polyx's own curve/pool; a PumpSwap pool someone opened
+  // for it must not mark it migrated or overwrite its price.
+  if (token?.launchpad) return;
 
   // Price from the actual swap DELTAS (balance changes), NOT absolute max reserves.
   // Otherwise a large unrelated holder or a big wrapped-SOL account gets picked as
@@ -1483,7 +1512,7 @@ async function checkGraduations() {
       if (t.graduatingSince == null) t.graduatingSince = nowMs; // backfill pre-restart
       const tooOld = nowMs - t.graduatingSince > MAX_FINAL_STRETCH_MS;
       const dead = nowMs - (t.lastTradeAt ?? t.graduatingSince) > INACTIVE_MS;
-      if (tooOld || dead) {
+      if ((tooOld || dead) && !t.launchpad) {
         state.graduatingTokens.delete(m);
         dropCandles(m);
       }
@@ -1518,7 +1547,7 @@ async function checkGraduations() {
           state.stats.graduations++;
           feedEvents.emit("graduated", usd(token));
           if (state.graduatedTokens.size > GRADUATED_MAX) {
-            const oldest = state.graduatedTokens.keys().next().value;
+            const oldest = oldestEvictable(state.graduatedTokens);
             if (oldest) { state.graduatedTokens.delete(oldest); dropCandles(oldest); }
           }
         } catch { /* try next tick */ }
@@ -1728,6 +1757,11 @@ async function rebuildPolyxCoin(mint: string): Promise<boolean> {
  *  accounts owned by the program; the tagged-launch file is the fallback when the
  *  RPC will not serve getProgramAccounts. */
 async function rebuildPolyxCoins(): Promise<void> {
+  // Launch tags persist in ClickHouse; the disk file does not survive a deploy.
+  if (clickhouseEnabled()) {
+    try { for (const m of await getPolyxLaunches()) polyxMints.add(m); }
+    catch (e) { console.error("[pulse] polyx tags load:", (e as Error).message); }
+  }
   let mints: string[] = [];
   try {
     const accts = await polyxConn().getProgramAccounts(new PublicKey(POLYX_PROGRAM), {
@@ -1735,9 +1769,8 @@ async function rebuildPolyxCoins(): Promise<void> {
       dataSlice: { offset: 8, length: 32 },
     });
     mints = accts.map((a) => b58(Buffer.from(a.account.data)));
-  } catch {
-    mints = [...polyxMints];
-  }
+  } catch { /* RPC without getProgramAccounts: the tags below still cover them */ }
+  mints = [...new Set([...mints, ...polyxMints])];
   for (const m of mints.slice(0, 300)) await ensurePolyxCoin(m).catch(() => false);
 }
 
@@ -2299,7 +2332,12 @@ export function hasCandles(mint: string): boolean {
   return (!!s && s.size > 0) || (!!m && m.size > 0);
 }
 export function getSnapshot() {
-  return { newPairs: getNewPairs(60), graduating: getGraduating(30), graduated: getGraduated(30), solPrice: state.solPrice };
+  return {
+    newPairs: withPolyx(getNewPairs(60), "new"),
+    graduating: withPolyx(getGraduating(30), "final"),
+    graduated: withPolyx(getGraduated(30), "migrated"),
+    solPrice: state.solPrice,
+  };
 }
 
 /**
@@ -2345,5 +2383,10 @@ export async function getSnapshotDurable() {
       authoritative = true;
     } catch { /* CH blip — fall back to whatever memory has */ }
   }
-  return { newPairs, graduating, graduated, solPrice: sol, authoritative };
+  return {
+    newPairs: withPolyx(newPairs as PulseToken[], "new"),
+    graduating: withPolyx(graduating as PulseToken[], "final"),
+    graduated: withPolyx(graduated as PulseToken[], "migrated"),
+    solPrice: sol, authoritative,
+  };
 }

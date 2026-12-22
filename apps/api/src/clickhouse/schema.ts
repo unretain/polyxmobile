@@ -68,6 +68,14 @@ export const SCHEMA_STATEMENTS: string[] = [
   ORDER BY (mint, ts)
   TTL toDateTime(ts) + INTERVAL 14 DAY`,
 
+  // Coins launched through Polyx (its own launchpad, or the app's pump.fun flow).
+  // Was a JSON file on the API's disk, which Railway wipes on every deploy.
+  `CREATE TABLE IF NOT EXISTS polyx_launches (
+    mint         String,
+    ingested_at  DateTime64(3) DEFAULT now64(3)
+  ) ENGINE = ReplacingMergeTree(ingested_at)
+  ORDER BY mint`,
+
   `CREATE TABLE IF NOT EXISTS graduations (
     mint         String,
     ts           DateTime64(3),
