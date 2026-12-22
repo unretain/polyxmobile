@@ -200,12 +200,18 @@ export function SwapWidget({
         );
     if (!rows.length) return { bought: 0, sold: 0, holding: 0, solSpent: 0, solReceived: 0, pnlSol: 0, pnlPercent: 0 };
     const p = tokenPnl(rows, currentPriceSol);
+    // Holding is what the wallet actually holds once the balance has loaded. The log
+    // can only approximate it (a buy is logged at its quote, not its exact fill), and
+    // after a 100% sell that left a phantom remainder nobody could sell.
+    const onChain = !isDemoStats && balance && balance.walletAddress === wallet?.publicKey
+      ? balance.tokens.find((t) => t.mint === defaultOutputMint)?.uiBalance ?? 0
+      : null;
     return {
-      bought: p.bought, sold: p.sold, holding: p.holding,
+      bought: p.bought, sold: p.sold, holding: onChain ?? p.holding,
       solSpent: p.solSpent, solReceived: p.solReceived,
       pnlSol: p.totalPnl, pnlPercent: p.pnlPercent,
     };
-  }, [defaultOutputMint, loggedTrades, demoTradesStats, isDemoStats, wallet?.publicKey, currentPriceSol]);
+  }, [defaultOutputMint, loggedTrades, demoTradesStats, isDemoStats, wallet?.publicKey, currentPriceSol, balance]);
 
   const inputMint = isBuy ? SOL_MINT : defaultOutputMint;
   const outputMint = isBuy ? defaultOutputMint : SOL_MINT;

@@ -565,7 +565,7 @@ pulseRoutes.get("/trades/:address", async (req, res) => {
     if (clickhouseEnabled()) {
       const chTrades = await memo(`trades:${address}:${limit}`, 1000, () => ch.getTrades(address, limit, getSolPrice()));
       trades = chTrades.map((t: any) => ({
-        txHash: "",
+        txHash: t.signature || "",
         timestamp: t.timestamp,
         type: t.type,
         wallet: t.wallet,

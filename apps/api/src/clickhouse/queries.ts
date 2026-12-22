@@ -402,12 +402,13 @@ export async function getOhlcv(mint: string, intervalSec: number, limit: number,
 
 export async function getTrades(mint: string, limit: number, solPrice: number) {
   const rows = await q<any>(
-    `SELECT toUnixTimestamp64Milli(ts) AS timestamp, is_buy, sol_amount, token_amount, price_sol, trader
+    `SELECT toUnixTimestamp64Milli(ts) AS timestamp, is_buy, sol_amount, token_amount, price_sol, trader, signature
      FROM trades WHERE mint = {mint:String} ORDER BY ts DESC LIMIT {limit:UInt32}`,
     { mint, limit }
   );
   const p = solPrice || 0;
   return rows.map((r) => ({
+    signature: String(r.signature || ""),
     timestamp: Number(r.timestamp),
     type: r.is_buy ? "buy" : "sell",
     wallet: r.trader || "",
