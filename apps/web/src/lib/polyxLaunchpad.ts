@@ -292,7 +292,7 @@ export async function launchToken(
   mnemonic: string,
   meta: { name: string; symbol: string; uri: string; creatorFeeBps?: number },
   devBuySol: number
-): Promise<{ signature: string; explorerUrl: string; mint: string }> {
+): Promise<{ signature: string; explorerUrl: string; mint: string; tokensOut: number; wallet: string }> {
   if (!(devBuySol >= MIN_DEV_BUY_SOL)) {
     throw new Error(`Initial buy must be at least ${MIN_DEV_BUY_SOL} SOL.`);
   }
@@ -318,7 +318,12 @@ export async function launchToken(
       ));
     const sig = await sign(connection, tx, [wallet, mintKp], wallet.publicKey);
 
-    return { signature: sig, explorerUrl: explorer(sig), mint: mintKp.publicKey.toBase58() };
+    // The buy is the curve's first trade, in the create's own transaction, so the
+    // quote is exactly what it filled.
+    return {
+      signature: sig, explorerUrl: explorer(sig), mint: mintKp.publicKey.toBase58(),
+      tokensOut: quoteTokensOut(devBuySol, fresh), wallet: wallet.publicKey.toBase58(),
+    };
   } finally {
     secretKey.fill(0);
   }

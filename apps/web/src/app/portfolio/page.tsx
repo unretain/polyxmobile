@@ -214,10 +214,46 @@ export default function PortfolioPage() {
   // Mobile wallet: the portfolio is built from the local trade log (the reliable
   // record of this wallet's own trades, the shared feed's trader field is too flaky
   // to reconstruct history from).
-  const myTrades = useMemo(
-    () => (wallet?.publicKey ? loggedTrades.filter((t) => t.wallet === wallet.publicKey) : []),
-    [loggedTrades, wallet?.publicKey]
-  );
+  // Plus this wallet's Polyx curve trades, read from chain by the feed. Those cover
+  // what the local log can't: a launch's first buy, trades from another device.
+  const [chainTrades, setChainTrades] = useState<LoggedTrade[]>([]);
+  useEffect(() => {
+    const addr = wallet?.publicKey;
+    if (!addr) { setChainTrades([]); return; }
+    let alive = true;
+    const load = async () => {
+      try {
+        const r = await fetch(`/api/pulse/polyx-trades/${addr}`, { cache: "no-store" });
+        if (!r.ok) return;
+        const j = await r.json();
+        if (!alive || !Array.isArray(j.data)) return;
+        setChainTrades(j.data.map((t: any) => ({
+          mint: t.mint, symbol: "", side: t.isBuy ? "buy" : "sell",
+          solAmount: Number(t.solAmount) || 0, tokenAmount: Number(t.tokenAmount) || 0,
+          ts: Number(t.ts) || Date.now(), wallet: addr, signature: t.signature,
+        })));
+      } catch { /* keep the last good list */ }
+    };
+    load();
+    const id = setInterval(load, 15000);
+    return () => { alive = false; clearInterval(id); };
+  }, [wallet?.publicKey]);
+
+  const myTrades = useMemo(() => {
+    if (!wallet?.publicKey) return [];
+    const logged = loggedTrades.filter((t) => t.wallet === wallet.publicKey);
+    if (!chainTrades.length) return logged;
+    // Same signature in both: the chain's amounts are exact, the log's are the
+    // estimate made at confirmation; keep the log's extras (logo, cap at fill).
+    const chainBySig = new Map(chainTrades.map((t) => [t.signature, t]));
+    const merged = logged.map((t) => {
+      const c = t.signature ? chainBySig.get(t.signature) : undefined;
+      return c && c.mint === t.mint ? { ...t, solAmount: c.solAmount, tokenAmount: c.tokenAmount } : t;
+    });
+    const loggedSigs = new Set(logged.map((t) => t.signature).filter(Boolean));
+    for (const c of chainTrades) if (!loggedSigs.has(c.signature)) merged.push(c);
+    return merged;
+  }, [loggedTrades, chainTrades, wallet?.publicKey]);
   const mints = useMemo(() => [...new Set(myTrades.map((t) => t.mint))], [myTrades]);
   const mintsKey = mints.join(",");
 

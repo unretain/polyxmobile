@@ -1632,6 +1632,14 @@ function handlePolyxEvent(data: Buffer, cx: PolyxCtx): void {
       const realTok = u64();
       o += 32 + 2 + 8;
       const tsSec = Number(data.readBigInt64LE(o));
+      notePolyxTrade(trader, {
+        mint, signature: cx.signature, isBuy,
+        // What the wallet actually paid / got: the fee rides on top of a buy and
+        // comes out of a sale.
+        solAmount: (isBuy ? solLamports + creatorFee : solLamports - creatorFee) / 1e9,
+        tokenAmount: tokenRaw / 1e6,
+        ts: (tsSec > 0 ? tsSec * 1000 : cx.replayMs || Date.now()),
+      });
       if (!anyToken(mint)) {
         // Created before this process was listening. Rebuild the coin from chain,
         // and hold this trade until that is done in case the history misses it.
@@ -1667,6 +1675,24 @@ function handlePolyxEvent(data: Buffer, cx: PolyxCtx): void {
       if (!cx.replayMs) feedEvents.emit("graduated", usd(token));
     }
   } catch { /* skip malformed */ }
+}
+
+// Every Polyx curve trade, per wallet. Rebuilt from chain with the coins, so a
+// wallet's Polyx positions are right on any device, including trades it made
+// before the app logged them locally (a launch's own first buy, for one).
+interface PolyxWalletTrade { mint: string; signature: string; isBuy: boolean; solAmount: number; tokenAmount: number; ts: number }
+const polyxTradesByWallet = new Map<string, PolyxWalletTrade[]>();
+const polyxTradeKeys = new Set<string>();
+function notePolyxTrade(wallet: string, t: PolyxWalletTrade) {
+  const key = `${t.signature}:${t.mint}:${t.isBuy ? 1 : 0}:${t.tokenAmount}`;
+  if (!t.signature || polyxTradeKeys.has(key)) return;
+  polyxTradeKeys.add(key);
+  const list = polyxTradesByWallet.get(wallet) || [];
+  list.push(t);
+  polyxTradesByWallet.set(wallet, list);
+}
+export function getPolyxTradesFor(wallet: string): PolyxWalletTrade[] {
+  return [...(polyxTradesByWallet.get(wallet) || [])].sort((a, b) => a.ts - b.ts);
 }
 
 const notPolyx = new Set<string>();
