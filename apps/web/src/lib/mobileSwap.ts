@@ -19,7 +19,7 @@ import { deriveKeypairFromMnemonic } from "./mobileWallet";
 // sent as the x-api-key header for the dedicated rate quota.
 const RPC_URL = process.env.NEXT_PUBLIC_SOLANA_RPC_URL || "https://solana-mainnet.gateway.tatum.io";
 const RPC_KEY = process.env.NEXT_PUBLIC_SOLANA_RPC_KEY || "";
-function getConnection(): Connection {
+export function getConnection(): Connection {
   return new Connection(
     RPC_URL,
     RPC_KEY ? { commitment: "confirmed", httpHeaders: { "x-api-key": RPC_KEY } } : "confirmed"
