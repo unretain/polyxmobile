@@ -24,13 +24,16 @@ import { Agent, setGlobalDispatcher } from "undici";
 // so Pinata's own gateway is the origin and usually answers first and warmest.
 const GATEWAYS = (process.env.IPFS_GATEWAYS ||
   [
+    // Checked 2026-12-22. ipfs.io, dweb.link, w3s.link, nftstorage.link and
+    // cf-ipfs.com now answer plain HTTP with 429 "switching to a service worker
+    // gateway only", so they resolve nothing. pump's own Pinata gateway serves only
+    // what pump pinned (403 for anything else, which frees the slot at once);
+    // filebase and 4everland answered in ~1s; Pinata's public gateway always had it
+    // but took 4-8s, so it goes last.
     "https://pump.mypinata.cloud/ipfs/",
+    "https://ipfs.filebase.io/ipfs/",
+    "https://4everland.io/ipfs/",
     "https://gateway.pinata.cloud/ipfs/",
-    "https://ipfs.io/ipfs/",
-    "https://dweb.link/ipfs/",
-    "https://w3s.link/ipfs/",
-    "https://nftstorage.link/ipfs/",
-    "https://cf-ipfs.com/ipfs/",
   ].join(",")
 ).split(",").map((s) => s.trim()).filter(Boolean);
 

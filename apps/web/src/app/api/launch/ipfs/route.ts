@@ -6,7 +6,10 @@ export const dynamic = "force-dynamic";
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 const PINATA_JWT = process.env.PINATA_JWT || "";
 const PINATA_UPLOAD = "https://uploads.pinata.cloud/v3/files";
-const IPFS_GATEWAY = process.env.IPFS_PUBLIC_GATEWAY || "https://ipfs.io/ipfs";
+// Written into the coin's on-chain metadata, so every wallet and explorer follows
+// it. Not ipfs.io: it now refuses plain HTTP (429, service-worker gateway only).
+// Pinata's gateway is where these files are pinned, so it always has them.
+const IPFS_GATEWAY = process.env.IPFS_PUBLIC_GATEWAY || "https://gateway.pinata.cloud/ipfs";
 
 /**
  * POST /api/launch/ipfs, pins a token's image and metadata to IPFS and returns
