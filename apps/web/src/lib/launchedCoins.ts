@@ -19,6 +19,7 @@ import {
 import { deriveKeypairFromMnemonic } from "./mobileWallet";
 import { LAUNCHPAD_PROGRAM_ID, LAUNCHPAD_RPC, curvePda } from "./polyxLaunchpad";
 import { POLYX_SWAP_PROGRAM_ID, WSOL_MINT, decodePool, poolPda, type PoolState } from "./polyxSwap";
+import { confirmByPolling, simulateOrThrow } from "./txErrors";
 
 // Anchor discriminators, sha256("global:<ix>")[..8]. Kept local so this file never
 // has to touch polyxLaunchpad.ts / polyxSwap.ts, which do not export their tables.
@@ -108,8 +109,9 @@ function imageFromUri(uri: string): Promise<string | null> {
 
 async function getMany(connection: Connection, keys: PublicKey[]) {
   const out: (Awaited<ReturnType<Connection["getAccountInfo"]>>)[] = [];
-  for (let i = 0; i < keys.length; i += 100) {
-    out.push(...(await connection.getMultipleAccountsInfo(keys.slice(i, i + 100))));
+  // 10 per call: public RPCs such as publicnode refuse larger batches.
+  for (let i = 0; i < keys.length; i += 10) {
+    out.push(...(await connection.getMultipleAccountsInfo(keys.slice(i, i + 10))));
   }
   return out;
 }
@@ -316,9 +318,9 @@ export async function claimAll(mnemonic: string, coins: LaunchedCoin[]): Promise
       const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
       tx.recentBlockhash = blockhash;
       tx.sign(wallet);
+      await simulateOrThrow(connection, tx);
       const sig = await connection.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
-      const res = await connection.confirmTransaction({ signature: sig, blockhash, lastValidBlockHeight }, "confirmed");
-      if (res.value.err) throw new Error("Claim failed");
+      await confirmByPolling(connection, sig, lastValidBlockHeight);
       signatures.push(sig);
     }
     return { signatures, claimedSol: pending.reduce((s, c) => s + claimableSol(c), 0) };

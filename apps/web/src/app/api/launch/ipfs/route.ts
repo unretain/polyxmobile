@@ -67,7 +67,7 @@ export async function POST(req: NextRequest) {
     // pump.fun reads these keys off the metadata document.
     const metadata: Record<string, string> = {
       name: name.slice(0, 32),
-      symbol: symbol.slice(0, 10),
+      symbol: symbol.slice(0, 13),
       image: `${IPFS_GATEWAY}/${imageCid}`,
       description: String(form.get("description") || "").slice(0, 500),
     };

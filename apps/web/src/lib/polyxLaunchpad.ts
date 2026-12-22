@@ -1,4 +1,5 @@
 import {
+  ComputeBudgetProgram,
   Connection,
   Keypair,
   PublicKey,
@@ -14,6 +15,7 @@ import {
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
 import { deriveKeypairFromMnemonic } from "./mobileWallet";
+import { confirmByPolling, simulateOrThrow } from "./txErrors";
 
 export const LAUNCHPAD_PROGRAM_ID = new PublicKey(
   process.env.NEXT_PUBLIC_POLYX_LAUNCHPAD_PROGRAM || "CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4"
@@ -161,6 +163,27 @@ export function quoteTokensOut(solIn: number, c: CurveState): number {
   return Number(out) / 10 ** DECIMALS;
 }
 
+/** SOL a sale of `tokenIn` pays the seller, after the creator fee. Mirrors the
+ *  program's sell: the curve pays floor(vSol - ceil(k / (vTok + in))), the fee is
+ *  taken out of that, rounded up. 0 when the curve cannot cover the sale. */
+export function quoteSolOut(tokenIn: number, c: CurveState): number {
+  const tIn = BigInt(Math.floor(tokenIn * 10 ** DECIMALS));
+  if (tIn <= ZERO) return 0;
+  const k = c.virtualSolReserves * c.virtualTokenReserves;
+  const newTok = c.virtualTokenReserves + tIn;
+  const newSol = (k + newTok - ONE) / newTok;
+  const solOut = c.virtualSolReserves - newSol;
+  if (solOut <= ZERO || solOut > c.realSolReserves) return 0;
+  const net = solOut - feeCeil(solOut, c.creatorFeeBps);
+  return net > ZERO ? Number(net) / 1e9 : 0;
+}
+
+/** Spot price in SOL per whole token. */
+export function curvePriceSol(c: CurveState): number {
+  if (c.virtualTokenReserves <= ZERO) return 0;
+  return (Number(c.virtualSolReserves) / 1e9) / (Number(c.virtualTokenReserves) / 10 ** DECIMALS);
+}
+
 const ro = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: false });
 const rw = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: true });
 const sg = (pubkey: PublicKey, isWritable = true) => ({ pubkey, isSigner: true, isWritable });
@@ -218,10 +241,12 @@ function tradeIx(
 
 async function sign(connection: Connection, tx: Transaction, signers: Keypair[], payer: PublicKey) {
   tx.feePayer = payer;
-  tx.recentBlockhash = (await connection.getLatestBlockhash("confirmed")).blockhash;
+  const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+  tx.recentBlockhash = blockhash;
   tx.sign(...signers);
+  await simulateOrThrow(connection, tx);
   const sig = await connection.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
-  await connection.confirmTransaction(sig, "confirmed");
+  await confirmByPolling(connection, sig, lastValidBlockHeight);
   return sig;
 }
 
@@ -236,45 +261,62 @@ function minTokensFor(solIn: number, c: CurveState, slippage: number): bigint {
 const explorer = (sig: string) =>
   `https://solscan.io/tx/${sig}${isLaunchpadMainnet() ? "" : "?cluster=devnet"}`;
 
+/** Every launch carries a first buy (there are no free, off-chain launches). */
+export const MIN_DEV_BUY_SOL = 0.01;
+
+/** A brand-new curve, as `create` will write it from the global config. Used to
+ *  quote the first buy before the curve exists. */
+async function freshCurveFromGlobal(
+  connection: Connection, mint: PublicKey, creator: PublicKey, creatorFeeBps: number
+): Promise<CurveState> {
+  const info = await connection.getAccountInfo(globalPda());
+  if (!info) throw new Error("The launchpad is not set up on this network.");
+  const d = info.data;
+  // Global: disc 8 | authority 32 | initialized 1 | decimals 1 | total supply 8
+  //         | initial virtual token 8 | initial virtual SOL 8 | initial real token 8
+  return {
+    mint: mint.toBase58(),
+    creator: creator.toBase58(),
+    tokenTotalSupply: d.readBigUInt64LE(42),
+    virtualTokenReserves: d.readBigUInt64LE(50),
+    virtualSolReserves: d.readBigUInt64LE(58),
+    realTokenReserves: d.readBigUInt64LE(66),
+    realSolReserves: ZERO,
+    complete: false,
+    creatorFeeBps,
+    creatorFeeAccrued: ZERO,
+  };
+}
+
 export async function launchToken(
   mnemonic: string,
   meta: { name: string; symbol: string; uri: string; creatorFeeBps?: number },
-  devBuySol = 0
+  devBuySol: number
 ): Promise<{ signature: string; explorerUrl: string; mint: string }> {
+  if (!(devBuySol >= MIN_DEV_BUY_SOL)) {
+    throw new Error(`Initial buy must be at least ${MIN_DEV_BUY_SOL} SOL.`);
+  }
   const creatorFeeBps = Math.max(0, Math.min(MAX_CREATOR_FEE_BPS, Math.round(meta.creatorFeeBps ?? 0)));
   const { secretKey } = deriveKeypairFromMnemonic(mnemonic);
   const wallet = Keypair.fromSecretKey(secretKey);
   const mintKp = Keypair.generate();
   try {
     const connection = conn();
-    const sig = await sign(
-      connection,
-      new Transaction().add(createIx(
-        mintKp.publicKey, wallet.publicKey, meta.name, meta.symbol, meta.uri, creatorFeeBps
-      )),
-      [wallet, mintKp],
-      wallet.publicKey
-    );
-
-    if (devBuySol > 0) {
-      try {
-        const fresh = await getCurve(mintKp.publicKey.toBase58());
-        if (!fresh) throw new Error("curve not readable after create");
-        const userAta = ata(mintKp.publicKey, wallet.publicKey);
-        const tx = new Transaction()
-          .add(createAssociatedTokenAccountInstruction(
-            wallet.publicKey, userAta, wallet.publicKey, mintKp.publicKey,
-            TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID
-          ))
-          .add(tradeIx(
-            "buy", mintKp.publicKey, wallet.publicKey, wallet.publicKey,
-            BigInt(Math.round(devBuySol * 1e9)), minTokensFor(devBuySol, fresh, 0.1)
-          ));
-        await sign(connection, tx, [wallet], wallet.publicKey);
-      } catch (e) {
-        console.error("[launchpad] dev buy failed, launch itself succeeded:", e);
-      }
-    }
+    const fresh = await freshCurveFromGlobal(connection, mintKp.publicKey, wallet.publicKey, creatorFeeBps);
+    // Create and first buy in ONE transaction: a coin never exists without
+    // its creator's buy, and nobody can slip a trade in between the two.
+    const tx = new Transaction()
+      .add(ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }))
+      .add(createIx(mintKp.publicKey, wallet.publicKey, meta.name, meta.symbol, meta.uri, creatorFeeBps))
+      .add(createAssociatedTokenAccountInstruction(
+        wallet.publicKey, ata(mintKp.publicKey, wallet.publicKey), wallet.publicKey, mintKp.publicKey,
+        TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID
+      ))
+      .add(tradeIx(
+        "buy", mintKp.publicKey, wallet.publicKey, wallet.publicKey,
+        BigInt(Math.round(devBuySol * 1e9)), minTokensFor(devBuySol, fresh, 0.1)
+      ));
+    const sig = await sign(connection, tx, [wallet, mintKp], wallet.publicKey);
 
     return { signature: sig, explorerUrl: explorer(sig), mint: mintKp.publicKey.toBase58() };
   } finally {
@@ -316,7 +358,7 @@ export async function buyOnCurve(
 }
 
 export async function sellOnCurve(
-  mnemonic: string, mint: string, tokenIn: number, minSolOut = 0
+  mnemonic: string, mint: string, tokenIn: number, minSolOut = 0, slippage = 0.05
 ): Promise<{ signature: string; explorerUrl: string }> {
   const { secretKey } = deriveKeypairFromMnemonic(mnemonic);
   const wallet = Keypair.fromSecretKey(secretKey);
@@ -325,10 +367,12 @@ export async function sellOnCurve(
     const mintPk = new PublicKey(mint);
     const curve = await getCurve(mint);
     if (!curve) throw new Error("This mint has no Polyx bonding curve.");
+    // No floor given: take the quote less `slippage`, so a sale never fills at any price.
+    const floor = minSolOut > 0 ? minSolOut : quoteSolOut(tokenIn, curve) * (1 - slippage);
     const tx = new Transaction().add(
       tradeIx("sell", mintPk, wallet.publicKey, new PublicKey(curve.creator),
         BigInt(Math.round(tokenIn * 10 ** DECIMALS)),
-        BigInt(Math.round(minSolOut * 1e9)))
+        BigInt(Math.floor(floor * 1e9)))
     );
     const sig = await sign(connection, tx, [wallet], wallet.publicKey);
     return { signature: sig, explorerUrl: explorer(sig) };

@@ -8,6 +8,7 @@ import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
 import {
   launchToken,
+  MIN_DEV_BUY_SOL,
   MAX_CREATOR_FEE_BPS,
 } from "@/lib/polyxLaunchpad";
 import { shortenAddress } from "@/lib/wallet";
@@ -25,7 +26,7 @@ export default function LaunchPage() {
   const [twitter, setTwitter] = useState("");
   const [telegram, setTelegram] = useState("");
   const [website, setWebsite] = useState("");
-  const [devBuy, setDevBuy] = useState("0");
+  const [devBuy, setDevBuy] = useState(String(MIN_DEV_BUY_SOL));
   const [creatorFee, setCreatorFee] = useState("0.5");
   const [image, setImage] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
@@ -57,8 +58,8 @@ export default function LaunchPage() {
       return;
     }
     const buy = Number(devBuy) || 0;
-    if (buy < 0 || buy > 10) {
-      setError("Initial buy must be between 0 and 10 SOL.");
+    if (buy < MIN_DEV_BUY_SOL || buy > 10) {
+      setError(`Initial buy must be between ${MIN_DEV_BUY_SOL} and 10 SOL.`);
       return;
     }
     const feePct = Number(creatorFee) || 0;
@@ -102,6 +103,7 @@ export default function LaunchPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mint: res.mint }),
       }).catch(() => {});
+      router.push(`/token/${res.mint}?source=pulse`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Launch failed");
       setPhase("form");
@@ -251,9 +253,9 @@ export default function LaunchPage() {
                           <label className={label}>Initial buy (SOL)</label>
             <input
               type="number"
-              min={0}
+              min={MIN_DEV_BUY_SOL}
               max={10}
-              step={0.05}
+              step={0.01}
               value={devBuy}
               onChange={(e) => setDevBuy(e.target.value)}
               className={input}

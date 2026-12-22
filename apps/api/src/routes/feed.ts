@@ -11,7 +11,7 @@ import { Router } from "express";
 import {
   isPulseConnected, getSolPrice,
   getNewPairs, getGraduating, getGraduated, getToken, getSnapshot,
-  getCandles, hasCandles, tagPolyxLaunch,
+  getCandles, hasCandles, tagPolyxLaunch, ensurePolyxCoin,
 } from "../pulse/feed";
 import * as ch from "../clickhouse/queries";
 import { clickhouseEnabled } from "../clickhouse/client";
@@ -173,6 +173,12 @@ feedRoutes.get("/graduated", async (req, res) => {
 feedRoutes.get("/token/:mint", async (req, res) => {
   const inMem = getToken(req.params.mint);
   if (inMem) return res.json(inMem);
+  // A Polyx coin lives entirely on-chain: rebuild it from its curve's history
+  // rather than serve whatever part of it ClickHouse happened to see live.
+  if (await ensurePolyxCoin(req.params.mint).catch(() => false)) {
+    const t = getToken(req.params.mint);
+    if (t) return res.json(t);
+  }
   if (clickhouseEnabled()) {
     try {
       const data = await memo(`f:tok:${req.params.mint}`, 1000, () => ch.getTokenData(req.params.mint, getSolPrice()));

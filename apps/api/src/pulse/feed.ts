@@ -37,6 +37,13 @@ const COMPLETE_EVENT_DISC = "5f72619cd42e9808";
 const PUMP_FUN_PROGRAM_BYTES = bs58.decode(PUMP_FUN_PROGRAM);
 const TOKEN_2022_PROGRAM = "TokenzQdBNbLqP5VEhdkAS6EPFLC1PHnBqCXEpPxuEb";
 const PUMPSWAP_PROGRAM_BYTES = bs58.decode(PUMPSWAP_PROGRAM);
+// Polyx's own launchpad program. Its curve events ride the same Anchor self-CPI
+// wrapper as pump's, with their own discriminators (sha256("event:<Name>")[..8]).
+const POLYX_PROGRAM = process.env.POLYX_LAUNCHPAD_PROGRAM || "CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4";
+const POLYX_PROGRAM_BYTES = bs58.decode(POLYX_PROGRAM);
+const POLYX_CREATED_DISC = "ec1329ff824e93ac";
+const POLYX_TRADED_DISC = "e1ca49af932ba096";
+const POLYX_GRADUATED_DISC = "33f142328cf59cc0";
 function bytesEqual(a: Uint8Array, b: Uint8Array): boolean {
   if (a.length !== b.length) return false;
   for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
@@ -99,6 +106,10 @@ export interface PulseToken {
   complete: boolean;
   progress: number;
   destination?: string;
+  /** "polyx" when the coin trades on Polyx's own bonding curve rather than pump.fun's.
+   *  Not the same as source "polyx", which also covers older pump.fun launches made
+   *  through the app. */
+  launchpad?: "polyx";
   graduatedAt?: number; // when it migrated (for recency filtering of the migrated list)
   graduatingSince?: number; // when it entered final stretch — used to prune stalled coins
   lastTradeAt?: number; // last time we saw a trade — prunes dead coins from final stretch
@@ -779,6 +790,123 @@ function chargeFees(token: PulseToken, gasSol: number, platformSol: number) {
   token.feesPlatformSol = (token.feesPlatformSol || 0) + platformSol;
 }
 
+/** One decoded bonding-curve trade, pump.fun's or Polyx's: both curves report the
+ *  same reserves after the trade, so one path prices, charts and persists them. */
+interface CurveTrade {
+  mint: string; signature: string; slot: number; tsSec: number;
+  isBuy: boolean; trader: string; solLamports: number; tokenRaw: number;
+  vSol: number; vTok: number; realSol: number; realTok: number;
+  feeSol: number; creatorFeeSol: number;
+}
+interface CurveTradeCtx {
+  gasCharged: Set<string>; txGasSol: number; platform?: PlatformPool; curveMints?: Set<string>;
+  /** Set when rebuilding a coin from RPC history: chart at this block time, and skip
+   *  ClickHouse and the sockets (the trade already happened; nobody needs it pushed). */
+  replayMs?: number;
+}
+function applyCurveTrade(t: CurveTrade, cx: CurveTradeCtx): void {
+  const { mint, signature, slot, tsSec, isBuy, trader, solLamports, tokenRaw, vSol, vTok, realSol, realTok, feeSol, creatorFeeSol } = t;
+  if (vTok <= 0) return;
+  // Include graduatedTokens: a coin can get a (sometimes premature) complete
+  // event yet keep trading on the bonding curve. Without this lookup its price
+  // froze the moment it was marked complete (the "nukes/stops working" bug).
+  const token = state.newTokens.get(mint) || state.graduatingTokens.get(mint) || state.graduatedTokens.get(mint);
+  const priceSol = (vSol / 1e9) / (vTok / 1e6);
+  if (!token) {
+    // NOT tracked in memory — evicted by the MAX_NEW_TOKENS cap (~15 min of
+    // coins at current launch rate), or created before this process started.
+    // We still RECEIVED the trade, so throwing it away was manufacturing holes
+    // in the chart out of data we already had. The in-memory state needs a
+    // token object; ClickHouse does not. Persist it and move on.
+    if (priceSol > 0 && !cx.replayMs) {
+      recordTrade({
+        mint, signature, slot,
+        ts: chDateTime(tsSec > 0 ? tsSec * 1000 : Date.now()),
+        is_buy: isBuy ? 1 : 0,
+        sol_amount: solLamports / 1e9,
+        token_amount: tokenRaw / 1e6,
+        price_sol: priceSol,
+        mcap_sol: priceSol * supplyOf(anyToken(mint)),
+        real_token_reserves: realTok,
+        real_sol: realSol / 1e9,
+        fee_sol: feeSol,
+        creator_fee_sol: creatorFeeSol,
+        gas_fee_sol: txFeeNow,
+        trader,
+      });
+      state.stats.trades++;
+    }
+    return;
+  }
+  token.priceSol = priceSol;
+  token.marketCapSol = priceSol * supplyOf(token);
+  const mcapUsd = token.marketCapSol * state.solPrice;
+  if (mcapUsd > (token.peakMcapUsd || 0)) token.peakMcapUsd = mcapUsd; // mark notable coins for retention
+  // Liquidity = what the curve actually holds: its real SOL plus its token
+  // balance (tradable reserves + the 206.9M set aside for migration) at the
+  // current price. A curve is not a 50/50 pool, so "SOL side x2" came out at
+  // less than half of it (11.13 SOL + $2.24K of tokens showed as $1.3K).
+  token.liquidity = ((realSol / 1e9) + ((realTok + CURVE_RESERVED_TOKEN_RAW) / 1e6) * priceSol) * state.solPrice;
+  token.progress = Math.max(0, Math.min(100, (1 - realTok / INITIAL_REAL_TOKEN_RAW) * 100));
+  token.lastTradeAt = cx.replayMs || Date.now();
+  if (!token.launchPriceSol) token.launchPriceSol = priceSol;
+  token.priceChange24h = token.launchPriceSol > 0 ? ((priceSol - token.launchPriceSol) / token.launchPriceSol) * 100 : 0;
+  token.volume24h += (solLamports / 1e9) * state.solPrice;
+  token.txCount++;
+  if (isBuy) token.buys = (token.buys || 0) + 1; else token.sells = (token.sells || 0) + 1;
+  // Global fees, axiom-style: priority/base + Jito bribe (once per tx) + the
+  // platform's protocol + creator fees (per trade event).
+  const gasFeeSol = cx.gasCharged.has(mint) ? 0 : cx.txGasSol;
+  cx.gasCharged.add(mint);
+  const platformSol = takePlatform(cx.platform, solLamports / 1e9);
+  // Global fees, axiom-style: priority + bribe + terminal fees. pump.fun's own
+  // protocol/creator fee is NOT part of it (kept separately in fee_sol).
+  chargeFees(token, gasFeeSol, platformSol);
+  noteHolderTrade(mint, trader, tokenRaw / 1e6, isBuy, slot);
+  bookOf(mint).curve = (realTok + CURVE_RESERVED_TOKEN_RAW) / 1e6;
+  // Record at RECEIVE time so the 250ms fine candles get real sub-second
+  // resolution (block time is only 1s-precise). The stream is smooth end-to-end
+  // (verified), so this no longer piles a burst into one wrong bucket.
+  if (cx.replayMs) recordCandleAt(mint, priceSol, solLamports / 1e9, cx.replayMs);
+  else recordCandle(mint, priceSol, solLamports / 1e9);
+  cx.curveMints?.add(mint);
+  if (!cx.replayMs) recordTrade({ mint, signature, slot, ts: chDateTime(tsSec > 0 ? tsSec * 1000 : Date.now()), is_buy: isBuy ? 1 : 0, sol_amount: solLamports / 1e9, token_amount: tokenRaw / 1e6, price_sol: priceSol, mcap_sol: token.marketCapSol, real_token_reserves: realTok, real_sol: realSol / 1e9, fee_sol: feeSol, creator_fee_sol: creatorFeeSol, gas_fee_sol: gasFeeSol, platform_fee_sol: platformSol, trader });
+  // Per-trade event for the token page's live "recent trades" panel — built +
+  // broadcast ONLY when someone actually has this coin's chart open (see hasViewer).
+  // Every trade goes out; the client batches them per animation frame so the
+  // firehose never blocks its main thread (that's what dropped the socket).
+  if (!cx.replayMs && hasViewer(mint)) {
+    feedEvents.emit("trade", {
+      mint, type: isBuy ? "buy" : "sell", tokenAmount: tokenRaw / 1e6,
+      solAmount: solLamports / 1e9, marketCapSol: token.marketCapSol,
+      marketCap: token.marketCapSol * state.solPrice,
+      priceUsd: priceSol * state.solPrice, solPrice: state.solPrice,
+      volume24h: token.volume24h, liquidity: token.liquidity,
+      trader, signature,
+      timestamp: (tsSec > 0 ? tsSec : Math.floor(Date.now() / 1000)) * 1000,
+    });
+  }
+  if (!cx.replayMs && watchedTraders.has(trader)) {
+    feedEvents.emit("wallet:trade", {
+      mint, symbol: token.symbol, type: isBuy ? "buy" : "sell",
+      solAmount: solLamports / 1e9, marketCap: token.marketCapSol * state.solPrice,
+      trader, signature, timestamp: Date.now(),
+    });
+  }
+  state.stats.trades++;
+  if (token.progress >= FINAL_STRETCH_PROGRESS && state.newTokens.has(mint)) {
+    state.newTokens.delete(mint);
+    token.graduatingSince = Date.now();
+    state.graduatingTokens.set(mint, token);
+    if (state.graduatingTokens.size > MAX_GRADUATING) {
+      // Drop the oldest graduating coin (hit final stretch long ago, never
+      // graduated — dumped/stalled) so checkGraduations' RPC load stays bounded.
+      const oldest = state.graduatingTokens.keys().next().value;
+      if (oldest && oldest !== mint) state.graduatingTokens.delete(oldest);
+    }
+  }
+}
+
 function handleTransaction(update: any) {
   const tx = update.transaction?.transaction;
   if (!tx?.meta) return;
@@ -816,6 +944,11 @@ function handleTransaction(update: any) {
     const progIdx = ix.programIdIndex;
     if (progIdx === undefined || !ix.data) continue;
     const pk = keys[progIdx];
+    if (pk && bytesEqual(pk, POLYX_PROGRAM_BYTES)) {
+      const data = typeof ix.data === "string" ? Buffer.from(ix.data, "base64") : Buffer.from(ix.data);
+      handlePolyxEvent(data, { signature, slot, gasCharged, txGasSol, platform, curveMints });
+      continue;
+    }
     if (!pk || !bytesEqual(pk, PUMP_FUN_PROGRAM_BYTES)) continue;
     const data = typeof ix.data === "string" ? Buffer.from(ix.data, "base64") : Buffer.from(ix.data);
     if (data.length < 16 || data.slice(0, 8).toString("hex") !== SELF_CPI_DISC) continue;
@@ -851,7 +984,7 @@ function handleTransaction(update: any) {
           // Evict the oldest coin that never got notable; keep the pumpers around.
           let victim: string | undefined;
           for (const [m, t] of state.newTokens) {
-            if ((t.peakMcapUsd || 0) < NOTABLE_MCAP_USD) { victim = m; break; }
+            if ((t.peakMcapUsd || 0) < NOTABLE_MCAP_USD && !t.launchpad) { victim = m; break; }
           }
           if (!victim) victim = state.newTokens.keys().next().value;
           if (victim) { state.newTokens.delete(victim); dropCandles(victim); }
@@ -906,104 +1039,10 @@ function handleTransaction(update: any) {
             creatorFeeSol = measuredFeeLeg(tx, (solLamports / 1e9) * (bps.creatorBps / 10000));
           }
         }
-        if (vTok <= 0) continue;
-        // Include graduatedTokens: a coin can get a (sometimes premature) complete
-        // event yet keep trading on the bonding curve. Without this lookup its price
-        // froze the moment it was marked complete (the "nukes/stops working" bug).
-        const token = state.newTokens.get(mint) || state.graduatingTokens.get(mint) || state.graduatedTokens.get(mint);
-        const priceSol = (vSol / 1e9) / (vTok / 1e6);
-        if (!token) {
-          // NOT tracked in memory — evicted by the MAX_NEW_TOKENS cap (~15 min of
-          // coins at current launch rate), or created before this process started.
-          // We still RECEIVED the trade, so throwing it away was manufacturing holes
-          // in the chart out of data we already had. The in-memory state needs a
-          // token object; ClickHouse does not. Persist it and move on.
-          if (priceSol > 0) {
-            recordTrade({
-              mint, signature, slot,
-              ts: chDateTime(tsSec > 0 ? tsSec * 1000 : Date.now()),
-              is_buy: isBuy ? 1 : 0,
-              sol_amount: solLamports / 1e9,
-              token_amount: tokenRaw / 1e6,
-              price_sol: priceSol,
-              mcap_sol: priceSol * supplyOf(anyToken(mint)),
-              real_token_reserves: realTok,
-              real_sol: realSol / 1e9,
-              fee_sol: feeSol,
-              creator_fee_sol: creatorFeeSol,
-              gas_fee_sol: Number(tx.meta?.fee ?? 0) / 1e9,
-              trader,
-            });
-            state.stats.trades++;
-          }
-          continue;
-        }
-        token.priceSol = priceSol;
-        token.marketCapSol = priceSol * supplyOf(token);
-        const mcapUsd = token.marketCapSol * state.solPrice;
-        if (mcapUsd > (token.peakMcapUsd || 0)) token.peakMcapUsd = mcapUsd; // mark notable coins for retention
-        // Liquidity = what the curve actually holds: its real SOL plus its token
-        // balance (tradable reserves + the 206.9M set aside for migration) at the
-        // current price. A curve is not a 50/50 pool, so "SOL side x2" came out at
-        // less than half of it (11.13 SOL + $2.24K of tokens showed as $1.3K).
-        token.liquidity = ((realSol / 1e9) + ((realTok + CURVE_RESERVED_TOKEN_RAW) / 1e6) * priceSol) * state.solPrice;
-        token.progress = Math.max(0, Math.min(100, (1 - realTok / INITIAL_REAL_TOKEN_RAW) * 100));
-        token.lastTradeAt = Date.now();
-        if (!token.launchPriceSol) token.launchPriceSol = priceSol;
-        token.priceChange24h = token.launchPriceSol > 0 ? ((priceSol - token.launchPriceSol) / token.launchPriceSol) * 100 : 0;
-        token.volume24h += (solLamports / 1e9) * state.solPrice;
-        token.txCount++;
-        if (isBuy) token.buys = (token.buys || 0) + 1; else token.sells = (token.sells || 0) + 1;
-        // Global fees, axiom-style: priority/base + Jito bribe (once per tx) + the
-        // platform's protocol + creator fees (per trade event).
-        const gasFeeSol = gasCharged.has(mint) ? 0 : txGasSol;
-        gasCharged.add(mint);
-        const platformSol = takePlatform(platform, solLamports / 1e9);
-        // Global fees, axiom-style: priority + bribe + terminal fees. pump.fun's own
-        // protocol/creator fee is NOT part of it (kept separately in fee_sol).
-        chargeFees(token, gasFeeSol, platformSol);
-        noteHolderTrade(mint, trader, tokenRaw / 1e6, isBuy, slot);
-        bookOf(mint).curve = (realTok + CURVE_RESERVED_TOKEN_RAW) / 1e6;
-        // Record at RECEIVE time so the 250ms fine candles get real sub-second
-        // resolution (block time is only 1s-precise). The stream is smooth end-to-end
-        // (verified), so this no longer piles a burst into one wrong bucket.
-        recordCandle(mint, priceSol, solLamports / 1e9);
-        curveMints.add(mint);
-        recordTrade({ mint, signature, slot, ts: chDateTime(tsSec > 0 ? tsSec * 1000 : Date.now()), is_buy: isBuy ? 1 : 0, sol_amount: solLamports / 1e9, token_amount: tokenRaw / 1e6, price_sol: priceSol, mcap_sol: token.marketCapSol, real_token_reserves: realTok, real_sol: realSol / 1e9, fee_sol: feeSol, creator_fee_sol: creatorFeeSol, gas_fee_sol: gasFeeSol, platform_fee_sol: platformSol, trader });
-        // Per-trade event for the token page's live "recent trades" panel — built +
-        // broadcast ONLY when someone actually has this coin's chart open (see hasViewer).
-        // Every trade goes out; the client batches them per animation frame so the
-        // firehose never blocks its main thread (that's what dropped the socket).
-        if (hasViewer(mint)) {
-          feedEvents.emit("trade", {
-            mint, type: isBuy ? "buy" : "sell", tokenAmount: tokenRaw / 1e6,
-            solAmount: solLamports / 1e9, marketCapSol: token.marketCapSol,
-            marketCap: token.marketCapSol * state.solPrice,
-            priceUsd: priceSol * state.solPrice, solPrice: state.solPrice,
-            volume24h: token.volume24h, liquidity: token.liquidity,
-            trader, signature,
-            timestamp: (tsSec > 0 ? tsSec : Math.floor(Date.now() / 1000)) * 1000,
-          });
-        }
-        if (watchedTraders.has(trader)) {
-          feedEvents.emit("wallet:trade", {
-            mint, symbol: token.symbol, type: isBuy ? "buy" : "sell",
-            solAmount: solLamports / 1e9, marketCap: token.marketCapSol * state.solPrice,
-            trader, signature, timestamp: Date.now(),
-          });
-        }
-        state.stats.trades++;
-        if (token.progress >= FINAL_STRETCH_PROGRESS && state.newTokens.has(mint)) {
-          state.newTokens.delete(mint);
-          token.graduatingSince = Date.now();
-          state.graduatingTokens.set(mint, token);
-          if (state.graduatingTokens.size > MAX_GRADUATING) {
-            // Drop the oldest graduating coin (hit final stretch long ago, never
-            // graduated — dumped/stalled) so checkGraduations' RPC load stays bounded.
-            const oldest = state.graduatingTokens.keys().next().value;
-            if (oldest && oldest !== mint) state.graduatingTokens.delete(oldest);
-          }
-        }
+        applyCurveTrade(
+          { mint, signature, slot, tsSec, isBuy, trader, solLamports, tokenRaw, vSol, vTok, realSol, realTok, feeSol, creatorFeeSol },
+          { gasCharged, txGasSol, platform, curveMints },
+        );
       } else if (disc === COMPLETE_EVENT_DISC) {
         const mint = b58(data.slice(16 + 32, 16 + 64));
         const token = state.newTokens.get(mint) || state.graduatingTokens.get(mint);
@@ -1332,6 +1371,8 @@ function buildSubscribeRequest() {
   const transactions: any = {
     // Bonding-curve activity: creates / trades / graduations.
     pump: { vote: false, failed: false, accountInclude: [PUMP_FUN_PROGRAM], accountExclude: [], accountRequired: [] },
+    // Polyx's own launchpad: every create, trade and graduation on it.
+    polyx: { vote: false, failed: false, accountInclude: [POLYX_PROGRAM], accountExclude: [], accountRequired: [] },
   };
   const mints = pumpswapWatchMints();
   if (mints.length > 0) {
@@ -1454,6 +1495,9 @@ async function checkGraduations() {
     const CONC = 12; // bounded concurrency instead of one-at-a-time
     for (let i = 0; i < entries.length; i += CONC) {
       await Promise.all(entries.slice(i, i + CONC).map(async ([mint, token]) => {
+        // Polyx coins have no pump.fun curve, so the missing account below would read
+        // as "migrated to PumpSwap". Their own Graduated event moves them instead.
+        if (token.launchpad) return;
         try {
           // Per-call timeout: a single hung RPC call must NOT hang the whole pass
           // (that would leave checkingGrads=true forever and kill graduation detection).
@@ -1483,6 +1527,218 @@ async function checkGraduations() {
   } finally {
     checkingGrads = false;
   }
+}
+
+// ---- Polyx launchpad --------------------------------------------------------
+interface PolyxCtx extends CurveTradeCtx { signature: string; slot: number }
+
+/** Decode one Polyx self-CPI event (create / trade / graduate) into the feed. */
+function handlePolyxEvent(data: Buffer, cx: PolyxCtx): void {
+  if (data.length < 16 || data.slice(0, 8).toString("hex") !== SELF_CPI_DISC) return;
+  const disc = data.slice(8, 16).toString("hex");
+  try {
+    if (disc === POLYX_CREATED_DISC) {
+      // mint | creator | creator_fee_bps u16 | name | symbol | uri | bonding_curve | timestamp i64 | ...
+      let o = 16;
+      const mint = b58(data.slice(o, o + 32)); o += 32;
+      const creator = b58(data.slice(o, o + 32)); o += 32;
+      o += 2;
+      let name: string, symbol: string, uri: string;
+      [name, o] = readString(data, o);
+      [symbol, o] = readString(data, o);
+      [uri, o] = readString(data, o);
+      o += 32;
+      const tsSec = Number(data.readBigInt64LE(o));
+      if (anyToken(mint)) return;
+      const createdMs = tsSec > 0 ? tsSec * 1000 : Date.now();
+      const token = newToken(mint, name.trim(), symbol.trim(), uri.trim());
+      token.launchpad = "polyx";
+      token.source = "polyx";
+      token.createdAt = createdMs;
+      devOf.set(mint, creator);
+      notPolyx.delete(mint);
+      state.newTokens.set(mint, token);
+      // tokens is a ReplacingMergeTree keyed by mint, so a replay rewriting it is harmless.
+      recordToken({ mint, name: name.trim(), symbol: symbol.trim(), uri: uri.trim(), image: "", creator, created_at: chDateTime(createdMs), created_slot: cx.slot });
+      if (uri.trim()) resolveImage(mint, uri.trim());
+      tagPolyxLaunch(mint);
+      state.stats.creates++;
+      if (!cx.replayMs) feedEvents.emit("new", usd(token));
+    } else if (disc === POLYX_TRADED_DISC) {
+      // mint | user | is_buy | sol_amount | token_amount | creator_fee | v_sol | v_tok
+      // | real_sol | real_tok | creator | creator_fee_bps u16 | creator_fee_accrued | timestamp
+      let o = 16;
+      const mint = b58(data.slice(o, o + 32)); o += 32;
+      const trader = b58(data.slice(o, o + 32)); o += 32;
+      const isBuy = data[o] === 1; o += 1;
+      const u64 = () => { const v = Number(data.readBigUInt64LE(o)); o += 8; return v; };
+      const solLamports = u64();
+      const tokenRaw = u64();
+      const creatorFee = u64();
+      const vSol = u64();
+      const vTok = u64();
+      const realSol = u64();
+      const realTok = u64();
+      o += 32 + 2 + 8;
+      const tsSec = Number(data.readBigInt64LE(o));
+      if (!anyToken(mint)) {
+        // Created before this process was listening. Rebuild the coin from chain,
+        // and hold this trade until that is done in case the history misses it.
+        if (cx.replayMs) return;
+        const q = polyxPending.get(mint) || [];
+        if (q.length < 500) q.push({ data, cx: { ...cx, gasCharged: new Set() }, fee: txFeeNow });
+        polyxPending.set(mint, q);
+        notPolyx.delete(mint);
+        ensurePolyxCoin(mint).catch(() => {});
+        return;
+      }
+      applyCurveTrade(
+        { mint, signature: cx.signature, slot: cx.slot, tsSec, isBuy, trader, solLamports, tokenRaw, vSol, vTok, realSol, realTok,
+          // No protocol fee on Polyx; the creator fee is exact on the event.
+          feeSol: 0, creatorFeeSol: creatorFee / 1e9 },
+        cx,
+      );
+    } else if (disc === POLYX_GRADUATED_DISC) {
+      // mint | real_sol | real_tok | user | bonding_curve | timestamp
+      const mint = b58(data.slice(16, 48));
+      const tsSec = Number(data.readBigInt64LE(16 + 32 + 8 + 8 + 32 + 32));
+      const token = state.newTokens.get(mint) || state.graduatingTokens.get(mint);
+      if (!token || state.graduatedTokens.has(mint)) return;
+      state.newTokens.delete(mint);
+      state.graduatingTokens.delete(mint);
+      token.complete = true;
+      token.progress = 100;
+      token.destination = "polyx";
+      token.graduatedAt = tsSec > 0 ? tsSec * 1000 : Date.now();
+      state.graduatedTokens.set(mint, token);
+      recordGraduation({ mint, ts: chDateTime(token.graduatedAt) });
+      state.stats.graduations++;
+      if (!cx.replayMs) feedEvents.emit("graduated", usd(token));
+    }
+  } catch { /* skip malformed */ }
+}
+
+const notPolyx = new Set<string>();
+const polyxRebuilding = new Map<string, Promise<boolean>>();
+const polyxPending = new Map<string, { data: Buffer; cx: PolyxCtx; fee: number }[]>();
+
+function polyxCurvePda(mint: string): PublicKey {
+  return PublicKey.findProgramAddressSync(
+    [Buffer.from("bonding_curve"), new PublicKey(mint).toBuffer()],
+    new PublicKey(POLYX_PROGRAM),
+  )[0];
+}
+
+function polyxConn(): Connection {
+  return new Connection(process.env.SOLANA_RPC_URL || process.env.POLYX_LAUNCHPAD_RPC || "https://solana-rpc.publicnode.com", "confirmed");
+}
+
+/** Our program's events in one RPC-fetched transaction, in execution order. */
+function polyxEventsInTx(tx: any): Buffer[] {
+  const msg = tx?.transaction?.message;
+  if (!msg || tx.meta?.err) return [];
+  const str = (k: any) => (k?.toBase58 ? k.toBase58() : String(k));
+  const keys: string[] = [
+    ...(msg.staticAccountKeys || msg.accountKeys || []).map(str),
+    ...(tx.meta?.loadedAddresses?.writable || []).map(str),
+    ...(tx.meta?.loadedAddresses?.readonly || []).map(str),
+  ];
+  const out: Buffer[] = [];
+  for (const g of tx.meta?.innerInstructions || []) {
+    for (const ix of g.instructions || []) {
+      if (keys[ix.programIdIndex] !== POLYX_PROGRAM || !ix.data) continue;
+      const b = Buffer.from(bs58.decode(ix.data));
+      if (b.length >= 16 && b.slice(0, 8).toString("hex") === SELF_CPI_DISC) out.push(b);
+    }
+  }
+  return out;
+}
+
+/**
+ * Make sure a Polyx coin is in memory, rebuilding it from its on-chain history if
+ * it is not (created before this process started, or evicted). Resolves false for
+ * a mint that is not a Polyx coin. Concurrent callers share one rebuild.
+ */
+export function ensurePolyxCoin(mint: string): Promise<boolean> {
+  if (anyToken(mint)) return Promise.resolve(true);
+  if (notPolyx.has(mint)) return Promise.resolve(false);
+  let p = polyxRebuilding.get(mint);
+  if (!p) {
+    p = rebuildPolyxCoin(mint).finally(() => polyxRebuilding.delete(mint));
+    polyxRebuilding.set(mint, p);
+  }
+  return p;
+}
+
+const POLYX_MAX_HISTORY = 3000;
+
+async function rebuildPolyxCoin(mint: string): Promise<boolean> {
+  let curve: PublicKey;
+  try { curve = polyxCurvePda(mint); } catch { return false; }
+  const conn = polyxConn();
+  let info;
+  try { info = await conn.getAccountInfo(curve); } catch { return false; } // RPC trouble: ask again later
+  if (!info || info.owner.toBase58() !== POLYX_PROGRAM) {
+    notPolyx.add(mint);
+    if (notPolyx.size > 20000) notPolyx.delete(notPolyx.values().next().value as string);
+    return false;
+  }
+  // Every signature on the curve, newest first, then replayed oldest first.
+  const sigs: { signature: string; err: any; blockTime?: number | null }[] = [];
+  let before: string | undefined;
+  while (sigs.length < POLYX_MAX_HISTORY) {
+    const page = await conn.getSignaturesForAddress(curve, { before, limit: 1000 });
+    sigs.push(...page);
+    if (page.length < 1000) break;
+    before = page[page.length - 1].signature;
+  }
+  const ordered = sigs.filter((s) => !s.err).reverse();
+  const seen = new Set<string>();
+  const CONC = 8;
+  let trades = 0;
+  for (let i = 0; i < ordered.length; i += CONC) {
+    const chunk = ordered.slice(i, i + CONC);
+    const txs = await Promise.all(chunk.map((s) =>
+      conn.getTransaction(s.signature, { maxSupportedTransactionVersion: 0, commitment: "confirmed" }).catch(() => null)));
+    chunk.forEach((s, j) => {
+      const tx = txs[j];
+      seen.add(s.signature);
+      if (!tx) return;
+      txFeeNow = Number(tx.meta?.fee ?? 0) / 1e9;
+      txJitoNow = 0;
+      const replayMs = ((tx.blockTime ?? s.blockTime ?? 0) * 1000) || Date.now();
+      const cx: PolyxCtx = { signature: s.signature, slot: tx.slot, gasCharged: new Set(), txGasSol: txFeeNow, replayMs };
+      for (const ev of polyxEventsInTx(tx)) { handlePolyxEvent(ev, cx); trades++; }
+    });
+  }
+  // Trades that arrived live while this ran, unless the history already had them.
+  const pending = polyxPending.get(mint) || [];
+  polyxPending.delete(mint);
+  for (const p of pending) {
+    if (seen.has(p.cx.signature)) continue;
+    txFeeNow = p.fee; txJitoNow = 0;
+    handlePolyxEvent(p.data, p.cx);
+  }
+  const ok = !!anyToken(mint);
+  console.log(`[pulse] polyx rebuild ${mint.slice(0, 8)}: ${ordered.length} txs, ${trades} events, ${ok ? "ok" : "no create found"}`);
+  return ok;
+}
+
+/** Every Polyx coin we know of, rebuilt from chain. Bonding curves are 133-byte
+ *  accounts owned by the program; the tagged-launch file is the fallback when the
+ *  RPC will not serve getProgramAccounts. */
+async function rebuildPolyxCoins(): Promise<void> {
+  let mints: string[] = [];
+  try {
+    const accts = await polyxConn().getProgramAccounts(new PublicKey(POLYX_PROGRAM), {
+      filters: [{ dataSize: 133 }],
+      dataSlice: { offset: 8, length: 32 },
+    });
+    mints = accts.map((a) => b58(Buffer.from(a.account.data)));
+  } catch {
+    mints = [...polyxMints];
+  }
+  for (const m of mints.slice(0, 300)) await ensurePolyxCoin(m).catch(() => false);
 }
 
 // ---- on-demand RPC backfill (past coins) -----------------------------------
@@ -1846,6 +2102,8 @@ export function startPulseFeed() {
   // then keep it topped up every 3 min so it survives restarts and storm gaps.
   setTimeout(() => { backfillGraduatingFromCH().catch(() => {}); }, 20000);
   setInterval(() => { backfillGraduatingFromCH().catch(() => {}); }, 180000);
+  // Polyx coins live entirely on-chain, so rebuild them after every restart.
+  setTimeout(() => { rebuildPolyxCoins().catch((e) => console.error("[pulse] polyx rebuild:", (e as Error).message)); }, 8000);
 }
 
 export function isPulseConnected() { return state.connected; }
