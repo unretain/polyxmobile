@@ -68,6 +68,9 @@ export interface PulseToken {
   sells?: number;
   // Live migration-target market cap in USD (fixed curve point × SOL price)
   migrationMc?: number;
+  launchpad?: "polyx";
+  creatorFeeBps?: number;
+  destination?: string;
 }
 
 interface PulseStore {

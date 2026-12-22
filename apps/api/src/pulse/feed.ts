@@ -110,6 +110,8 @@ export interface PulseToken {
    *  Not the same as source "polyx", which also covers older pump.fun launches made
    *  through the app. */
   launchpad?: "polyx";
+  /** Polyx only: the creator's cut of every trade, in bps (set at launch, max 500). */
+  creatorFeeBps?: number;
   graduatedAt?: number; // when it migrated (for recency filtering of the migrated list)
   graduatingSince?: number; // when it entered final stretch — used to prune stalled coins
   lastTradeAt?: number; // last time we saw a trade — prunes dead coins from final stretch
@@ -1593,7 +1595,7 @@ function handlePolyxEvent(data: Buffer, cx: PolyxCtx): void {
       let o = 16;
       const mint = b58(data.slice(o, o + 32)); o += 32;
       const creator = b58(data.slice(o, o + 32)); o += 32;
-      o += 2;
+      const creatorFeeBps = data.readUInt16LE(o); o += 2;
       let name: string, symbol: string, uri: string;
       [name, o] = readString(data, o);
       [symbol, o] = readString(data, o);
@@ -1605,6 +1607,7 @@ function handlePolyxEvent(data: Buffer, cx: PolyxCtx): void {
       const token = newToken(mint, name.trim(), symbol.trim(), uri.trim());
       token.launchpad = "polyx";
       token.source = "polyx";
+      token.creatorFeeBps = creatorFeeBps;
       token.createdAt = createdMs;
       devOf.set(mint, creator);
       notPolyx.delete(mint);
@@ -1630,7 +1633,8 @@ function handlePolyxEvent(data: Buffer, cx: PolyxCtx): void {
       const vTok = u64();
       const realSol = u64();
       const realTok = u64();
-      o += 32 + 2 + 8;
+      o += 32;
+      const creatorFeeBps = data.readUInt16LE(o); o += 2 + 8;
       const tsSec = Number(data.readBigInt64LE(o));
       notePolyxTrade(trader, {
         mint, signature: cx.signature, isBuy,
@@ -1651,6 +1655,8 @@ function handlePolyxEvent(data: Buffer, cx: PolyxCtx): void {
         ensurePolyxCoin(mint).catch(() => {});
         return;
       }
+      const known = anyToken(mint);
+      if (known) known.creatorFeeBps = creatorFeeBps;
       applyCurveTrade(
         { mint, signature: cx.signature, slot: cx.slot, tsSec, isBuy, trader, solLamports, tokenRaw, vSol, vTok, realSol, realTok,
           // No protocol fee on Polyx; the creator fee is exact on the event.

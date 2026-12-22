@@ -16,6 +16,7 @@ import { usePulsePauseStore, useColumnPaused, PulseColumnContext, type PulseColu
 import { useThemeStore } from "@/stores/themeStore";
 import { formatNumber, formatPercent, shortenAddress, cn } from "@/lib/utils";
 import { usePulseStore, type PulseToken } from "@/stores/pulseStore";
+import { polyxTax, polyxTaxTitle, bpsPct } from "@/lib/polyxTax";
 
 // Pump.fun tokens have 1 billion supply
 const PUMP_FUN_SUPPLY = 1_000_000_000;
@@ -62,6 +63,7 @@ interface TokenRowProps {
 
 function TokenRow({ token, showProgress = false, isDark, buyAmount = 0 }: TokenRowProps) {
   const progress = getBondingProgress(token);
+  const tax = polyxTax(token);
   const isPositive = token.priceChange24h >= 0;
   const [buying, setBuying] = useState(false);
   const [buyState, setBuyState] = useState<"idle" | "ok" | "err">("idle");
@@ -137,6 +139,14 @@ function TokenRow({ token, showProgress = false, isDark, buyAmount = 0 }: TokenR
               isDark ? "text-white/60 bg-white/10" : "text-black/60 bg-black/10"
             )}>
               mayhem
+            </span>
+          )}
+          {tax && (
+            <span
+              title={polyxTaxTitle(tax)}
+              className="shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold tabular-nums text-[#D4785A] bg-[#D4785A]/10"
+            >
+              {bpsPct(tax.totalBps)} tax
             </span>
           )}
           <span className={`text-xs truncate max-w-[80px] ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{token.name}</span>

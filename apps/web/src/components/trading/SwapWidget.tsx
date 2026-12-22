@@ -489,9 +489,13 @@ export function SwapWidget({
           result = isBuy
             ? await buyOnCurve(mnemonic, tokenMint, amountNum, undefined, slippage / 10000)
             : await sellOnCurve(mnemonic, tokenMint, amountNum, 0, slippage / 10000);
+          // A full exit leaves an empty token account holding rent; close it, as the
+          // pump.fun and Jupiter paths do.
+          if (!isBuy) import("@/lib/rent").then((r) => r.closeTokenAccountIfEmpty(mnemonic, tokenMint)).catch(() => {});
         } else if (venue === "polyxpool") {
           const tokenMint = isBuy ? outputMint! : inputMint!;
           result = await swapWithSol(mnemonic, tokenMint, amountNum, isBuy ? "solToToken" : "tokenToSol", slippage);
+          if (!isBuy) import("@/lib/rent").then((r) => r.closeTokenAccountIfEmpty(mnemonic, tokenMint)).catch(() => {});
         } else if (venue === "jupiter") {
           result = await executeClientSwap(mnemonic, inputMint!, outputMint!, rawAmount, slippage);
         } else {
