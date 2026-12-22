@@ -4,7 +4,7 @@
  * Design:
  *  - `tokens`      one row per launch (ReplacingMergeTree dedups by mint).
  *  - `trades`      the append-only firehose; ORDER BY (mint, ts) for fast
- *                  per-token time queries, partitioned by day, TTL 14d.
+ *                  per-token time queries, partitioned by day, kept forever.
  *  - `graduations` one row per CompleteEvent (bonding curve filled).
  *  - `candles_1m`  AggregatingMergeTree of 1-minute OHLCV, filled by a
  *                  materialized view off `trades`. Higher timeframes are rolled
@@ -65,8 +65,7 @@ export const SCHEMA_STATEMENTS: string[] = [
     ingested_at           DateTime64(3) DEFAULT now64(3)
   ) ENGINE = MergeTree
   PARTITION BY toYYYYMMDD(ts)
-  ORDER BY (mint, ts)
-  TTL toDateTime(ts) + INTERVAL 14 DAY`,
+  ORDER BY (mint, ts)`,
 
   // Coins launched through Polyx (its own launchpad, or the app's pump.fun flow).
   // Was a JSON file on the API's disk, which Railway wipes on every deploy.
