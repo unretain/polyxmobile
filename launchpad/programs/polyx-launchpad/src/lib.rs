@@ -16,8 +16,8 @@ use anchor_spl::{
         token_metadata_update_authority, TokenMetadataInitialize, TokenMetadataUpdateAuthority,
     },
     token_interface::{
-        burn, close_account, mint_to, set_authority, sync_native, transfer_checked, Burn, CloseAccount, Mint,
-        MintTo, SetAuthority, SyncNative, TokenAccount, TokenInterface, TransferChecked,
+        burn, close_account, mint_to, set_authority, sync_native, transfer_checked, Burn, CloseAccount,
+        Mint, MintTo, SetAuthority, SyncNative, TokenAccount, TokenInterface, TransferChecked,
     },
 };
 
@@ -26,7 +26,6 @@ use anchor_spl::{
 pub mod amm;
 use amm::*;
 
-const BPS_DENOM: u128 = 10_000;
 
 declare_id!("CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4");
 
@@ -424,12 +423,13 @@ pub mod polyx_launchpad {
         let sol_amount = curve.real_sol_reserves;
         require!(sol_amount > 0, LaunchpadError::InsufficientReserves);
 
+        // Move the raised SOL into the curve's wSOL account. No CPI may follow
+        // a direct lamport move in the same instruction: the runtime only syncs
+        // the accounts a CPI names, would see the credit without the debit, and
+        // fail the instruction as unbalanced. So the token amount is synced at
+        // the start of open_pool (SyncNative is permissionless anyway).
         **ctx.accounts.bonding_curve.to_account_info().try_borrow_mut_lamports()? -= sol_amount;
         **ctx.accounts.curve_wsol.to_account_info().try_borrow_mut_lamports()? += sol_amount;
-        sync_native(CpiContext::new(
-            ctx.accounts.token_program.to_account_info(),
-            SyncNative { account: ctx.accounts.curve_wsol.to_account_info() },
-        ))?;
 
         ctx.accounts.bonding_curve.migration_prepared = true;
         emit!(MigrationPrepared { mint: ctx.accounts.bonding_curve.mint, sol_amount });
@@ -455,6 +455,14 @@ pub mod polyx_launchpad {
         require!((a == coin && b == wsol) || (a == wsol && b == coin), LaunchpadError::WrongPair);
         require!(a.to_bytes() < b.to_bytes(), LaunchpadError::MintsNotSorted);
         require_keys_eq!(ctx.accounts.amm.creator.key(), curve_creator, LaunchpadError::WrongPair);
+
+        // prepare_migration moved the SOL in as lamports; count it as wSOL now,
+        // before anything else in this instruction touches balances.
+        sync_native(CpiContext::new(
+            ctx.accounts.token_program_wsol.to_account_info(),
+            SyncNative { account: ctx.accounts.curve_wsol.to_account_info() },
+        ))?;
+        ctx.accounts.curve_wsol.reload()?;
 
         let token_amount = ctx.accounts.curve_vault.amount;
         let sol_amount = ctx.accounts.curve_wsol.amount;
@@ -1307,16 +1315,20 @@ pub struct CreatePool<'info> {
     )]
     pub lp_mint: Box<InterfaceAccount<'info, Mint>>,
 
-    // init_if_needed, as PumpSwap: anyone can create a pool's ATAs ahead of
-    // time, and a plain init would then fail forever.
+    // The pool's ATAs must already exist: the caller creates them earlier in
+    // the same transaction with the ATA program's idempotent create. Anyone
+    // creating them ahead of time therefore can't block the pool (a plain init
+    // would fail forever). They are not init_if_needed here because that
+    // codegen pushes this struct's account validation past the 4 KB SBF stack
+    // frame.
     #[account(
-        init_if_needed, payer = payer,
+        mut,
         associated_token::mint = mint_a, associated_token::authority = pool,
         associated_token::token_program = token_program_a,
     )]
     pub vault_a: Box<InterfaceAccount<'info, TokenAccount>>,
     #[account(
-        init_if_needed, payer = payer,
+        mut,
         associated_token::mint = mint_b, associated_token::authority = pool,
         associated_token::token_program = token_program_b,
     )]

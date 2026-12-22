@@ -78,3 +78,6 @@ apps/web/android/app/src/main/assets/public/
 # Screen recordings / exported media
 *.webm
 *.zip
+
+# Single-file bundles for Solana Playground (regenerated, never committed)
+launchpad/playground/
