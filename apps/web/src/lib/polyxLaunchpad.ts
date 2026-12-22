@@ -1,4 +1,5 @@
 import {
+  ComputeBudgetProgram,
   Connection,
   Keypair,
   PublicKey,
@@ -238,45 +239,62 @@ function minTokensFor(solIn: number, c: CurveState, slippage: number): bigint {
 const explorer = (sig: string) =>
   `https://solscan.io/tx/${sig}${isLaunchpadMainnet() ? "" : "?cluster=devnet"}`;
 
+/** Every launch carries a first buy (there are no free, off-chain launches). */
+export const MIN_DEV_BUY_SOL = 0.01;
+
+/** A brand-new curve, as `create` will write it from the global config. Used to
+ *  quote the first buy before the curve exists. */
+async function freshCurveFromGlobal(
+  connection: Connection, mint: PublicKey, creator: PublicKey, creatorFeeBps: number
+): Promise<CurveState> {
+  const info = await connection.getAccountInfo(globalPda());
+  if (!info) throw new Error("The launchpad is not set up on this network.");
+  const d = info.data;
+  // Global: disc 8 | authority 32 | initialized 1 | decimals 1 | total supply 8
+  //         | initial virtual token 8 | initial virtual SOL 8 | initial real token 8
+  return {
+    mint: mint.toBase58(),
+    creator: creator.toBase58(),
+    tokenTotalSupply: d.readBigUInt64LE(42),
+    virtualTokenReserves: d.readBigUInt64LE(50),
+    virtualSolReserves: d.readBigUInt64LE(58),
+    realTokenReserves: d.readBigUInt64LE(66),
+    realSolReserves: ZERO,
+    complete: false,
+    creatorFeeBps,
+    creatorFeeAccrued: ZERO,
+  };
+}
+
 export async function launchToken(
   mnemonic: string,
   meta: { name: string; symbol: string; uri: string; creatorFeeBps?: number },
-  devBuySol = 0
+  devBuySol: number
 ): Promise<{ signature: string; explorerUrl: string; mint: string }> {
+  if (!(devBuySol >= MIN_DEV_BUY_SOL)) {
+    throw new Error(`Initial buy must be at least ${MIN_DEV_BUY_SOL} SOL.`);
+  }
   const creatorFeeBps = Math.max(0, Math.min(MAX_CREATOR_FEE_BPS, Math.round(meta.creatorFeeBps ?? 0)));
   const { secretKey } = deriveKeypairFromMnemonic(mnemonic);
   const wallet = Keypair.fromSecretKey(secretKey);
   const mintKp = Keypair.generate();
   try {
     const connection = conn();
-    const sig = await sign(
-      connection,
-      new Transaction().add(createIx(
-        mintKp.publicKey, wallet.publicKey, meta.name, meta.symbol, meta.uri, creatorFeeBps
-      )),
-      [wallet, mintKp],
-      wallet.publicKey
-    );
-
-    if (devBuySol > 0) {
-      try {
-        const fresh = await getCurve(mintKp.publicKey.toBase58());
-        if (!fresh) throw new Error("curve not readable after create");
-        const userAta = ata(mintKp.publicKey, wallet.publicKey);
-        const tx = new Transaction()
-          .add(createAssociatedTokenAccountInstruction(
-            wallet.publicKey, userAta, wallet.publicKey, mintKp.publicKey,
-            TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID
-          ))
-          .add(tradeIx(
-            "buy", mintKp.publicKey, wallet.publicKey, wallet.publicKey,
-            BigInt(Math.round(devBuySol * 1e9)), minTokensFor(devBuySol, fresh, 0.1)
-          ));
-        await sign(connection, tx, [wallet], wallet.publicKey);
-      } catch (e) {
-        console.error("[launchpad] dev buy failed, launch itself succeeded:", e);
-      }
-    }
+    const fresh = await freshCurveFromGlobal(connection, mintKp.publicKey, wallet.publicKey, creatorFeeBps);
+    // Create and first buy in ONE transaction: a coin never exists without
+    // its creator's buy, and nobody can slip a trade in between the two.
+    const tx = new Transaction()
+      .add(ComputeBudgetProgram.setComputeUnitLimit({ units: 400_000 }))
+      .add(createIx(mintKp.publicKey, wallet.publicKey, meta.name, meta.symbol, meta.uri, creatorFeeBps))
+      .add(createAssociatedTokenAccountInstruction(
+        wallet.publicKey, ata(mintKp.publicKey, wallet.publicKey), wallet.publicKey, mintKp.publicKey,
+        TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID
+      ))
+      .add(tradeIx(
+        "buy", mintKp.publicKey, wallet.publicKey, wallet.publicKey,
+        BigInt(Math.round(devBuySol * 1e9)), minTokensFor(devBuySol, fresh, 0.1)
+      ));
+    const sig = await sign(connection, tx, [wallet, mintKp], wallet.publicKey);
 
     return { signature: sig, explorerUrl: explorer(sig), mint: mintKp.publicKey.toBase58() };
   } finally {
