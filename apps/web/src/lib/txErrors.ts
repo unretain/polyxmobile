@@ -37,3 +37,25 @@ export async function simulateOrThrow(connection: Connection, tx: Transaction): 
   const sim = await connection.simulateTransaction(tx);
   if (sim.value.err) throw explainTxError(sim.value.err, sim.value.logs);
 }
+
+/**
+ * Wait for a transaction by polling its status. connection.confirmTransaction
+ * waits on a websocket subscription, which public RPCs (publicnode) don't
+ * deliver reliably, so a landed transaction could leave the UI spinning.
+ * Gives up once the blockhash has expired and the transaction still hasn't
+ * landed.
+ */
+export async function confirmByPolling(
+  connection: Connection, signature: string, lastValidBlockHeight: number
+): Promise<void> {
+  for (;;) {
+    const { value } = await connection.getSignatureStatuses([signature]);
+    const s = value[0];
+    if (s?.err) throw new Error(`Transaction failed: ${JSON.stringify(s.err)}`);
+    if (s && (s.confirmationStatus === "confirmed" || s.confirmationStatus === "finalized")) return;
+    if ((await connection.getBlockHeight("confirmed")) > lastValidBlockHeight) {
+      throw new Error("The transaction didn't land in time. Check your wallet before trying again.");
+    }
+    await new Promise((r) => setTimeout(r, 1000));
+  }
+}

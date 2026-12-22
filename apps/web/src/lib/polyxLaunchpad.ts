@@ -15,7 +15,7 @@ import {
   getAssociatedTokenAddressSync,
 } from "@solana/spl-token";
 import { deriveKeypairFromMnemonic } from "./mobileWallet";
-import { simulateOrThrow } from "./txErrors";
+import { confirmByPolling, simulateOrThrow } from "./txErrors";
 
 export const LAUNCHPAD_PROGRAM_ID = new PublicKey(
   process.env.NEXT_PUBLIC_POLYX_LAUNCHPAD_PROGRAM || "CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4"
@@ -220,11 +220,12 @@ function tradeIx(
 
 async function sign(connection: Connection, tx: Transaction, signers: Keypair[], payer: PublicKey) {
   tx.feePayer = payer;
-  tx.recentBlockhash = (await connection.getLatestBlockhash("confirmed")).blockhash;
+  const { blockhash, lastValidBlockHeight } = await connection.getLatestBlockhash("confirmed");
+  tx.recentBlockhash = blockhash;
   tx.sign(...signers);
   await simulateOrThrow(connection, tx);
   const sig = await connection.sendRawTransaction(tx.serialize(), { maxRetries: 3 });
-  await connection.confirmTransaction(sig, "confirmed");
+  await confirmByPolling(connection, sig, lastValidBlockHeight);
   return sig;
 }
 
