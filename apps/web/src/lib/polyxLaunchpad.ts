@@ -163,6 +163,27 @@ export function quoteTokensOut(solIn: number, c: CurveState): number {
   return Number(out) / 10 ** DECIMALS;
 }
 
+/** SOL a sale of `tokenIn` pays the seller, after the creator fee. Mirrors the
+ *  program's sell: the curve pays floor(vSol - ceil(k / (vTok + in))), the fee is
+ *  taken out of that, rounded up. 0 when the curve cannot cover the sale. */
+export function quoteSolOut(tokenIn: number, c: CurveState): number {
+  const tIn = BigInt(Math.floor(tokenIn * 10 ** DECIMALS));
+  if (tIn <= ZERO) return 0;
+  const k = c.virtualSolReserves * c.virtualTokenReserves;
+  const newTok = c.virtualTokenReserves + tIn;
+  const newSol = (k + newTok - ONE) / newTok;
+  const solOut = c.virtualSolReserves - newSol;
+  if (solOut <= ZERO || solOut > c.realSolReserves) return 0;
+  const net = solOut - feeCeil(solOut, c.creatorFeeBps);
+  return net > ZERO ? Number(net) / 1e9 : 0;
+}
+
+/** Spot price in SOL per whole token. */
+export function curvePriceSol(c: CurveState): number {
+  if (c.virtualTokenReserves <= ZERO) return 0;
+  return (Number(c.virtualSolReserves) / 1e9) / (Number(c.virtualTokenReserves) / 10 ** DECIMALS);
+}
+
 const ro = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: false });
 const rw = (pubkey: PublicKey) => ({ pubkey, isSigner: false, isWritable: true });
 const sg = (pubkey: PublicKey, isWritable = true) => ({ pubkey, isSigner: true, isWritable });
@@ -337,7 +358,7 @@ export async function buyOnCurve(
 }
 
 export async function sellOnCurve(
-  mnemonic: string, mint: string, tokenIn: number, minSolOut = 0
+  mnemonic: string, mint: string, tokenIn: number, minSolOut = 0, slippage = 0.05
 ): Promise<{ signature: string; explorerUrl: string }> {
   const { secretKey } = deriveKeypairFromMnemonic(mnemonic);
   const wallet = Keypair.fromSecretKey(secretKey);
@@ -346,10 +367,12 @@ export async function sellOnCurve(
     const mintPk = new PublicKey(mint);
     const curve = await getCurve(mint);
     if (!curve) throw new Error("This mint has no Polyx bonding curve.");
+    // No floor given: take the quote less `slippage`, so a sale never fills at any price.
+    const floor = minSolOut > 0 ? minSolOut : quoteSolOut(tokenIn, curve) * (1 - slippage);
     const tx = new Transaction().add(
       tradeIx("sell", mintPk, wallet.publicKey, new PublicKey(curve.creator),
         BigInt(Math.round(tokenIn * 10 ** DECIMALS)),
-        BigInt(Math.round(minSolOut * 1e9)))
+        BigInt(Math.floor(floor * 1e9)))
     );
     const sig = await sign(connection, tx, [wallet], wallet.publicKey);
     return { signature: sig, explorerUrl: explorer(sig) };

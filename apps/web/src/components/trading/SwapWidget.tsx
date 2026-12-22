@@ -12,6 +12,37 @@ import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/utils";
 import { feel, noteTrade } from "@/lib/feel";
 import { executeSwap as executeClientSwap, executeClientPumpSwap } from "@/lib/mobileSwap";
+import { getCurve, quoteTokensOut, quoteSolOut, curvePriceSol, buyOnCurve, sellOnCurve } from "@/lib/polyxLaunchpad";
+import { getSolPool, quoteSwap, swapWithSol } from "@/lib/polyxSwap";
+
+type Venue = "jupiter" | "pumpfun" | "polyx" | "polyxpool";
+
+/**
+ * Quote a Polyx coin on its own bonding curve, or on its Polyx pool once it has
+ * graduated. Neither venue is visible to Jupiter or pump.fun. `out` is in whole
+ * units (tokens on a buy, SOL on a sell); `impact` is a percentage.
+ */
+async function polyxQuote(
+  mint: string, isBuy: boolean, amount: number
+): Promise<{ out: number; impact: number; venue: "polyx" | "polyxpool" } | null> {
+  const curve = await getCurve(mint);
+  if (curve && !curve.complete) {
+    const out = isBuy ? quoteTokensOut(amount, curve) : quoteSolOut(amount, curve);
+    if (!(out > 0)) return null;
+    const spot = curvePriceSol(curve);
+    const ideal = spot > 0 ? (isBuy ? amount / spot : amount * spot) : 0;
+    return { out, impact: ideal > 0 ? Math.max(0, (1 - out / ideal) * 100) : 0, venue: "polyx" };
+  }
+  const pool = await getSolPool(mint);
+  if (!pool) return null;
+  const coinIsA = pool.mintA === mint;
+  const coinDec = coinIsA ? pool.decimalsA : pool.decimalsB;
+  const inDec = isBuy ? 9 : coinDec;
+  const outDec = isBuy ? coinDec : 9;
+  const q = quoteSwap(BigInt(Math.round(amount * 10 ** inDec)), pool, isBuy ? !coinIsA : coinIsA);
+  if (!q) return null;
+  return { out: Number(q.amountOut) / 10 ** outDec, impact: q.priceImpact * 100, venue: "polyxpool" };
+}
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 
@@ -24,7 +55,7 @@ interface QuoteResponse {
   priceImpactPct: number;
   slippageBps: number;
   routePlan: Array<{ label: string; percent: number }>;
-  source?: "jupiter" | "pumpfun";
+  source?: Venue;
   _rawQuote?: unknown;
 }
 
@@ -54,6 +85,8 @@ interface SwapWidgetProps {
   // lines can be pinned to where the trade actually happened.
   currentMarketCapUsd?: number;
   isGraduated?: boolean;
+  /** "polyx" when the coin trades on Polyx's own curve/pool, not pump.fun's. */
+  launchpad?: "polyx";
   compactMobile?: boolean;
 }
 
@@ -122,8 +155,10 @@ export function SwapWidget({
   currentPriceSol = 0,
   currentMarketCapUsd = 0,
   isGraduated = true,
+  launchpad,
   compactMobile = false,
 }: SwapWidgetProps) {
+  const isPolyx = launchpad === "polyx";
   const { isDark } = useThemeStore();
   const { wallet } = useMobileWalletStore();
   const { showToast } = useToast();
@@ -139,7 +174,7 @@ export function SwapWidget({
   // A landed trade gets the success haptic + chime; a failure buzzes.
   useEffect(() => { if (success) { feel("success"); noteTrade(); } }, [success]);
   useEffect(() => { if (error) feel("error"); }, [error]);
-  const [tradingSource, setTradingSource] = useState<"jupiter" | "pumpfun" | null>(null);
+  const [tradingSource, setTradingSource] = useState<Venue | null>(null);
   // Sell mode: percentage vs absolute amount toggle
   const [sellMode, setSellMode] = useState<"percent" | "amount">("percent");
   const [selectedPercent, setSelectedPercent] = useState<number | null>(null);
@@ -180,7 +215,7 @@ export function SwapWidget({
   const amountValid = !isNaN(amountNum) && amountNum > 0;
   // Where the swap will actually execute. Known from the coin itself, it does NOT
   // need the quote to come back, which is why the button no longer waits on one.
-  const venue: "jupiter" | "pumpfun" = tradingSource ?? (isGraduated ? "jupiter" : "pumpfun");
+  const venue: Venue = tradingSource ?? (isPolyx ? (isGraduated ? "polyxpool" : "polyx") : isGraduated ? "jupiter" : "pumpfun");
 
   // Track if user has no wallet (400 response) - don't keep polling
   const [noWallet, setNoWallet] = useState(false);
@@ -251,6 +286,25 @@ export function SwapWidget({
       setError(null);
 
       try {
+        // Polyx coins: priced straight off our own curve (or pool), client-side.
+        if (isPolyx) {
+          const tokenMint = isBuy ? outputMint : inputMint;
+          const q = await polyxQuote(tokenMint, isBuy, amountNum);
+          if (!q) throw new Error("This trade is too large for the curve right now");
+          const outDec = isBuy ? outputDecimals : 9;
+          const outRaw = Math.floor(q.out * 10 ** outDec);
+          setQuote({
+            inputMint, outputMint, inAmount: rawAmount,
+            outAmount: String(outRaw),
+            outAmountMin: String(Math.floor(outRaw * (1 - slippage / 10000))),
+            priceImpactPct: q.impact,
+            slippageBps: slippage,
+            routePlan: [{ label: q.venue === "polyx" ? "Polyx" : "Polyx pool", percent: 100 }],
+            source: q.venue,
+          });
+          setTradingSource(q.venue);
+          return;
+        }
         // Bonding-curve (not graduated) coins → pump.fun native route on OUR RPC,
         // NO Jupiter. Only graduated coins (trading on the Raydium/PumpSwap AMM) fall
         // through to Jupiter, where an aggregator is actually required to find a pool.
@@ -297,7 +351,7 @@ export function SwapWidget({
 
     const debounce = setTimeout(fetchQuote, 150);
     return () => clearTimeout(debounce);
-  }, [inputAmount, inputMint, outputMint, slippage, inputDecimals, isGraduated]);
+  }, [inputAmount, inputMint, outputMint, slippage, inputDecimals, isGraduated, isPolyx, isBuy, outputDecimals]);
 
   // What the swap moves, WITHOUT needing the quote.
   //
@@ -406,6 +460,10 @@ export function SwapWidget({
       const fillPromise: Promise<number> = (async () => {
         const local = estimateFill();
         if (local > 0) return local;
+        if (isPolyx) {
+          const q = await polyxQuote(isBuy ? outputMint! : inputMint!, isBuy, amountNum).catch(() => null);
+          return q?.out || 0;
+        }
         try {
           const path = venue === "pumpfun" ? "pump-quote" : "quote";
           const r = await fetch(
@@ -426,7 +484,15 @@ export function SwapWidget({
 
       if (mnemonic) {
         let result: { signature: string; explorerUrl: string } | undefined;
-        if (venue === "jupiter") {
+        if (venue === "polyx") {
+          const tokenMint = isBuy ? outputMint! : inputMint!;
+          result = isBuy
+            ? await buyOnCurve(mnemonic, tokenMint, amountNum, undefined, slippage / 10000)
+            : await sellOnCurve(mnemonic, tokenMint, amountNum, 0, slippage / 10000);
+        } else if (venue === "polyxpool") {
+          const tokenMint = isBuy ? outputMint! : inputMint!;
+          result = await swapWithSol(mnemonic, tokenMint, amountNum, isBuy ? "solToToken" : "tokenToSol", slippage);
+        } else if (venue === "jupiter") {
           result = await executeClientSwap(mnemonic, inputMint!, outputMint!, rawAmount, slippage);
         } else {
           const tokenMint = isBuy ? outputMint! : inputMint!;
@@ -507,6 +573,8 @@ export function SwapWidget({
   // Graduated coins carry the real pool in the route plan (PumpSwap, Raydium, Meteora...).
   const venueLabel = () => {
     if (venue === "pumpfun") return "Pump.fun";
+    if (venue === "polyx") return "Polyx";
+    if (venue === "polyxpool") return "Polyx pool";
     const hops = quote?.routePlan?.map((s) => s.label).filter(Boolean) ?? [];
     if (!hops.length) return "AMM";
     return [...new Set(hops)].join(" → ");
@@ -1160,6 +1228,8 @@ export function SwapWidget({
                 "px-2 py-0.5 text-xs font-medium",
                 venue === "pumpfun"
                   ? "bg-pink-500/20 text-pink-400"
+                  : venue === "polyx" || venue === "polyxpool"
+                  ? "bg-[#D4785A]/20 text-[#D4785A]"
                   : "bg-[#7FD39B]/20 text-[#7FD39B]"
               )}>
                 {venueLabel()}

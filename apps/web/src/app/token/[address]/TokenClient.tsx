@@ -211,7 +211,8 @@ interface PulseTokenData {
   maxSupply?: number;
   circulatingSupply?: number;
   complete?: boolean; // Whether bonding curve is complete (token graduated to Raydium)
-  destination?: string; // "pump" (on curve) | "pumpswap" (graduated to AMM)
+  destination?: string; // "pump" (on curve) | "pumpswap" (graduated to AMM) | "polyx" (graduated to the Polyx pool)
+  launchpad?: "polyx"; // trades on Polyx's own curve/pool, not pump.fun's
 }
 
 // Trade type for trade history
@@ -1097,6 +1098,7 @@ export default function TokenClient() {
     // Stamped on each fill in the chart's y-axis unit (see chartSupply).
     currentMarketCapUsd: major ? (token?.price || 0) : (token?.marketCap || 0),
     isGraduated: major ? true : pulseData?.complete === true || pulseData?.destination === "pumpswap",
+    launchpad: major ? undefined : pulseData?.launchpad,
   };
 
   const muted = isDark ? "text-white/40" : "text-black/45";

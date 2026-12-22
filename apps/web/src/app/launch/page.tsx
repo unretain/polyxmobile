@@ -103,6 +103,7 @@ export default function LaunchPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ mint: res.mint }),
       }).catch(() => {});
+      router.push(`/token/${res.mint}?source=pulse`);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Launch failed");
       setPhase("form");
