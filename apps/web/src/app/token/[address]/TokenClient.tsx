@@ -41,6 +41,7 @@ import { HoldersPanel, BubblemapsFrame } from "@/components/token/HoldersPanel";
 import { Socket } from "socket.io-client";
 import { ensureRealtimeSocket } from "@/stores/pulseStore";
 import { imgSrc } from "@/lib/imgSrc";
+import { polyxTax, polyxTaxTitle, bpsPct } from "@/lib/polyxTax";
 // API calls go through Next.js proxy routes (protects internal API key)
 const PUMP_FUN_SUPPLY = 1_000_000_000;
 
@@ -213,6 +214,7 @@ interface PulseTokenData {
   complete?: boolean; // Whether bonding curve is complete (token graduated to Raydium)
   destination?: string; // "pump" (on curve) | "pumpswap" (graduated to AMM) | "polyx" (graduated to the Polyx pool)
   launchpad?: "polyx"; // trades on Polyx's own curve/pool, not pump.fun's
+  creatorFeeBps?: number; // Polyx: the creator's cut of every trade
 }
 
 // Trade type for trade history
@@ -1094,6 +1096,7 @@ export default function TokenClient() {
       ] as { label: string; value: string; rows?: readonly (readonly [string, number])[] | null }[];
 
   const pulseData = token as PulseTokenData | null;
+  const headerTax = major ? null : polyxTax(pulseData);
   const swapProps = {
     defaultOutputMint: address,
     outputSymbol: token?.symbol || "TOKEN",
@@ -1169,7 +1172,17 @@ export default function TokenClient() {
           <div className="min-w-0 flex-1">
             {token ? (
               <>
-                <div className="text-base font-semibold leading-tight truncate">{token.symbol}</div>
+                <div className="flex items-center gap-1.5 min-w-0">
+                  <span className="text-base font-semibold leading-tight truncate">{token.symbol}</span>
+                  {headerTax && (
+                    <span
+                      title={polyxTaxTitle(headerTax)}
+                      className="shrink-0 px-1.5 py-px rounded-full text-[10px] font-semibold tabular-nums text-[#D4785A] bg-[#D4785A]/10"
+                    >
+                      {bpsPct(headerTax.totalBps)} tax
+                    </span>
+                  )}
+                </div>
                 <div className={`text-xs truncate ${muted}`}>{token.name}</div>
               </>
             ) : (
