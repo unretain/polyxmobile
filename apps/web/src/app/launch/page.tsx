@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { Rocket, Upload, Loader2, Check, Copy, ExternalLink } from "lucide-react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
+import { useTradeLogStore } from "@/stores/tradeLogStore";
 import { useThemeStore } from "@/stores/themeStore";
 import {
   launchToken,
@@ -98,6 +99,12 @@ export default function LaunchPage() {
       );
       setResult({ mint: res.mint, explorerUrl: res.explorerUrl });
       setPhase("done");
+      // The launch's own first buy is a position like any other.
+      useTradeLogStore.getState().addTrade({
+        mint: res.mint, symbol: symbol.trim().toUpperCase(), side: "buy",
+        solAmount: buy, tokenAmount: res.tokensOut, ts: Date.now(),
+        wallet: res.wallet, signature: res.signature,
+      });
       fetch("/api/launch/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

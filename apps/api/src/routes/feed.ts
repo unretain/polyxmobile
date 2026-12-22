@@ -11,7 +11,7 @@ import { Router } from "express";
 import {
   isPulseConnected, getSolPrice,
   getNewPairs, getGraduating, getGraduated, getToken, getSnapshot,
-  getCandles, hasCandles, tagPolyxLaunch, ensurePolyxCoin, withPolyx,
+  getCandles, hasCandles, tagPolyxLaunch, ensurePolyxCoin, withPolyx, getPolyxTradesFor,
 } from "../pulse/feed";
 import * as ch from "../clickhouse/queries";
 import { clickhouseEnabled } from "../clickhouse/client";
@@ -279,6 +279,14 @@ feedRoutes.get("/ohlcv/:mint", async (req, res) => {
     };
   }
   res.json({ data, source, hasHistory: hasCandles(mint) || data.length > 0 });
+});
+
+// GET /api/feed/polyx-trades/:address — a wallet's trades on Polyx bonding curves,
+// read from chain (see getPolyxTradesFor).
+feedRoutes.get("/polyx-trades/:address", (req, res) => {
+  const address = String(req.params.address || "");
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) return res.status(400).json({ error: "valid address required" });
+  res.json({ data: getPolyxTradesFor(address) });
 });
 
 // GET /api/feed/wallet-trades/:address — every on-chain trade for a wallet, from
