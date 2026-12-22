@@ -131,11 +131,6 @@ function TokenRow({ token, showProgress = false, isDark, buyAmount = 0 }: TokenR
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5">
           <span className={`font-semibold text-sm truncate ${isDark ? 'text-white' : 'text-gray-900'}`}>{token.symbol}</span>
-          {token.source === "polyx" && (
-            <span className="shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold uppercase tracking-wide text-[#D4785A] bg-[#D4785A]/10">
-              polyx
-            </span>
-          )}
           {token.source === "mayhem" && (
             <span className={cn(
               "shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold uppercase tracking-wide",
