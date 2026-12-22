@@ -302,6 +302,18 @@ export type Socials = { twitter?: string; telegram?: string; website?: string };
 const socialsCache = new Map<string, Socials>();
 
 /** The in-memory token, whichever list it currently lives in. */
+/**
+ * The price a bonding-curve coin starts at, in SOL per token, before any buy: the
+ * curve's opening virtual reserves (30 SOL against 1.073B tokens, on pump.fun and on
+ * Polyx alike). Null for coins that don't start there (Mayhem, or anything we did not
+ * see launch on a curve).
+ */
+export function launchPriceSolOf(mint: string): { priceSol: number; createdAt: number } | null {
+  const t = anyToken(mint);
+  if (!t || t.mayhem || !(t.launchpad === "polyx" || t.source === "pump.fun" || t.source === "polyx")) return null;
+  return { priceSol: 30 / 1_073_000_000, createdAt: t.createdAt };
+}
+
 export function anyToken(mint: string): PulseToken | undefined {
   return state.newTokens.get(mint) || state.graduatingTokens.get(mint) || state.graduatedTokens.get(mint);
 }
@@ -589,7 +601,9 @@ function platformFeeSol(tx: any, keys: Uint8Array[]): number {
   for (const g of tx.meta.innerInstructions || []) for (const ix of g.instructions || []) ixs.push(ix);
   for (const ix of ixs) {
     const pk = keys[ix.programIdIndex];
-    if (!pk || !(bytesEqual(pk, PUMP_FUN_PROGRAM_BYTES) || bytesEqual(pk, PUMPSWAP_PROGRAM_BYTES))) continue;
+    // Polyx too: its curve and creator vault take SOL on every buy, and counted here
+    // they showed up as a "platform fee" on a coin with no tax.
+    if (!pk || !(bytesEqual(pk, PUMP_FUN_PROGRAM_BYTES) || bytesEqual(pk, PUMPSWAP_PROGRAM_BYTES) || bytesEqual(pk, POLYX_PROGRAM_BYTES))) continue;
     const accs = toIdx(ix.accounts);
     for (let j = 0; j < accs.length; j++) skip.add(accs[j]);
   }

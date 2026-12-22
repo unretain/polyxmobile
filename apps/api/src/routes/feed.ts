@@ -12,6 +12,7 @@ import {
   isPulseConnected, getSolPrice,
   getNewPairs, getGraduating, getGraduated, getToken, getSnapshot,
   getCandles, hasCandles, tagPolyxLaunch, ensurePolyxCoin, withPolyx, getPolyxTradesFor,
+  launchPriceSolOf,
 } from "../pulse/feed";
 import * as ch from "../clickhouse/queries";
 import { clickhouseEnabled } from "../clickhouse/client";
@@ -277,6 +278,20 @@ feedRoutes.get("/ohlcv/:mint", async (req, res) => {
       high: Math.max(c.high, prevClose),
       low: Math.min(c.low, prevClose),
     };
+  }
+  // The FIRST bar has no previous close, so it used to open at its own first trade:
+  // a launch with a dev buy drew a flat line at the post-buy price instead of a
+  // candle rising from the curve's starting price. When the series begins at the
+  // launch, open it there. The bar's time is the block time (ClickHouse) or up to the
+  // feed lag later (memory), hence the slack after createdAt.
+  const launch = launchPriceSolOf(mint);
+  if (launch && data.length && getSolPrice() > 0) {
+    const first = data[0];
+    const lead = launch.createdAt - first.timestamp;
+    if (lead >= -60_000 && lead < ivMs + 2_000) {
+      const open = launch.priceSol * getSolPrice();
+      data[0] = { ...first, open, high: Math.max(first.high, open), low: Math.min(first.low, open) };
+    }
   }
   res.json({ data, source, hasHistory: hasCandles(mint) || data.length > 0 });
 });
