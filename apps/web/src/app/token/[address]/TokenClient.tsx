@@ -370,32 +370,39 @@ export default function TokenClient() {
     // trader field is often empty). Merge any feed trades that DO match, deduped.
     const local = loggedTrades
       .filter((t) => t.mint === address && (!userWallet || t.wallet === userWallet))
-      .map((t) => ({ time: Math.floor(t.ts / 1000), type: t.side as "buy" | "sell" }));
+      .map((t) => ({ time: Math.floor(t.ts / 1000), type: t.side as "buy" | "sell", sig: t.signature }));
     const feed = userWallet
       ? trades
           .filter((t) => t.wallet === userWallet)
-          .map((t) => ({ time: Math.floor(t.timestamp / 1000), type: t.type as "buy" | "sell" }))
+          .map((t) => ({ time: Math.floor(t.timestamp / 1000), type: t.type as "buy" | "sell", sig: t.txHash }))
       : [];
     // Tracked wallets' trades on this coin get the same B/S bubbles, watching
     // a wallet means seeing where it hit the chart, not just a toast.
     const trackedSet = new Set(getTrackedWallets().map((w) => w.address));
     const tracked = trades
       .filter((t) => t.wallet && t.wallet !== userWallet && trackedSet.has(t.wallet))
-      .map((t) => ({ time: Math.floor(t.timestamp / 1000), type: t.type as "buy" | "sell" }));
+      .map((t) => ({ time: Math.floor(t.timestamp / 1000), type: t.type as "buy" | "sell", sig: t.txHash }));
     // The dev's own buys and sells: DB / DS on the chart.
     const devWallet = (pulseToken as { dev?: string } | null)?.dev;
     const dev = devWallet
       ? trades
           .filter((t) => t.wallet === devWallet)
-          .map((t) => ({ time: Math.floor(t.timestamp / 1000), type: t.type as "buy" | "sell", dev: true }))
+          .map((t) => ({ time: Math.floor(t.timestamp / 1000), type: t.type as "buy" | "sell", sig: t.txHash, dev: true }))
       : [];
+    // One fill, one bubble. The same trade arrives from several sources stamped at
+    // different times (the local log at browser confirmation, the feed at block
+    // time, seconds earlier), so the time alone let a single sell show twice. The
+    // signature is the identity; same-second-same-side is only the fallback for
+    // entries that have none.
+    const seenSig = new Set<string>();
     const seen = new Set<string>();
     return [...dev, ...local, ...feed, ...tracked].filter((m) => {
       const k = `${m.time}:${m.type}`;
-      if (seen.has(k)) return false;
+      if ((m.sig && seenSig.has(m.sig)) || seen.has(k)) return false;
+      if (m.sig) seenSig.add(m.sig);
       seen.add(k);
       return true;
-    });
+    }).map(({ sig: _sig, ...m }) => m);
   }, [isDemo, demoTrades, address, trades, userWallet, loggedTrades, pulseToken]);
   const [tradesLoading, setTradesLoading] = useState(false);
   const [chartType, setChartType] = useState<ChartType>("candle");

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useThemeStore } from "@/stores/themeStore";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { RentBanner } from "@/components/wallet/RentBanner";
+import { PumpCashbackCard } from "@/components/portfolio/PumpCashbackCard";
 import { useTradeLogStore, type LoggedTrade } from "@/stores/tradeLogStore";
 import { tokenPnl } from "@/lib/portfolio";
 import { imgSrc } from "@/lib/imgSrc";
@@ -697,6 +698,7 @@ export default function PortfolioPage() {
           ) : (
             /* Positions Tab */
             <div className="space-y-4">
+              <PumpCashbackCard isDark={isDark} />
               {/* Active Positions */}
               <div>
                 <h3 className={`text-sm font-semibold mb-3 flex items-center gap-2 ${isDark ? "text-white" : "text-gray-900"}`}>

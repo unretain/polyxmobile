@@ -1973,7 +1973,9 @@ async function backfillMissingImages() {
   if (!clickhouseEnabled() || imageSweepBusy) return;
   imageSweepBusy = true;
   try {
-    const rows: any[] = await getTokensMissingImages(200);
+    // Five days: as long as a coin can sit in a pulse list. Six hours let a coin that
+    // missed its window stay blank for the rest of its life on the page.
+    const rows: any[] = await getTokensMissingImages(200, 120);
     let fixed = 0;
     // The resolver is on loopback, so the old batch of 10 every 30s was leaving
     // coins logo-less for minutes when more than half of them were resolvable the
