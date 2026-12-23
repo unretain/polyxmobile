@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { ChevronRight, Activity } from "lucide-react";
+import { Activity } from "lucide-react";
 import { useThemeStore } from "@/stores/themeStore";
 import { usePulseStore, type PulseToken } from "@/stores/pulseStore";
 import { imgSrc } from "@/lib/imgSrc";
@@ -74,8 +74,8 @@ function formatMC(value: number): string {
   return `$${value.toFixed(0)}`;
 }
 
-function TrendingRow({ token, rank, isDark, onOpen }: {
-  token: PulseToken; rank: number; isDark: boolean; onOpen: () => void;
+function TrendingRow({ token, isDark, onOpen }: {
+  token: PulseToken; isDark: boolean; onOpen: () => void;
 }) {
   const positive = (token.priceChange24h ?? 0) >= 0;
   return (
@@ -85,10 +85,6 @@ function TrendingRow({ token, rank, isDark, onOpen }: {
         isDark ? 'hover:bg-white/5' : 'hover:bg-black/[0.04]'
       }`}
     >
-      <span className={`w-5 shrink-0 text-xs font-mono text-right ${isDark ? 'text-white/30' : 'text-black/30'}`}>
-        {rank}
-      </span>
-
       <div className={`relative h-9 w-9 shrink-0 overflow-hidden rounded-full ring-1 ${
         isDark ? 'bg-white/5 ring-white/10' : 'bg-black/5 ring-black/10'
       }`}>
@@ -105,13 +101,13 @@ function TrendingRow({ token, rank, isDark, onOpen }: {
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5">
-          <span className={`font-semibold text-sm truncate ${isDark ? 'text-white' : 'text-gray-900'}`}>{token.symbol}</span>
+          <span className={`font-semibold text-sm leading-tight break-all ${isDark ? 'text-white' : 'text-gray-900'}`}>{token.symbol}</span>
           {token.source === "polyx" && (
             <span className="shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold uppercase tracking-wide text-[#D4785A] bg-[#D4785A]/10">
               polyx
             </span>
           )}
-          <span className={`text-xs truncate hidden sm:inline ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{token.name}</span>
+          <span className={`text-xs leading-tight break-all hidden sm:inline ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{token.name}</span>
         </div>
         <div className={`text-xs ${isDark ? 'text-white/40' : 'text-gray-500'}`}>
           {timeAgo(token.createdAt)}
@@ -136,7 +132,6 @@ function TrendingRow({ token, rank, isDark, onOpen }: {
         {positive ? '+' : ''}{(token.priceChange24h ?? 0).toFixed(1)}%
       </div>
 
-      <ChevronRight className={`h-4 w-4 shrink-0 ${isDark ? 'text-white/20' : 'text-black/20'}`} />
     </button>
   );
 }
@@ -222,8 +217,8 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
               <span className={`mt-1 text-xs ${isDark ? 'text-white/25' : 'text-gray-300'}`}>≥ $10K MC · ≥ 0.5 ◎ fees per $10K MC</span>
             </div>
           ) : (
-            trending.map((t, i) => (
-              <TrendingRow key={t.address} token={t} rank={i + 1} isDark={isDark} onOpen={() => openToken(t.address)} />
+            trending.map((t) => (
+              <TrendingRow key={t.address} token={t} isDark={isDark} onOpen={() => openToken(t.address)} />
             ))
           )}
         </div>
