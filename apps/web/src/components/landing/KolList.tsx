@@ -3,16 +3,7 @@
 /** KOL wallets ranked by realized profit (kolscan data), day / week / month. */
 import { useEffect, useState } from "react";
 import Image from "next/image";
-
-interface Kol {
-  wallet: string;
-  name: string;
-  twitter: string | null;
-  avatar: string | null;
-  profitSol: number;
-  wins: number;
-  losses: number;
-}
+import { KolSheet, Sol, fmtSol, type Kol } from "./KolSheet";
 
 type Span = "day" | "week" | "month";
 const SPANS: { id: Span; label: string }[] = [
@@ -35,6 +26,7 @@ function XLogo({ className }: { className?: string }) {
 export function KolList({ isDark, count = 15 }: { isDark: boolean; count?: number }) {
   const [span, setSpan] = useState<Span>("day");
   const [data, setData] = useState<{ day: Kol[]; week: Kol[]; month: Kol[]; solPrice: number | null } | null>(null);
+  const [open, setOpen] = useState<Kol | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -83,12 +75,7 @@ export function KolList({ isDark, count = 15 }: { isDark: boolean; count?: numbe
             const up = k.profitSol >= 0;
             return (
               <div key={k.wallet} className={`flex items-center gap-3 px-2.5 py-2 rounded-xl transition-colors ${isDark ? "hover:bg-white/5" : "hover:bg-black/[0.04]"}`}>
-                <a
-                  href={`https://solscan.io/account/${k.wallet}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="flex items-center gap-3 flex-1 min-w-0"
-                >
+                <button onClick={() => setOpen(k)} className="flex items-center gap-3 flex-1 min-w-0 text-left">
                   <div className={`relative h-8 w-8 shrink-0 overflow-hidden rounded-full flex items-center justify-center text-xs font-bold ${isDark ? "bg-white/10 text-white/50" : "bg-black/10 text-black/50"}`}>
                     {k.name.charAt(0).toUpperCase()}
                     {k.avatar && (
@@ -103,15 +90,16 @@ export function KolList({ isDark, count = 15 }: { isDark: boolean; count?: numbe
                       <span className="text-down">{k.losses}</span>
                     </div>
                   </div>
-                </a>
+                </button>
                 {k.twitter && (
                   <a href={k.twitter} target="_blank" rel="noopener noreferrer" aria-label={`${k.name} on X`} className={`shrink-0 p-1 ${muted} hover:text-[#D4785A]`}>
                     <XLogo className="h-3.5 w-3.5" />
                   </a>
                 )}
                 <div className="text-right shrink-0">
-                  <div className={`text-sm font-mono font-medium tabular-nums ${up ? "text-up" : "text-down"}`}>
-                    {up ? "+" : "-"}{Math.abs(k.profitSol).toFixed(1)} ◎
+                  <div className={`flex items-center justify-end gap-1 text-sm font-mono font-medium tabular-nums ${up ? "text-up" : "text-down"}`}>
+                    {up ? "+" : "-"}{fmtSol(k.profitSol)}
+                    <Sol />
                   </div>
                   {data?.solPrice ? (
                     <div className={`text-[11px] font-mono tabular-nums ${muted}`}>{usd(Math.abs(k.profitSol) * data.solPrice)}</div>
@@ -122,6 +110,20 @@ export function KolList({ isDark, count = 15 }: { isDark: boolean; count?: numbe
           })
         )}
       </div>
+
+      {open && data && (
+        <KolSheet
+          kol={open}
+          spans={{
+            day: data.day.find((x) => x.wallet === open.wallet),
+            week: data.week.find((x) => x.wallet === open.wallet),
+            month: data.month.find((x) => x.wallet === open.wallet),
+          }}
+          solPrice={data.solPrice}
+          isDark={isDark}
+          onClose={() => setOpen(null)}
+        />
+      )}
     </div>
   );
 }

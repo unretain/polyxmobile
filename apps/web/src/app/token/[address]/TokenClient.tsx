@@ -40,6 +40,7 @@ function ChartLoadingSpinner() {
 import { type ChartType } from "@/stores/chartStore";
 import { CandlestickChart, LineChart, Check } from "lucide-react";
 import { SwapWidget } from "@/components/trading";
+import { SwapPanel } from "@/components/trading/SwapPanel";
 import { HoldersPanel, BubblemapsFrame } from "@/components/token/HoldersPanel";
 import { Socket } from "socket.io-client";
 import { ensureRealtimeSocket } from "@/stores/pulseStore";
@@ -1153,7 +1154,10 @@ export default function TokenClient() {
   ) : null;
   const sidePanel = (compact: boolean) =>
     panel === "trade" || !live
-      ? <SwapWidget {...swapProps} {...(compact ? { compactMobile: true } : {})} />
+      // SOL can't be bought with SOL: its page trades SOL against USDC instead.
+      ? major?.symbol === "SOL"
+        ? <SwapPanel />
+        : <SwapWidget {...swapProps} {...(compact ? { compactMobile: true } : {})} />
       : panel === "trades"
         ? (
           <div className={`h-[420px] overflow-auto rounded-2xl border ${isDark ? "border-white/10" : "border-black/10"}`}>
