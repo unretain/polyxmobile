@@ -29,6 +29,8 @@ export interface PulseFilter {
    * launches, so they stay out of the lists until asked for.
    */
   mayhem: boolean;
+  /** Avatars of KOLs who bought the coin, on its row. ON by default. */
+  kols: boolean;
 }
 
 export type TabKey = "new" | "final" | "migrated";
@@ -38,6 +40,7 @@ export const EMPTY_FILTER: PulseFilter = {
   search: "", exclude: "",
   liquidity: {}, volume: {}, marketCap: {}, curve: {}, fees: {}, age: {}, txns: {}, buys: {}, sells: {},
   mayhem: false,
+  kols: true,
 };
 
 export const EMPTY_FILTERS: PulseFilters = {

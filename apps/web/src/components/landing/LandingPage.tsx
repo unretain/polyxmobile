@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { ChevronRight, Star } from "lucide-react";
+import { ChevronRight, Star, Users } from "lucide-react";
 import { MobileHeader } from "@/components/layout/MobileHeader";
 import { useThemeStore } from "@/stores/themeStore";
 import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
@@ -191,9 +191,16 @@ export function LandingPage() {
   const router = useRouter();
   const { wallet, _hasHydrated } = useMobileWalletStore();
   const [isWalletOnboardingOpen, setIsWalletOnboardingOpen] = useState(false);
-  const [tab, setTab] = useState<"polyx" | "trending" | "watchlist" | "majors">(SHOW_POLYX_TAB ? "polyx" : "trending");
+  const [tabPick, setTab] = useState<"polyx" | "trending" | "watchlist" | "majors" | "kols">(SHOW_POLYX_TAB ? "polyx" : "trending");
   const wide = useIsWide();
   const sidePanel = wide && !!wallet?.publicKey;
+  // KOLs get a tab only without the side column, which already lists them.
+  const tab = sidePanel && tabPick === "kols" ? "trending" : tabPick;
+  const tabs = [
+    ...(SHOW_POLYX_TAB ? (["polyx"] as const) : []),
+    "trending", "watchlist", "majors",
+    ...(sidePanel ? [] : (["kols"] as const)),
+  ] as const;
   // Perps (Hyperliquid) only exist in the wide layout; nothing is fetched on phones.
   const perpMarkets = usePerpMarkets(sidePanel);
   const [perpCoin, setPerpCoin] = useState("BTC");
@@ -239,7 +246,7 @@ export function LandingPage() {
             <div className={`flex items-center p-0.5 rounded-xl border ${
               isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
             }`}>
-              {(SHOW_POLYX_TAB ? (["polyx", "trending", "watchlist", "majors"] as const) : (["trending", "watchlist", "majors"] as const)).map((t) => (
+              {tabs.map((t) => (
                 <button
                   key={t}
                   onClick={() => setTab(t)}
@@ -254,6 +261,11 @@ export function LandingPage() {
                       <Star aria-label="Watchlist" className={`h-3.5 w-3.5 sm:hidden ${tab === t ? "fill-[#D4785A]" : ""}`} />
                       <span className="hidden sm:inline">Watchlist</span>
                     </>
+                  ) : t === "kols" ? (
+                    <>
+                      <Users aria-label="KOLs" className="h-3.5 w-3.5 sm:hidden" />
+                      <span className="hidden sm:inline">KOLs</span>
+                    </>
                   ) : "Majors"}
                 </button>
               ))}
@@ -267,6 +279,10 @@ export function LandingPage() {
               <TrendingList fill />
             ) : tab === "watchlist" ? (
               <WatchlistPanel isDark={isDark} onOpen={openToken} />
+            ) : tab === "kols" ? (
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+                <KolList isDark={isDark} count={50} />
+              </div>
             ) : (
               <MajorsPanel isDark={isDark} onOpen={openToken} />
             )}

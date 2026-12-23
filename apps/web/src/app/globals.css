@@ -537,3 +537,11 @@ input[type="number"]::-webkit-inner-spin-button {
   .trend-wide { display: block !important; }
   .trend-txns, .trend-fees { display: none !important; }
 }
+
+/* A KOL bubble pops in the moment its buy shows up on a pulse row. */
+@keyframes kol-pop {
+  0% { transform: scale(0.3); opacity: 0; }
+  70% { transform: scale(1.15); opacity: 1; }
+  100% { transform: scale(1); }
+}
+.kol-pop { animation: kol-pop 0.35s ease-out; }

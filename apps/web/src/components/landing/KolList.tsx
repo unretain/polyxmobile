@@ -96,7 +96,7 @@ export function KolList({ isDark, count = 15 }: { isDark: boolean; count?: numbe
                     <XLogo className="h-3.5 w-3.5" />
                   </a>
                 )}
-                <div className="text-right shrink-0">
+                <div className="text-right shrink-0 min-w-[84px]">
                   <div className={`flex items-center justify-end gap-1 text-sm font-mono font-medium tabular-nums ${up ? "text-up" : "text-down"}`}>
                     {up ? "+" : "-"}{fmtSol(k.profitSol)}
                     <Sol />
