@@ -117,16 +117,16 @@ function HolderList({ data, box, muted, isDark }: { data: HoldersData; box: stri
   );
 }
 
-/** Bubblemaps' own map. Needs a partner id from them (contact@bubblemaps.io, they
- *  whitelist our domains); "demo" only works on localhost. */
-const BUBBLEMAPS_PARTNER = process.env.NEXT_PUBLIC_BUBBLEMAPS_PARTNER_ID || "demo";
+/** InsightX bubble map. The embed id is public by design (it sits in the iframe src);
+ *  InsightX ties it to our domains. */
+const INSIGHTX_EMBED_ID = process.env.NEXT_PUBLIC_INSIGHTX_EMBED_ID || "925ca950-787d-40b5-ae25-e1ebdbc1a84f";
 
 export function BubblemapsFrame({ address, isDark = true }: { address: string; isDark?: boolean }) {
   return (
     <div className={`rounded-2xl border overflow-hidden h-[600px] ${isDark ? "border-white/10 bg-white/[0.02]" : "border-black/10 bg-white"}`}>
       <iframe
         key={address}
-        src={`https://iframe.bubblemaps.io/map?chain=solana&address=${address}&partnerId=${BUBBLEMAPS_PARTNER}`}
+        src={`https://app.insightx.network/bubblemaps/solana/${address}?embed_id=${INSIGHTX_EMBED_ID}`}
         allow="clipboard-write"
         className="h-full w-full border-0"
         title="Bubblemaps"
