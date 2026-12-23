@@ -100,7 +100,6 @@ export function MobileHeader() {
                 >
                   <SettingsIcon className="h-4 w-4 text-[#D4785A]" />
                   <span className={`text-sm ${isDark ? 'text-white/70' : 'text-black/70'}`}>Settings</span>
-                  <span className={`ml-auto text-xs ${isDark ? 'text-white/40' : 'text-black/40'}`}>→</span>
                 </Link>
                 <Link
                   href="/wallet"
@@ -112,9 +111,6 @@ export function MobileHeader() {
                   <Wallet className="h-4 w-4 text-[#D4785A]" />
                   <span className={`font-mono text-sm ${isDark ? 'text-white/60' : 'text-black/60'}`}>
                     {shortenAddress(wallet.publicKey)}
-                  </span>
-                  <span className={`ml-auto text-xs ${isDark ? 'text-white/40' : 'text-black/40'}`}>
-                    Buy / Swap / Withdraw →
                   </span>
                 </Link>
               </div>
