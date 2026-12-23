@@ -1287,13 +1287,23 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
   if (live) recordCandle(mint, priceSol, volSol); // keep charting under the same mint
   // Per-trade event for the live trades panel. Buy/sell from the pool's token
   // reserve change (pool = largest token holder): pool loses tokens => user bought.
-  let poolPre = 0, poolPost = -1;
+  let poolPre = 0, poolPost = -1, poolOwner = "";
   for (const b of post) {
     if (b.mint !== mint) continue;
     const amt = Number(b.uiTokenAmount?.uiAmount || 0);
-    if (amt > poolPost) { poolPost = amt; poolPre = Number(preByIdx.get(b.accountIndex)?.uiTokenAmount?.uiAmount || 0); }
+    if (amt > poolPost) { poolPost = amt; poolPre = Number(preByIdx.get(b.accountIndex)?.uiTokenAmount?.uiAmount || 0); poolOwner = b.owner || ""; }
   }
   const isBuy = poolPost < poolPre;
+  // The pool's SOL side: the WSOL account owned by the same pool authority as its coin
+  // vault. Liquidity = both sides at the current price. Without this a migrated coin
+  // kept the curve's liquidity from the moment it graduated, forever.
+  let poolSol = 0;
+  if (poolOwner) {
+    for (const b of post) {
+      if (b.mint === WSOL && b.owner === poolOwner) poolSol = Math.max(poolSol, Number(b.uiTokenAmount?.uiAmount || 0));
+    }
+  }
+  if (token && poolSol > 0 && poolPost > 0) token.liquidity = (poolSol + poolPost * priceSol) * state.solPrice;
   const trader = keys[0] ? b58(Buffer.from(keys[0])) : "";
   if (live) {
     noteHolderTrade(mint, trader, absTok, isBuy, slot);
@@ -1306,7 +1316,7 @@ function handlePumpSwap(tx: any, signature = "", keys: Uint8Array[] = [], slot =
   recordTrade({
     mint, signature, slot, ts: chDateTime(Date.now()), is_buy: isBuy ? 1 : 0,
     sol_amount: volSol, token_amount: absTok, price_sol: priceSol,
-    mcap_sol: priceSol * supplyOf(token), real_token_reserves: 0, trader,
+    mcap_sol: priceSol * supplyOf(token), real_token_reserves: 0, real_sol: poolSol, trader,
     fee_sol: protocolFeeSol, creator_fee_sol: creatorFeeSol,
     gas_fee_sol: gasFeeSolTrade, platform_fee_sol: platformSolAmm,
   });
