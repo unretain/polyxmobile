@@ -123,13 +123,19 @@ function TrendingRow({ token, isDark, onOpen }: {
         <div className={`text-sm font-mono ${isDark ? 'text-white/80' : 'text-gray-800'}`}>${formatNumber(token.volume24h || 0)}</div>
       </div>
 
-      <div className="shrink-0 text-right">
+      {/* Fixed widths so MC and % line up down the list, with a real gap between. */}
+      <div className="shrink-0 w-[76px] text-right">
         <div className={`text-[10px] uppercase ${isDark ? 'text-white/30' : 'text-black/30'}`}>MC</div>
-        <div className={`text-sm font-mono ${isDark ? 'text-white/80' : 'text-gray-800'}`}>{formatMC(token.marketCap || 0)}</div>
+        <div className={`text-sm font-mono tabular-nums ${isDark ? 'text-white/80' : 'text-gray-800'}`}>{formatMC(token.marketCap || 0)}</div>
       </div>
 
-      <div className={`shrink-0 min-w-[56px] text-right text-xs font-mono font-medium tabular-nums whitespace-nowrap ${positive ? 'text-up' : 'text-down'}`}>
-        {positive ? '+' : ''}{(token.priceChange24h ?? 0).toFixed(1)}%
+      {/* Same two-line shape as MC (an empty label line on top), so the % sits on the
+          same baseline as the market cap instead of halfway between label and value. */}
+      <div className="shrink-0 w-[84px] ml-2 text-right">
+        <div className="text-[10px]" aria-hidden>&nbsp;</div>
+        <div className={`text-sm font-mono font-medium tabular-nums whitespace-nowrap ${positive ? 'text-up' : 'text-down'}`}>
+          {positive ? '+' : ''}{(token.priceChange24h ?? 0).toFixed(1)}%
+        </div>
       </div>
 
     </button>
