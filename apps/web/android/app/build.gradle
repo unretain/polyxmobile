@@ -9,7 +9,7 @@ android {
     namespace = "trade.polyx.app"
     compileSdk = rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "trade.polyx.app"
+        applicationId "com.polyx.trade"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
         versionCode 2
