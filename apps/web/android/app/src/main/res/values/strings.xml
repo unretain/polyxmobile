@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">Polyx</string>
+    <string name="title_activity_main">Polyx</string>
+    <string name="package_name">trade.polyx.app</string>
+    <string name="custom_url_scheme">trade.polyx.app</string>
+</resources>

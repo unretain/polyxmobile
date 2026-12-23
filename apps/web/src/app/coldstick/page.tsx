@@ -27,7 +27,6 @@ import {
   keypairFromSecretKey,
   wipeArray,
   ColdStickPayload,
-  SavedColdStick,
 } from "@/lib/coldstick";
 import { startNfcScan, writeNfcTag, isNfcAvailable } from "@/lib/nfcService";
 import { shortenAddress } from "@/lib/utils";
@@ -44,7 +43,7 @@ function getRpcUrl(): string {
   return "https://solana-rpc.publicnode.com";
 }
 
-type Step = "home" | "create" | "create-passphrase" | "create-write" | "create-done" | "scan" | "wallet-view" | "send" | "receive";
+type Step = "home" | "create" | "create-passphrase" | "create-write" | "create-verify" | "create-done" | "scan" | "wallet-view" | "send" | "receive";
 
 export default function ThreeXWalletPage() {
   const router = useRouter();
@@ -194,15 +193,10 @@ export default function ThreeXWalletPage() {
     const cleanup = await writeNfcTag(
       pendingPayload,
       () => {
-        const savedWallet: SavedColdStick = {
-          id: crypto.randomUUID(),
-          publicKey: pendingPayload.pub,
-          label: walletLabel || `3x Wallet ${wallets.length + 1}`,
-          createdAt: Date.now(),
-        };
-        addWallet(savedWallet);
+        // Not done yet: the sticker is the only copy of this wallet, so it has to
+        // be read back before we call it created.
         setWriting(false);
-        setStep("create-done");
+        setStep("create-verify");
       },
       (err) => {
         setError(err);
@@ -211,6 +205,38 @@ export default function ThreeXWalletPage() {
     );
 
     return cleanup;
+  };
+
+  // Read the sticker back and only save the wallet if it holds exactly what we wrote.
+  const handleVerifySticker = async () => {
+    const expected = pendingPayload;
+    if (!expected) return;
+    setScanning(true);
+    setError(null);
+
+    scanCleanupRef.current = await startNfcScan(
+      (payload) => {
+        setScanning(false);
+        scanCleanupRef.current = null;
+        if (payload && payload.pub === expected.pub && payload.enc === expected.enc) {
+          addWallet({
+            id: crypto.randomUUID(),
+            publicKey: expected.pub,
+            label: walletLabel || `3x Wallet ${wallets.length + 1}`,
+            createdAt: Date.now(),
+          });
+          setStep("create-done");
+        } else {
+          setError("This sticker does not hold the new wallet. Write it again.");
+          setStep("create-write");
+        }
+      },
+      (err) => {
+        setScanning(false);
+        scanCleanupRef.current = null;
+        setError(err === "Scan cancelled" ? null : err);
+      }
+    );
   };
 
   // Handle scan wallet
@@ -637,6 +663,32 @@ export default function ThreeXWalletPage() {
               </p>
               <p className="font-mono text-sm break-all">{pendingPayload.pub}</p>
             </div>
+          </div>
+        )}
+
+        {/* CREATE - VERIFY: read the sticker back */}
+        {step === "create-verify" && pendingPayload && (
+          <div className="space-y-6">
+            <div className="text-center">
+              <div className="w-16 h-16 rounded-full bg-[#D4785A]/20 flex items-center justify-center mx-auto mb-4">
+                <Scan className="w-8 h-8 text-[#D4785A]" />
+              </div>
+              <h2 className="text-xl font-bold mb-2">Check Sticker</h2>
+            </div>
+
+            {isScanning ? (
+              <div className="flex flex-col items-center py-8">
+                <div className="w-16 h-16 border-4 border-[#D4785A]/30 border-t-[#D4785A] rounded-full animate-spin" />
+              </div>
+            ) : (
+              <button
+                onClick={handleVerifySticker}
+                className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors flex items-center justify-center gap-3"
+              >
+                <Scan className="w-5 h-5" />
+                Scan to Check
+              </button>
+            )}
           </div>
         )}
 

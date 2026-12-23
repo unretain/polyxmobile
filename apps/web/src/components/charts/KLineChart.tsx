@@ -31,6 +31,7 @@ import {
 } from "lucide-react";
 import { useThemeStore } from "@/stores/themeStore";
 import type { OHLCV } from "@/stores/pulseStore";
+import { haptic } from "@/lib/feel";
 
 export type Timeframe = "1s" | "5s" | "15s" | "30s" | "1m" | "5m" | "15m" | "1h" | "4h" | "1d" | "1w" | "1M";
 type ChartType = "candle" | "line";
@@ -51,6 +52,23 @@ function formatCompactUsd(v: number): string {
   if (n >= 1) return `${v.toFixed(2)}`;
   if (n === 0) return "$0";
   return `${v.toPrecision(3)}`;
+}
+
+/** Market cap under the scrubber: always a dollar figure, compact past $1K. */
+function scrubUsd(v: number): string {
+  const n = Math.abs(v);
+  if (n >= 1e9) return `$${(v / 1e9).toFixed(2)}B`;
+  if (n >= 1e6) return `$${(v / 1e6).toFixed(2)}M`;
+  if (n >= 1e3) return `$${(v / 1e3).toFixed(2)}K`;
+  return `$${v.toFixed(2)}`;
+}
+
+/** Time under the scrubber; with the date once the chart spans more than a day. */
+function scrubTime(ts: number, data?: OHLCV[] | null): string {
+  const d = new Date(ts);
+  const span = data && data.length > 1 ? data[data.length - 1].timestamp - data[0].timestamp : 0;
+  const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  return span > 86_400_000 ? `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}` : time;
 }
 
 /**
@@ -403,7 +421,9 @@ function buildStyles(isDark: boolean, chartType: ChartType): DeepPartial<Styles>
       tickText: { show: true, color: text, family: FONT },
     },
     crosshair: {
-      show: true,
+      // Line mode has its own press-and-hold scrubber (dot + tooltip), so the
+      // built-in crosshair would only draw a second, competing cursor.
+      show: chartType !== "line",
       horizontal: {
         show: true,
         line: { show: true, style: "dashed", color: cross },
@@ -492,6 +512,9 @@ export function KLineChart({
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<Chart | null>(null);
   const [bubbles, setBubbles] = useState<{ x: number; y: number; type: "buy" | "sell"; dev?: boolean }[]>([]);
+  // Line-mode scrubber: where the dot sits, what it reads, and the chart width for
+  // keeping the tooltip on screen.
+  const [scrub, setScrub] = useState<{ x: number; y: number; value: number; ts: number; w: number } | null>(null);
   const [internalChartType, setInternalChartType] = useState<ChartType>("candle");
   const chartType = chartTypeProp ?? internalChartType;
   const [chartReady, setChartReady] = useState(false);
@@ -846,6 +869,99 @@ export function KLineChart({
     };
   }, [userTrades, chartReady, data, supply]);
 
+  // Line-mode scrubber. Press and hold (or press without moving) and a dot rides the
+  // line under the finger with the market cap and time above it, ticking a light
+  // haptic on every point it passes. Listeners sit in the CAPTURE phase on the chart
+  // container, so before the hold engages the chart still pans as usual, and once it
+  // engages its moves are kept from the chart (no panning while scrubbing).
+  useEffect(() => {
+    const el = containerRef.current;
+    const chart = chartRef.current;
+    if (!el || !chart || !chartReady || chartType !== "line") {
+      setScrub(null);
+      return;
+    }
+    const HOLD_MS = 160;
+    const SLOP_PX = 8;
+    let engaged = false;
+    let hold: ReturnType<typeof setTimeout> | null = null;
+    let startX = 0, startY = 0, lastIdx = -1, lastBuzz = 0;
+
+    const place = (clientX: number) => {
+      const list = chart.getDataList();
+      if (!list.length) return;
+      const rect = el.getBoundingClientRect();
+      const x = clientX - rect.left;
+      const pts = chart.convertFromPixel([{ x, y: 0 }], { paneId: "candle_pane" }) as unknown;
+      const first = (Array.isArray(pts) ? pts[0] : pts) as { dataIndex?: number } | undefined;
+      let idx = typeof first?.dataIndex === "number" ? first.dataIndex : list.length - 1;
+      idx = Math.max(0, Math.min(list.length - 1, idx));
+      const bar = list[idx];
+      const px = chart.convertToPixel({ dataIndex: idx, value: bar.close }, { paneId: "candle_pane" }) as { x?: number; y?: number };
+      if (px?.x == null || px?.y == null) return;
+      if (idx !== lastIdx) {
+        lastIdx = idx;
+        const now = Date.now();
+        if (now - lastBuzz > 30) { lastBuzz = now; haptic("select"); }
+      }
+      setScrub({ x: px.x, y: px.y, value: bar.close, ts: bar.timestamp, w: rect.width });
+    };
+    const clearHold = () => { if (hold) { clearTimeout(hold); hold = null; } };
+    const release = () => {
+      clearHold();
+      if (engaged) { engaged = false; lastIdx = -1; setScrub(null); }
+    };
+
+    const onTouchStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) { release(); return; } // pinch: leave it to the chart
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+      clearHold();
+      hold = setTimeout(() => {
+        hold = null;
+        engaged = true;
+        haptic("tap");
+        place(startX);
+      }, HOLD_MS);
+    };
+    const onTouchMove = (e: TouchEvent) => {
+      const t = e.touches[0];
+      if (!t) return;
+      if (engaged) {
+        e.preventDefault(); // no page scroll while scrubbing
+        e.stopImmediatePropagation(); // and no chart pan
+        place(t.clientX);
+        return;
+      }
+      // Moved before the hold engaged: it's a pan or a scroll, not a scrub.
+      if (hold && (Math.abs(t.clientX - startX) > SLOP_PX || Math.abs(t.clientY - startY) > SLOP_PX)) clearHold();
+    };
+    const onTouchEnd = () => release();
+
+    // Desktop: hovering scrubs, no hold needed.
+    const hover = typeof window !== "undefined" && window.matchMedia?.("(hover: hover)").matches;
+    const onMouseMove = (e: MouseEvent) => { engaged = true; place(e.clientX); };
+    const onMouseLeave = () => release();
+
+    el.addEventListener("touchstart", onTouchStart, { capture: true, passive: true });
+    el.addEventListener("touchmove", onTouchMove, { capture: true, passive: false });
+    el.addEventListener("touchend", onTouchEnd, { capture: true });
+    el.addEventListener("touchcancel", onTouchEnd, { capture: true });
+    if (hover) {
+      el.addEventListener("mousemove", onMouseMove);
+      el.addEventListener("mouseleave", onMouseLeave);
+    }
+    return () => {
+      clearHold();
+      el.removeEventListener("touchstart", onTouchStart, { capture: true } as EventListenerOptions);
+      el.removeEventListener("touchmove", onTouchMove, { capture: true } as EventListenerOptions);
+      el.removeEventListener("touchend", onTouchEnd, { capture: true } as EventListenerOptions);
+      el.removeEventListener("touchcancel", onTouchEnd, { capture: true } as EventListenerOptions);
+      el.removeEventListener("mousemove", onMouseMove);
+      el.removeEventListener("mouseleave", onMouseLeave);
+    };
+  }, [chartReady, chartType]);
+
   // NOTE: no early returns for loading/empty, the chart container below must
   // ALWAYS be in the DOM so KLineChart can initialise on mount. The chart mounts
   // (hidden) at page load before OHLCV arrives; if we early-return here the
@@ -1048,6 +1164,44 @@ export function KLineChart({
 
       {/* Chart container, always mounted so the chart can attach even before data */}
       <div ref={containerRef} className="h-full w-full" />
+
+      {/* Line-mode scrubber: dot on the line under the finger, market cap + time above. */}
+      {scrub && chartType === "line" && (
+        <div className="absolute inset-0 z-30 pointer-events-none overflow-hidden">
+          <div
+            className="absolute top-0 bottom-0 w-px"
+            style={{ left: scrub.x, background: isDark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.14)" }}
+          />
+          <div
+            className="absolute rounded-full"
+            style={{
+              left: scrub.x,
+              top: scrub.y,
+              width: 12,
+              height: 12,
+              transform: "translate(-50%, -50%)",
+              background: ACCENT,
+              border: `2px solid ${isDark ? "#0a0a0a" : "#ffffff"}`,
+              boxShadow: "0 0 0 4px rgba(212, 120, 90, 0.22)",
+            }}
+          />
+          <div
+            className={`absolute top-1.5 px-2 py-1 rounded-md text-center whitespace-nowrap ${
+              isDark ? "bg-[#1a1a1a] text-white" : "bg-white text-black border border-black/10"
+            }`}
+            style={{
+              left: Math.min(Math.max(scrub.x, 44), Math.max(44, scrub.w - 44)),
+              transform: "translateX(-50%)",
+              fontFamily: FONT,
+            }}
+          >
+            <div className="text-xs font-semibold tabular-nums">{scrubUsd(scrub.value)}</div>
+            <div className={`text-[10px] tabular-nums ${isDark ? "text-white/45" : "text-black/45"}`}>
+              {scrubTime(scrub.ts, data)}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* B/S trade bubbles, pinned to the exact tx time+price. Bevel/emboss via
           radial gradient + inset highlight/shadow, white Inter letter. */}

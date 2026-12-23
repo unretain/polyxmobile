@@ -87,6 +87,12 @@ export default function WalletPage() {
     if (!wallet) router.push("/");
   }, [wallet, router]);
 
+  // Deep links from the home screen: /wallet?panel=swap|withdraw|deposit
+  useEffect(() => {
+    const p = new URLSearchParams(window.location.search).get("panel");
+    if (p === "swap" || p === "withdraw" || p === "deposit") setPanel(p);
+  }, []);
+
   const fetchBalance = useCallback(async () => {
     if (!wallet) return;
     try {

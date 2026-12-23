@@ -522,3 +522,13 @@ input[type="number"]::-webkit-inner-spin-button {
   animation: draw-check 0.35s ease-out 0.95s forwards;
 }
 .swirl-done { animation: done-pop 0.35s ease-out 1.25s; }
+
+/* Trending rows size to the list, not the screen: next to the iPad wallet column
+   the list is phone-narrow even though the viewport is wide. */
+.trend-list { container-type: inline-size; }
+@container (max-width: 540px) {
+  .trend-name, .trend-fees { display: none !important; }
+}
+@container (max-width: 480px) {
+  .trend-txns { display: none !important; }
+}

@@ -159,9 +159,6 @@ export function FiltersPanel({ filters, onChange, onClose, isDark }: Props) {
               <span className={"block text-sm font-medium " + (isDark ? "text-white/80" : "text-black/80")}>
                 Mayhem coins
               </span>
-              <span className={"block text-xs " + (isDark ? "text-white/40" : "text-black/40")}>
-                pump.fun Mayhem launches. Hidden by default.
-              </span>
             </span>
             <span className={"relative h-6 w-11 shrink-0 rounded-full transition-colors " + (cur.mayhem ? "bg-[#D4785A]" : isDark ? "bg-white/15" : "bg-black/15")}>
               <span className={"absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all " + (cur.mayhem ? "left-[1.375rem]" : "left-0.5")} />

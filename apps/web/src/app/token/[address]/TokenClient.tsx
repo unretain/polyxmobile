@@ -14,11 +14,14 @@ import {
   Copy,
   Globe,
   Twitter,
+  Star,
 } from "lucide-react";
 import { formatPercent, shortenAddress, cn } from "@/lib/utils";
 import { useTokenStore } from "@/stores/tokenStore";
 import { usePulseStore, getTrackedWallets, type OHLCV } from "@/stores/pulseStore";
 import { useThemeStore } from "@/stores/themeStore";
+import { useWatchlistStore, type WatchMeta } from "@/stores/watchlistStore";
+import { feel } from "@/lib/feel";
 import { MAJORS, MAJOR_RANGES, type MajorQuote, type MajorRange } from "@/lib/majors";
 
 // Dynamic imports for heavy chart components
@@ -327,6 +330,20 @@ function TradesTable({ trades, isLoading, symbol, isDark = true }: { trades: Tra
         </tbody>
       </table>
     </div>
+  );
+}
+
+function WatchStar({ mint, meta, className }: { mint: string; meta: WatchMeta; className: string }) {
+  const on = useWatchlistStore((s) => s.mints.includes(mint));
+  const toggle = useWatchlistStore((s) => s.toggle);
+  return (
+    <button
+      onClick={() => { toggle(mint, meta); feel(on ? "tap" : "success"); }}
+      aria-label={on ? "Remove from watchlist" : "Add to watchlist"}
+      className={className}
+    >
+      <Star className={`h-4 w-4 ${on ? "fill-[#D4785A] text-[#D4785A]" : ""}`} />
+    </button>
   );
 }
 
@@ -1198,6 +1215,9 @@ export default function TokenClient() {
               </>
             )}
           </div>
+          {token && (
+            <WatchStar mint={address} meta={{ symbol: token.symbol, name: token.name, logo }} className={iconBtn} />
+          )}
           {token?.website && (
             <a
               href={token.website.startsWith("http") ? token.website : `https://${token.website}`}

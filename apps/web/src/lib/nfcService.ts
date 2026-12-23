@@ -26,6 +26,28 @@ function decodeTextRecord(payload: number[]): string {
   return new TextDecoder().decode(textBytes);
 }
 
+/**
+ * Swallow events the plugin kept from an earlier session. It sends nfcStateChange
+ * (session ended) with retainUntilConsumed, so every finished session leaves one
+ * waiting, and the NEXT listener receives it the instant it attaches: the next scan
+ * or write "ended" before the sheet even opened. Same for any retained tag event.
+ */
+async function drainRetained(nfc: any): Promise<void> {
+  try {
+    const a = await nfc.addListener("nfcEvent", () => {});
+    const b = await nfc.addListener("nfcStateChange", () => {});
+    await new Promise((r) => setTimeout(r, 150));
+    await a.remove();
+    await b.remove();
+  } catch {
+    // best-effort
+  }
+}
+
+// A real tag or a real cancel can't happen this soon after the sheet opens (it alone
+// takes ~1s to appear); anything earlier is a replay.
+const REPLAY_WINDOW_MS = 800;
+
 // Check if NFC is available on this device
 export async function isNfcAvailable(): Promise<boolean> {
   if (!Capacitor.isNativePlatform()) {
@@ -58,18 +80,10 @@ export async function startNfcScan(
     // Clear any stale listeners first.
     await (CapacitorNfc as any).removeAllListeners();
 
-    // The native plugin emits nfcEvent with retainUntilConsumed, so a leftover
-    // event from a previous session (e.g. the wallet just written) gets REPLAYED
-    // onto the next listener the instant it attaches, which showed a phantom
-    // "read" of the last wallet on a fresh scan, before any tag was presented.
-    // Drain any retained event with a throwaway listener first...
-    try {
-      const drain = await CapacitorNfc.addListener("nfcEvent", () => {});
-      await new Promise((r) => setTimeout(r, 150));
-      await drain.remove();
-    } catch {
-      // ignore, drain is best-effort
-    }
+    // Leftover events from a previous session replay onto the next listener the
+    // instant it attaches (a phantom read of the last wallet, or an instant
+    // "cancelled"). Drain them first...
+    await drainRetained(CapacitorNfc);
 
     // Fire each result at most once, so a cancel/timeout can't race a real read.
     let settled = false;
@@ -79,7 +93,7 @@ export async function startNfcScan(
     // takes ~1s), but a retained replay fires within a few ms of attaching.
     const scanStartedAt = Date.now();
     const listener = await CapacitorNfc.addListener("nfcEvent", async (event: NfcEvent) => {
-      if (Date.now() - scanStartedAt < 800) return; // stale replay, drop it
+      if (Date.now() - scanStartedAt < REPLAY_WINDOW_MS) return; // stale replay, drop it
       if (settled) return;
       settled = true;
       try {
@@ -109,6 +123,7 @@ export async function startNfcScan(
     // UI hangs forever on the "Scanning…" spinner. Treat it as "scan ended" so the
     // caller can reset back to a usable screen.
     const stateListener = await CapacitorNfc.addListener("nfcStateChange", () => {
+      if (Date.now() - scanStartedAt < REPLAY_WINDOW_MS) return; // stale replay
       if (settled) return;
       settled = true;
       onError("Scan cancelled");
@@ -156,19 +171,40 @@ export async function writeNfcTag(
     const record = createTextRecord(JSON.stringify(payload));
 
     // Clear stale listeners so a leftover read-listener can't fire a false
-    // "no NDEF message" while we're writing.
+    // "no NDEF message" while we're writing, then drop any event a previous session
+    // left behind (a replayed tag event would try to write with no tag present).
     await (CapacitorNfc as any).removeAllListeners();
+    await drainRetained(CapacitorNfc);
+
+    // Report at most once: a write can't both succeed and be cancelled.
+    let settled = false;
+    const startedAt = Date.now();
+    const finish = async (ok: boolean, message = "") => {
+      if (settled) return;
+      settled = true;
+      if (ok) onSuccess(); else onError(message);
+      try { await CapacitorNfc.stopScanning(); } catch { /* already closed */ }
+    };
 
     // The tag must be discovered before it can be written to
     const listener = await CapacitorNfc.addListener("nfcEvent", async () => {
+      if (settled || Date.now() - startedAt < REPLAY_WINDOW_MS) return;
       try {
         await CapacitorNfc.write({ records: [record] });
-        onSuccess();
-        await CapacitorNfc.stopScanning();
+        await finish(true);
       } catch (err: any) {
         console.error("Error writing NFC tag:", err);
-        onError(err.message || "Failed to write to NFC tag");
+        const msg = String(err?.message || "");
+        await finish(false, /capacity/i.test(msg)
+          ? "This sticker is too small for a wallet. Use an NTAG215 or NTAG216 sticker."
+          : msg || "Failed to write to NFC tag");
       }
+    });
+
+    // Sheet cancelled or timed out: without this the screen spun forever.
+    const stateListener = await CapacitorNfc.addListener("nfcStateChange", () => {
+      if (Date.now() - startedAt < REPLAY_WINDOW_MS) return;
+      finish(false, "Write cancelled");
     });
 
     // NDEF session (needs only the NDEF entitlement, which is present). Keeps the
@@ -182,7 +218,8 @@ export async function writeNfcTag(
 
     return async () => {
       await listener.remove();
-      await CapacitorNfc.stopScanning();
+      await stateListener.remove();
+      try { await CapacitorNfc.stopScanning(); } catch { /* already closed */ }
     };
   } catch (error: any) {
     onError(error.message || "Failed to start NFC write session");

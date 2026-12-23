@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { ChevronRight, Activity } from "lucide-react";
+import { Activity } from "lucide-react";
 import { useThemeStore } from "@/stores/themeStore";
 import { usePulseStore, type PulseToken } from "@/stores/pulseStore";
 import { imgSrc } from "@/lib/imgSrc";
@@ -74,21 +74,17 @@ function formatMC(value: number): string {
   return `$${value.toFixed(0)}`;
 }
 
-function TrendingRow({ token, rank, isDark, onOpen }: {
-  token: PulseToken; rank: number; isDark: boolean; onOpen: () => void;
+export function TrendingRow({ token, isDark, onOpen }: {
+  token: PulseToken; isDark: boolean; onOpen: () => void;
 }) {
   const positive = (token.priceChange24h ?? 0) >= 0;
   return (
     <button
       onClick={onOpen}
-      className={`w-full flex items-center gap-3 px-3 md:px-4 py-3 rounded-xl text-left transition-colors ${
+      className={`w-full flex items-center gap-2.5 px-2.5 md:px-4 py-3 rounded-xl text-left transition-colors ${
         isDark ? 'hover:bg-white/5' : 'hover:bg-black/[0.04]'
       }`}
     >
-      <span className={`w-5 shrink-0 text-xs font-mono text-right ${isDark ? 'text-white/30' : 'text-black/30'}`}>
-        {rank}
-      </span>
-
       <div className={`relative h-9 w-9 shrink-0 overflow-hidden rounded-full ring-1 ${
         isDark ? 'bg-white/5 ring-white/10' : 'bg-black/5 ring-black/10'
       }`}>
@@ -105,19 +101,19 @@ function TrendingRow({ token, rank, isDark, onOpen }: {
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5">
-          <span className={`font-semibold text-sm truncate ${isDark ? 'text-white' : 'text-gray-900'}`}>{token.symbol}</span>
+          <span className={`font-semibold text-sm leading-tight break-all ${isDark ? 'text-white' : 'text-gray-900'}`}>{token.symbol}</span>
           {token.source === "polyx" && (
             <span className="shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold uppercase tracking-wide text-[#D4785A] bg-[#D4785A]/10">
               polyx
             </span>
           )}
-          <span className={`text-xs truncate hidden sm:inline ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{token.name}</span>
+          <span className={`trend-name text-xs leading-tight break-all hidden sm:inline ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{token.name}</span>
         </div>
         <div className={`text-xs ${isDark ? 'text-white/40' : 'text-gray-500'}`}>
           {timeAgo(token.createdAt)}
-          <span className="hidden md:inline"> · {token.txCount || 0} txns</span>
+          <span className="trend-txns hidden md:inline"> · {token.txCount || 0} txns</span>
           {typeof token.feesPaidSol === "number" && token.feesPaidSol > 0 && (
-            <span className="hidden md:inline"> · {token.feesPaidSol.toFixed(2)} ◎ fees</span>
+            <span className="trend-fees hidden md:inline"> · {token.feesPaidSol.toFixed(2)} ◎ fees</span>
           )}
         </div>
       </div>
@@ -127,16 +123,21 @@ function TrendingRow({ token, rank, isDark, onOpen }: {
         <div className={`text-sm font-mono ${isDark ? 'text-white/80' : 'text-gray-800'}`}>${formatNumber(token.volume24h || 0)}</div>
       </div>
 
-      <div className="w-20 text-right">
+      {/* Fixed widths so MC and % line up down the list, with a real gap between. */}
+      <div className="shrink-0 w-[76px] text-right">
         <div className={`text-[10px] uppercase ${isDark ? 'text-white/30' : 'text-black/30'}`}>MC</div>
-        <div className={`text-sm font-mono ${isDark ? 'text-white/80' : 'text-gray-800'}`}>{formatMC(token.marketCap || 0)}</div>
+        <div className={`text-sm font-mono tabular-nums ${isDark ? 'text-white/80' : 'text-gray-800'}`}>{formatMC(token.marketCap || 0)}</div>
       </div>
 
-      <div className={`w-16 text-right text-xs font-mono font-medium tabular-nums ${positive ? 'text-up' : 'text-down'}`}>
-        {positive ? '+' : ''}{(token.priceChange24h ?? 0).toFixed(1)}%
+      {/* Same two-line shape as MC (an empty label line on top), so the % sits on the
+          same baseline as the market cap instead of halfway between label and value. */}
+      <div className="shrink-0 w-[84px] ml-2 text-right">
+        <div className="text-[10px]" aria-hidden>&nbsp;</div>
+        <div className={`text-sm font-mono font-medium tabular-nums whitespace-nowrap ${positive ? 'text-up' : 'text-down'}`}>
+          {positive ? '+' : ''}{(token.priceChange24h ?? 0).toFixed(1)}%
+        </div>
       </div>
 
-      <ChevronRight className={`h-4 w-4 shrink-0 ${isDark ? 'text-white/20' : 'text-black/20'}`} />
     </button>
   );
 }
@@ -214,7 +215,7 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
       <div className={`rounded-2xl border overflow-hidden ${fill ? "flex-1 min-h-0 flex flex-col" : ""} ${
         isDark ? 'border-white/10 bg-white/[0.04]' : 'border-black/10 bg-white'
       }`}>
-        <div className={`${fill ? "flex-1 min-h-0" : heightClass} overflow-y-auto overscroll-contain p-1.5 space-y-0.5`}>
+        <div className={`${fill ? "flex-1 min-h-0" : heightClass} trend-list overflow-y-auto overscroll-contain p-1.5 space-y-0.5`}>
           {trending.length === 0 ? (
             <div className={`flex flex-col items-center justify-center h-full ${isDark ? 'text-white/40' : 'text-gray-400'}`}>
               <Activity className="h-8 w-8 mb-2 opacity-40" />
@@ -222,8 +223,8 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
               <span className={`mt-1 text-xs ${isDark ? 'text-white/25' : 'text-gray-300'}`}>≥ $10K MC · ≥ 0.5 ◎ fees per $10K MC</span>
             </div>
           ) : (
-            trending.map((t, i) => (
-              <TrendingRow key={t.address} token={t} rank={i + 1} isDark={isDark} onOpen={() => openToken(t.address)} />
+            trending.map((t) => (
+              <TrendingRow key={t.address} token={t} isDark={isDark} onOpen={() => openToken(t.address)} />
             ))
           )}
         </div>
