@@ -478,6 +478,9 @@ export async function getWalletDailyPnl(trader: string, days: number) {
 
   const book = new Map<string, { tok: number; cost: number }>();
   const byDay = new Map<string, { pnlSol: number; buys: number; sells: number; volumeSol: number }>();
+  // Running realized total after every sell that realized something: the line chart.
+  const points: { t: number; pnl: number }[] = rows.length ? [{ t: Number(rows[0].t), pnl: 0 }] : [];
+  let running = 0;
   for (const r of rows) {
     const day = new Date(Number(r.t)).toISOString().slice(0, 10);
     const d = byDay.get(day) || { pnlSol: 0, buys: 0, sells: 0, volumeSol: 0 };
@@ -494,7 +497,10 @@ export async function getWalletDailyPnl(trader: string, days: number) {
       const known = Math.min(tok, pos.tok);
       if (known > 0 && tok > 0) {
         const avg = pos.cost / pos.tok;
-        d.pnlSol += sol * (known / tok) - avg * known;
+        const realized = sol * (known / tok) - avg * known;
+        d.pnlSol += realized;
+        running += realized;
+        points.push({ t: Number(r.t), pnl: running });
         pos.cost -= avg * known;
         pos.tok -= known;
       }
@@ -503,9 +509,21 @@ export async function getWalletDailyPnl(trader: string, days: number) {
     byDay.set(day, d);
   }
 
+  // At most ~400 points: the last value in each time bucket, plus the very last.
+  const MAX = 400;
+  let line = points;
+  if (points.length > MAX) {
+    const t0 = points[0].t;
+    const span = points[points.length - 1].t - t0 || 1;
+    const buckets = new Map<number, { t: number; pnl: number }>();
+    for (const p of points) buckets.set(Math.min(MAX - 1, Math.floor(((p.t - t0) / span) * MAX)), p);
+    line = [points[0], ...[...buckets.values()].filter((p) => p !== points[0])];
+  }
+
   return {
     since: rows.length ? Number(rows[0].t) : null,
     trades: rows.length,
+    points: line,
     days: [...byDay.entries()].map(([day, v]) => ({ day, ...v })).sort((a, b) => a.day.localeCompare(b.day)),
   };
 }
