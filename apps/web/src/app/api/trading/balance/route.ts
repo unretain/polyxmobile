@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { MAJORS } from "@/lib/majors";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getJupiterService, SOL_MINT } from "@/lib/jupiter";
@@ -118,6 +119,8 @@ export async function GET(req: Request) {
       const priceUsd = prices.get(t.mint) || null;
       return {
         ...t,
+        // Name the majors (Wormhole ETH, cbBTC, JUP...) so pickers don't show a bare mint.
+        symbol: MAJORS.find((m) => m.address === t.mint)?.symbol,
         priceUsd,
         valueUsd: priceUsd ? t.uiBalance * priceUsd : null,
       };

@@ -50,7 +50,7 @@ async function price24hAgo(mint: string): Promise<number | null> {
   }
 }
 
-interface TokenInfo { symbol?: string; name?: string; logoUri?: string; price?: number }
+interface TokenInfo { symbol?: string; name?: string; logoUri?: string; price?: number; priceChange24h?: number | null; major?: boolean }
 
 async function tokenInfo(mint: string): Promise<TokenInfo> {
   try {
@@ -90,23 +90,29 @@ export function useWalletValue(address: string | null | undefined): WalletValue 
           amount: solAmt, valueUsd: solUsd, changePct: sol?.change24h ?? null,
         }];
 
-        const held = (bal.tokens || []).filter((t) => t.uiBalance > 0).slice(0, MAX_TOKENS);
-        const rows = await Promise.all(
-          held.map(async (t) => {
-            const [info, then] = await Promise.all([tokenInfo(t.mint), price24hAgo(t.mint)]);
-            return { t, info, now: Number(info.price) || 0, then };
-          })
-        );
         // The candles price every bar at TODAY's SOL rate, so a coin's USD price 24h
         // ago also has to come back through SOL's own move since then.
         const solThen = solPct > -100 ? 1 / (1 + solPct / 100) : 1;
-        for (const { t, info, now, then } of rows) {
+        const held = (bal.tokens || []).filter((t) => t.uiBalance > 0).slice(0, MAX_TOKENS);
+        const rows = await Promise.all(
+          held.map(async (t) => {
+            const info = await tokenInfo(t.mint);
+            const now = Number(info.price) || 0;
+            // Majors carry CoinGecko's own USD 24h change; pump coins need the candles.
+            if (info.major) {
+              const pct = typeof info.priceChange24h === "number" ? info.priceChange24h : null;
+              return { t, info, now, thenUsd: pct != null && pct > -100 ? now / (1 + pct / 100) : null };
+            }
+            const then = await price24hAgo(t.mint);
+            return { t, info, now, thenUsd: then && then > 0 ? then * solThen : null };
+          })
+        );
+        for (const { t, info, now, thenUsd } of rows) {
           const value = now > 0 ? t.uiBalance * now : 0;
           let pct: number | null = null;
           if (now > 0) {
             usd += value;
-            if (then && then > 0) {
-              const thenUsd = then * solThen;
+            if (thenUsd && thenUsd > 0) {
               change += t.uiBalance * (now - thenUsd);
               pct = (now / thenUsd - 1) * 100;
             }
