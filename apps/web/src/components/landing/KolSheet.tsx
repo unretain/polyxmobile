@@ -26,8 +26,8 @@ export interface Kol {
 export interface KolSpans { day?: Kol; week?: Kol; month?: Kol }
 
 interface PnlDay { day: string; pnlSol: number; buys: number; sells: number; volumeSol: number }
+interface PnlPoint { t: number; pnl: number }
 
-const DAYS = 30;
 const WEEK = ["S", "M", "T", "W", "T", "F", "S"];
 const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 
@@ -61,12 +61,12 @@ function XLogo({ className }: { className?: string }) {
 }
 
 /**
- * Running total of daily PnL as one clean line. Press and hold, then drag: a dot
- * rides the line with a light haptic on every day it passes, the same feel as the
- * token chart's line mode. Hovering scrubs on desktop.
+ * Running realized PnL as one clean line, a point after every sell, placed by time.
+ * Press and hold, then drag: a dot rides the line with a light haptic on every point
+ * it passes, the same feel as the token chart's line mode. Hovering scrubs on desktop.
  */
 function PnlLine({ points, onScrub, isDark }: {
-  points: { day: string; total: number }[];
+  points: PnlPoint[];
   onScrub: (i: number | null) => void;
   isDark: boolean;
 }) {
@@ -85,13 +85,15 @@ function PnlLine({ points, onScrub, isDark }: {
     return () => ro.disconnect();
   }, []);
 
-  const vals = points.map((p) => p.total);
+  const vals = points.map((p) => p.pnl);
+  const t0 = points[0]?.t ?? 0;
+  const tSpan = (points[points.length - 1]?.t ?? 0) - t0 || 1;
   const lo = Math.min(0, ...vals);
   const hi = Math.max(0, ...vals);
   const span = hi - lo || 1;
-  const x = (i: number) => (points.length < 2 ? w / 2 : (i / (points.length - 1)) * w);
+  const x = (i: number) => (points.length < 2 ? w / 2 : ((points[i].t - t0) / tSpan) * w);
   const y = (v: number) => PAD + (1 - (v - lo) / span) * (H - PAD * 2);
-  const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.total).toFixed(1)}`).join(" ");
+  const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.pnl).toFixed(1)}`).join(" ");
   const end = vals[vals.length - 1] ?? 0;
   const color = end >= 0 ? "#7FD39B" : "#EF8A80";
 
@@ -112,7 +114,12 @@ function PnlLine({ points, onScrub, isDark }: {
       const { points: pts, w: width, onScrub: cb } = live.current;
       if (!pts.length || !width) return;
       const r = el.getBoundingClientRect();
-      const i = Math.max(0, Math.min(pts.length - 1, Math.round(((clientX - r.left) / width) * (pts.length - 1))));
+      // Nearest point in time to the finger.
+      const first = pts[0].t;
+      const target = first + Math.max(0, Math.min(1, (clientX - r.left) / width)) * ((pts[pts.length - 1].t - first) || 1);
+      let lo = 0, hi = pts.length - 1;
+      while (lo < hi) { const mid = (lo + hi) >> 1; if (pts[mid].t < target) lo = mid + 1; else hi = mid; }
+      const i = lo > 0 && target - pts[lo - 1].t < pts[lo].t - target ? lo - 1 : lo;
       if (i !== last) { last = i; haptic("select"); setIdx(i); cb(i); }
     };
     const clearHold = () => { if (hold) { clearTimeout(hold); hold = null; } };
@@ -167,7 +174,7 @@ function PnlLine({ points, onScrub, isDark }: {
           {at && idx != null && (
             <>
               <line x1={x(idx)} x2={x(idx)} y1={0} y2={H} stroke={isDark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.14)"} />
-              <circle cx={x(idx)} cy={y(at.total)} r={6} fill="#D4785A" stroke={isDark ? "#111" : "#fff"} strokeWidth={2} />
+              <circle cx={x(idx)} cy={y(at.pnl)} r={6} fill="#D4785A" stroke={isDark ? "#111" : "#fff"} strokeWidth={2} />
             </>
           )}
           {!at && points.length > 0 && (
@@ -251,6 +258,7 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
 }) {
   const view = useWalletValue(kol.wallet);
   const [pnl, setPnl] = useState<PnlDay[] | null>(null);
+  const [points, setPoints] = useState<PnlPoint[]>([]);
   const [mode, setMode] = useState<"line" | "calendar">("line");
   const [scrub, setScrub] = useState<number | null>(null);
   const [selected, setSelected] = useState(() => isoDay(new Date()));
@@ -263,9 +271,14 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
   useEffect(() => {
     let alive = true;
     setPnl(null);
+    setPoints([]);
     fetch(`/api/pulse/wallet-pnl/${kol.wallet}?days=90`, { cache: "no-store" })
       .then((r) => r.json())
-      .then((j) => { if (alive) setPnl(Array.isArray(j?.days) ? j.days : []); })
+      .then((j) => {
+        if (!alive) return;
+        setPnl(Array.isArray(j?.days) ? j.days : []);
+        setPoints(Array.isArray(j?.points) ? j.points : []);
+      })
       .catch(() => { if (alive) setPnl([]); });
     return () => { alive = false; };
   }, [kol.wallet]);
@@ -279,22 +292,14 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
   }, [onClose]);
 
   const byDay = useMemo(() => new Map((pnl || []).map((d) => [d.day, d.pnlSol])), [pnl]);
-  // Running total over the last 30 days, one point per day.
-  const line = useMemo(() => {
-    const out: { day: string; total: number }[] = [];
-    const now = Date.now();
-    let total = 0;
-    for (let i = DAYS - 1; i >= 0; i--) {
-      const day = isoDay(new Date(now - i * 86_400_000));
-      total += byDay.get(day) || 0;
-      out.push({ day, total });
-    }
-    return out;
-  }, [byDay]);
-  // The day the header reads: the scrubbed point on the line, else the tapped calendar day.
-  const shownDay = mode === "line" ? (scrub != null ? line[scrub].day : line[line.length - 1].day) : selected;
-  const sel = (pnl || []).find((d) => d.day === shownDay);
-  const headline = mode === "line" ? (scrub != null ? line[scrub].total : line[line.length - 1].total) : sel?.pnlSol || 0;
+  const hasLine = points.length >= 2;
+  const at = hasLine ? points[scrub ?? points.length - 1] : null;
+  // What the header reads: the scrubbed (else latest) point on the line, or the tapped calendar day.
+  const sel = (pnl || []).find((d) => d.day === selected);
+  const header = mode === "line"
+    ? at ? `${label(isoDay(new Date(at.t)))} ${new Date(at.t).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}` : label(isoDay(new Date()))
+    : label(selected);
+  const headline = mode === "line" ? at?.pnl ?? 0 : sel?.pnlSol || 0;
 
   const muted = isDark ? "text-white/40" : "text-black/40";
   const card = `rounded-2xl border ${isDark ? "border-white/10 bg-white/[0.03]" : "border-black/10 bg-black/[0.02]"}`;
@@ -375,14 +380,13 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
         <div className={`mt-3 ${card} p-3`}>
           <div className="flex items-center justify-between mb-3">
             <div className="min-w-0">
-              <div className={`text-[10px] font-semibold uppercase tracking-wider ${muted}`}>{label(shownDay)}</div>
+              <div className={`text-[10px] font-semibold uppercase tracking-wider ${muted}`}>{header}</div>
               {pnl == null ? (
                 <div className={`mt-1 h-4 w-20 rounded ${isDark ? "bg-white/[0.06]" : "bg-black/[0.06]"}`} />
               ) : (
                 <div className="flex items-baseline gap-2">
                   <SolDelta n={headline} className="text-base font-mono font-semibold" icon="h-3.5 w-3.5" />
-                  {mode === "line" && sel && sel.pnlSol !== 0 && <SolDelta n={sel.pnlSol} className="text-[11px] font-mono" icon="h-2.5 w-2.5" />}
-                  {sel && <span className={`text-[11px] tabular-nums ${muted}`}>{sel.buys + sel.sells} txns</span>}
+                  {mode === "calendar" && sel && <span className={`text-[11px] tabular-nums ${muted}`}>{sel.buys + sel.sells} txns</span>}
                 </div>
               )}
             </div>
@@ -397,11 +401,19 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
           </div>
           {mode === "line" ? (
             <>
-              <PnlLine points={line} onScrub={setScrub} isDark={isDark} />
-              <div className={`mt-1.5 flex justify-between text-[10px] tabular-nums ${muted}`}>
-                <span>{label(line[0].day)}</span>
-                <span>{label(line[line.length - 1].day)}</span>
-              </div>
+              {hasLine ? (
+                <>
+                  <PnlLine points={points} onScrub={setScrub} isDark={isDark} />
+                  <div className={`mt-1.5 flex justify-between text-[10px] tabular-nums ${muted}`}>
+                    <span>{label(isoDay(new Date(points[0].t)))}</span>
+                    <span>{label(isoDay(new Date(points[points.length - 1].t)))}</span>
+                  </div>
+                </>
+              ) : (
+                <div className={`h-36 flex items-center justify-center text-xs ${muted}`}>
+                  {pnl == null ? "" : "No trades"}
+                </div>
+              )}
             </>
           ) : (
             <PnlCalendar byDay={byDay} month={month} setMonth={setMonth} selected={selected} onSelect={(d) => { setSelected(d); haptic("select"); }} isDark={isDark} />

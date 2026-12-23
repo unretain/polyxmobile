@@ -17,7 +17,11 @@ export async function GET(
   const days = Math.min(Math.max(parseInt(req.nextUrl.searchParams.get("days") || "") || 30, 1), 90);
   const feed = await feedFetch(`/api/feed/wallet-pnl/${address}?days=${days}`);
   return NextResponse.json(
-    { since: feed?.since ?? null, days: Array.isArray(feed?.days) ? feed.days : [] },
+    {
+      since: feed?.since ?? null,
+      days: Array.isArray(feed?.days) ? feed.days : [],
+      points: Array.isArray(feed?.points) ? feed.points : [],
+    },
     { headers: { "Cache-Control": "no-store" } }
   );
 }
