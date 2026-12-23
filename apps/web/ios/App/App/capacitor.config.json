@@ -19,6 +19,9 @@
 		}
 	},
 	"packageClassList": [
+		"InAppReviewPlugin",
+		"HapticsPlugin",
+		"PushNotificationsPlugin",
 		"SplashScreenPlugin",
 		"NfcPlugin"
 	]

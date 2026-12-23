@@ -29,6 +29,12 @@ fs.writeFileSync(
 const capCmd = process.argv.includes("--copy-only") ? "npx cap copy ios" : "npx cap sync ios";
 execSync(capCmd, { cwd: root, stdio: "inherit" });
 
+// cap sync on Windows writes Package.swift paths with backslashes, which break SPM on the Mac.
+const spm = path.join(root, "ios", "App", "CapApp-SPM", "Package.swift");
+if (fs.existsSync(spm)) {
+  fs.writeFileSync(spm, fs.readFileSync(spm, "utf8").replace(/path: "([^"]+)"/g, (_, p) => `path: "${p.split(String.fromCharCode(92)).join("/")}"`));
+}
+
 const forbidden = /privateKey|mnemonic|seed ?phrase|wallet\/vault|supabase/i;
 const bad = [];
 (function walk(dir) {
