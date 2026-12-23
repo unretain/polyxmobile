@@ -24,7 +24,7 @@ export function BalanceFigures({ view, isDark, size = "md" }: { view: WalletValu
   return (
     <div className="min-w-0">
       <div className={`${big} font-bold tracking-tight tabular-nums truncate`}>{money(view.usd)}</div>
-      <div className={`text-xs font-medium tabular-nums ${up ? "text-up" : "text-down"}`}>
+      <div className={`text-xs font-medium tabular-nums whitespace-nowrap ${up ? "text-up" : "text-down"}`}>
         {up ? "+" : "-"}{money(view.change)} ({up ? "+" : "-"}{Math.abs(pct).toFixed(2)}%)
         <span className={`ml-1.5 ${isDark ? "text-white/40" : "text-black/40"}`}>24h</span>
       </div>

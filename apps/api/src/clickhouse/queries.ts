@@ -440,6 +440,50 @@ export async function getTrades(mint: string, limit: number, solPrice: number) {
   }));
 }
 
+/**
+ * Top wallets by realized profit over the last `hours`. Per coin, profit is what
+ * the wallet sold for minus the cost of the share it sold (bought SOL × sold/bought
+ * tokens, capped at 1), so bags still held don't count as losses. Coins only sold in
+ * the window (no buy to price them against) are left out. High-frequency bots are
+ * dropped: they top any raw ranking and aren't traders anyone can follow.
+ */
+export async function getLeaderboard(hours: number, limit: number) {
+  const rows = await q<any>(
+    `SELECT trader,
+            sum(pnl) AS pnl_sol,
+            sum(bought) AS bought_sol,
+            sum(n) AS trades,
+            count() AS coins,
+            countIf(pnl > 0) AS wins
+     FROM (
+       SELECT trader, mint,
+              sumIf(sol_amount, is_buy = 1) AS bought,
+              sumIf(sol_amount, is_buy = 0) AS sold,
+              sumIf(token_amount, is_buy = 1) AS tb,
+              sumIf(token_amount, is_buy = 0) AS tsold,
+              count() AS n,
+              sold - bought * least(1, tsold / tb) AS pnl
+       FROM trades
+       WHERE ts > now() - INTERVAL {hours:UInt16} HOUR AND trader != ''
+       GROUP BY trader, mint
+       HAVING tb > 0
+     )
+     GROUP BY trader
+     HAVING trades >= 4 AND trades <= 2000 AND coins <= 200
+     ORDER BY pnl_sol DESC
+     LIMIT {limit:UInt32}`,
+    { hours, limit }
+  );
+  return rows.map((r) => ({
+    wallet: String(r.trader),
+    pnlSol: Number(r.pnl_sol),
+    boughtSol: Number(r.bought_sol),
+    trades: Number(r.trades),
+    coins: Number(r.coins),
+    wins: Number(r.wins),
+  }));
+}
+
 // All on-chain trades for a single wallet (across every token), oldest first, so
 // a client-side (mobile) wallet's portfolio/PnL can be reconstructed from the feed.
 export async function getWalletTrades(trader: string, limit: number) {

@@ -74,7 +74,7 @@ function formatMC(value: number): string {
   return `$${value.toFixed(0)}`;
 }
 
-function TrendingRow({ token, isDark, onOpen }: {
+export function TrendingRow({ token, isDark, onOpen }: {
   token: PulseToken; isDark: boolean; onOpen: () => void;
 }) {
   const positive = (token.priceChange24h ?? 0) >= 0;

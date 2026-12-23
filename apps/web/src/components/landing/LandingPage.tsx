@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, Star } from "lucide-react";
 import { MobileHeader } from "@/components/layout/MobileHeader";
 import { useThemeStore } from "@/stores/themeStore";
 import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
@@ -11,7 +11,12 @@ import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { TrendingList } from "@/components/trending/TrendingList";
 import { PolyxCoinPanel } from "@/components/landing/PolyxCoinPanel";
 import { WalletBalance } from "@/components/landing/WalletBalance";
-import { WalletPanel } from "@/components/landing/WalletPanel";
+import { WalletPanel, Label } from "@/components/landing/WalletPanel";
+import { WatchlistPanel } from "@/components/landing/WatchlistPanel";
+import { PerpsChart } from "@/components/landing/PerpsChart";
+import { PerpsList } from "@/components/landing/PerpsList";
+import { Leaderboard } from "@/components/landing/Leaderboard";
+import { usePerpMarkets } from "@/lib/hyperliquid";
 
 /**
  * The $POLYX tab (PolyxCoinPanel: "Launching soon", then the coin's chart and buy
@@ -186,9 +191,13 @@ export function LandingPage() {
   const router = useRouter();
   const { wallet, _hasHydrated } = useMobileWalletStore();
   const [isWalletOnboardingOpen, setIsWalletOnboardingOpen] = useState(false);
-  const [tab, setTab] = useState<"polyx" | "trending" | "majors">(SHOW_POLYX_TAB ? "polyx" : "trending");
+  const [tab, setTab] = useState<"polyx" | "trending" | "watchlist" | "majors">(SHOW_POLYX_TAB ? "polyx" : "trending");
   const wide = useIsWide();
   const sidePanel = wide && !!wallet?.publicKey;
+  // Perps (Hyperliquid) only exist in the wide layout; nothing is fetched on phones.
+  const perpMarkets = usePerpMarkets(sidePanel);
+  const [perpCoin, setPerpCoin] = useState("BTC");
+  const perpMarket = perpMarkets?.find((m) => m.coin === perpCoin) ?? null;
 
   // Auto-show wallet onboarding on first load if no wallet (after hydration)
   useEffect(() => {
@@ -230,7 +239,7 @@ export function LandingPage() {
             <div className={`flex items-center p-0.5 rounded-xl border ${
               isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
             }`}>
-              {(SHOW_POLYX_TAB ? (["polyx", "trending", "majors"] as const) : (["trending", "majors"] as const)).map((t) => (
+              {(SHOW_POLYX_TAB ? (["polyx", "trending", "watchlist", "majors"] as const) : (["trending", "watchlist", "majors"] as const)).map((t) => (
                 <button
                   key={t}
                   onClick={() => setTab(t)}
@@ -240,21 +249,35 @@ export function LandingPage() {
                       : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
                   }`}
                 >
-                  {t === "polyx" ? "$POLYX" : t === "trending" ? "Trending" : "Majors"}
+                  {t === "polyx" ? "$POLYX" : t === "trending" ? "Trending" : t === "watchlist" ? (
+                    <>
+                      <Star aria-label="Watchlist" className={`h-3.5 w-3.5 sm:hidden ${tab === t ? "fill-[#D4785A]" : ""}`} />
+                      <span className="hidden sm:inline">Watchlist</span>
+                    </>
+                  ) : "Majors"}
                 </button>
               ))}
             </div>
           </div>
 
-          <div className={`flex-1 flex flex-col ${tab !== "polyx" ? "min-h-0" : ""}`}>
+          <div className={`${sidePanel ? "flex-[1_1_0]" : "flex-1"} flex flex-col ${tab !== "polyx" ? "min-h-0" : ""}`}>
             {tab === "polyx" ? (
               <PolyxCoinPanel isDark={isDark} />
             ) : tab === "trending" ? (
               <TrendingList fill />
+            ) : tab === "watchlist" ? (
+              <WatchlistPanel isDark={isDark} onOpen={openToken} />
             ) : (
               <MajorsPanel isDark={isDark} onOpen={openToken} />
             )}
           </div>
+
+          {sidePanel && (
+            <div className="mt-4 flex-[1.15_1_0] min-h-[300px] flex flex-col">
+              <Label isDark={isDark}>Perps</Label>
+              <PerpsChart market={perpMarket} isDark={isDark} />
+            </div>
+          )}
 
           {/* New users: one quiet entry point */}
           {_hasHydrated && !wallet && (
@@ -267,7 +290,15 @@ export function LandingPage() {
           )}
         </section>
 
-        {sidePanel && <WalletPanel address={wallet!.publicKey} isDark={isDark} />}
+        {sidePanel && (
+          <WalletPanel address={wallet!.publicKey} isDark={isDark}>
+            <div>
+              <Label isDark={isDark}>Perps</Label>
+              <PerpsList markets={perpMarkets} selected={perpCoin} onSelect={setPerpCoin} isDark={isDark} />
+            </div>
+            <Leaderboard isDark={isDark} />
+          </WalletPanel>
+        )}
         </div>
       </main>
 

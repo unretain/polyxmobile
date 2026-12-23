@@ -2,7 +2,7 @@
 
 /**
  * Right-hand column on wide screens (iPad, desktop): the wallet with its actions,
- * what it holds, and the big three markets.
+ * what it holds, then whatever the page adds below (perps, leaderboard).
  */
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -15,16 +15,11 @@ import { OnrampModal } from "@/components/onramp/OnrampModal";
 import { imgSrc } from "@/lib/imgSrc";
 import { feel } from "@/lib/feel";
 
-interface Ticker { symbol: string; logo?: string; price: number | null; change24h: number | null }
-
 const fmtAmount = (n: number) =>
   n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M`
   : n >= 1_000 ? `${(n / 1_000).toFixed(1)}K`
   : n >= 1 ? n.toFixed(2)
   : n.toPrecision(3);
-
-const fmtPrice = (p: number) =>
-  p >= 1 ? `$${p.toLocaleString("en-US", { maximumFractionDigits: 2 })}` : `$${p.toPrecision(4)}`;
 
 function Pct({ v }: { v: number | null }) {
   if (v == null || !isFinite(v)) return <span className="text-xs font-mono tabular-nums opacity-0">0</span>;
@@ -36,7 +31,7 @@ function Pct({ v }: { v: number | null }) {
   );
 }
 
-function Label({ children, isDark }: { children: React.ReactNode; isDark: boolean }) {
+export function Label({ children, isDark }: { children: React.ReactNode; isDark: boolean }) {
   return (
     <div className={`px-1 mb-2 text-[10px] font-semibold uppercase tracking-wider ${isDark ? "text-white/40" : "text-black/40"}`}>
       {children}
@@ -44,32 +39,19 @@ function Label({ children, isDark }: { children: React.ReactNode; isDark: boolea
   );
 }
 
-export function WalletPanel({ address, isDark }: { address: string; isDark: boolean }) {
+export function WalletPanel({ address, isDark, children }: { address: string; isDark: boolean; children?: React.ReactNode }) {
   const router = useRouter();
   const view = useWalletValue(address);
   const [depositOpen, setDepositOpen] = useState(false);
   const [buyOpen, setBuyOpen] = useState(false);
   const [canBuy, setCanBuy] = useState(false);
   const [copied, setCopied] = useState(false);
-  const [tickers, setTickers] = useState<Ticker[]>([]);
 
   useEffect(() => {
     fetch("/api/onramp/moonpay")
       .then((r) => (r.ok ? r.json() : null))
       .then((j) => setCanBuy(!!j?.enabled))
       .catch(() => {});
-  }, []);
-
-  useEffect(() => {
-    let alive = true;
-    const load = () =>
-      fetch("/api/tickers")
-        .then((r) => r.json())
-        .then((d) => { if (alive && Array.isArray(d)) setTickers(d); })
-        .catch(() => {});
-    load();
-    const t = setInterval(load, 60_000);
-    return () => { alive = false; clearInterval(t); };
   }, []);
 
   const card = `rounded-2xl border ${isDark ? "border-white/10 bg-white/[0.04]" : "border-black/10 bg-white"}`;
@@ -96,10 +78,6 @@ export function WalletPanel({ address, isDark }: { address: string; isDark: bool
     if (h.mint === SOL_MINT) return;
     router.push(`/token/${h.mint}?source=pulse`);
   };
-
-  const markets = ["BTC", "ETH", "SOL"]
-    .map((s) => tickers.find((t) => t.symbol === s))
-    .filter((t): t is Ticker => !!t);
 
   return (
     <aside className="w-[280px] lg:w-[340px] shrink-0 min-h-0 overflow-y-auto overscroll-contain space-y-4 pb-1">
@@ -171,26 +149,7 @@ export function WalletPanel({ address, isDark }: { address: string; isDark: bool
         </div>
       </div>
 
-      {/* Markets */}
-      {markets.length > 0 && (
-        <div>
-          <Label isDark={isDark}>Markets</Label>
-          <div className={`${card} p-1.5`}>
-            {markets.map((t) => (
-              <div key={t.symbol} className="flex items-center gap-3 px-2.5 py-2.5">
-                <div className="relative h-7 w-7 shrink-0 overflow-hidden rounded-full">
-                  {t.logo && <Image src={t.logo} alt="" fill className="object-cover" unoptimized />}
-                </div>
-                <span className="flex-1 text-sm font-semibold">{t.symbol}</span>
-                <div className="text-right">
-                  <div className="text-sm font-mono tabular-nums">{t.price != null ? fmtPrice(t.price) : ""}</div>
-                  <Pct v={t.change24h} />
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      {children}
 
       <DepositSheet
         address={address}
