@@ -11,6 +11,7 @@ import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { TrendingList } from "@/components/trending/TrendingList";
 import { PolyxCoinPanel } from "@/components/landing/PolyxCoinPanel";
 import { WalletBalance } from "@/components/landing/WalletBalance";
+import { WalletPanel } from "@/components/landing/WalletPanel";
 
 /**
  * The $POLYX tab (PolyxCoinPanel: "Launching soon", then the coin's chart and buy
@@ -167,12 +168,27 @@ function MajorsPanel({ isDark, onOpen }: { isDark: boolean; onOpen: (address: st
   );
 }
 
+/** iPad and up: the wallet gets its own column next to the list. */
+function useIsWide() {
+  const [wide, setWide] = useState(false);
+  useEffect(() => {
+    const mq = window.matchMedia("(min-width: 768px)");
+    const on = () => setWide(mq.matches);
+    on();
+    mq.addEventListener("change", on);
+    return () => mq.removeEventListener("change", on);
+  }, []);
+  return wide;
+}
+
 export function LandingPage() {
   const { isDark } = useThemeStore();
   const router = useRouter();
   const { wallet, _hasHydrated } = useMobileWalletStore();
   const [isWalletOnboardingOpen, setIsWalletOnboardingOpen] = useState(false);
   const [tab, setTab] = useState<"polyx" | "trending" | "majors">(SHOW_POLYX_TAB ? "polyx" : "trending");
+  const wide = useIsWide();
+  const sidePanel = wide && !!wallet?.publicKey;
 
   // Auto-show wallet onboarding on first load if no wallet (after hydration)
   useEffect(() => {
@@ -196,11 +212,13 @@ export function LandingPage() {
 
       {/* One screen tall: the active panel stretches down to the footer. */}
       <main className="relative z-10 flex-1 min-h-0 overflow-y-auto flex flex-col pt-20 md:pt-24 pb-4 px-4 md:px-8">
-        <div className="max-w-3xl w-full mx-auto flex-1 min-h-0 flex flex-col">
+        <div className={`${sidePanel ? "max-w-6xl gap-4 flex-row" : "max-w-3xl flex-col"} w-full mx-auto flex-1 min-h-0 flex`}>
+        <section className="flex-1 min-w-0 min-h-0 flex flex-col">
           {/* Brand + tabs on one line */}
-          <div className="mb-4 px-1 flex items-center justify-between">
-            {/* The wallet's balance once there is one; the wordmark until then. */}
-            {wallet?.publicKey ? (
+          <div className={`mb-4 px-1 flex items-center ${sidePanel ? "justify-start" : "justify-between"}`}>
+            {/* The wallet's balance once there is one; the wordmark until then.
+                With the side panel the balance lives there instead. */}
+            {sidePanel ? null : wallet?.publicKey ? (
               <WalletBalance address={wallet.publicKey} isDark={isDark} />
             ) : (
               <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
@@ -247,12 +265,15 @@ export function LandingPage() {
               Create a wallet to start trading
             </button>
           )}
+        </section>
+
+        {sidePanel && <WalletPanel address={wallet!.publicKey} isDark={isDark} />}
         </div>
       </main>
 
       {/* Footer: one row. Ticker takes the slack and scrolls; links stay pinned right. */}
       <footer className={`relative z-10 border-t px-4 md:px-8 ${isDark ? 'border-white/5' : 'border-black/10'}`}>
-        <div className={`max-w-3xl mx-auto h-11 flex items-center gap-4 text-xs ${isDark ? 'text-white/40' : 'text-black/40'}`}>
+        <div className={`${sidePanel ? "max-w-6xl" : "max-w-3xl"} mx-auto h-11 flex items-center gap-4 text-xs ${isDark ? 'text-white/40' : 'text-black/40'}`}>
           <a
             href="https://x.com/solana"
             target="_blank"

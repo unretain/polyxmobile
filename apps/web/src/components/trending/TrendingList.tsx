@@ -107,13 +107,13 @@ function TrendingRow({ token, isDark, onOpen }: {
               polyx
             </span>
           )}
-          <span className={`text-xs leading-tight break-all hidden sm:inline ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{token.name}</span>
+          <span className={`trend-name text-xs leading-tight break-all hidden sm:inline ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{token.name}</span>
         </div>
         <div className={`text-xs ${isDark ? 'text-white/40' : 'text-gray-500'}`}>
           {timeAgo(token.createdAt)}
-          <span className="hidden md:inline"> · {token.txCount || 0} txns</span>
+          <span className="trend-txns hidden md:inline"> · {token.txCount || 0} txns</span>
           {typeof token.feesPaidSol === "number" && token.feesPaidSol > 0 && (
-            <span className="hidden md:inline"> · {token.feesPaidSol.toFixed(2)} ◎ fees</span>
+            <span className="trend-fees hidden md:inline"> · {token.feesPaidSol.toFixed(2)} ◎ fees</span>
           )}
         </div>
       </div>
@@ -215,7 +215,7 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
       <div className={`rounded-2xl border overflow-hidden ${fill ? "flex-1 min-h-0 flex flex-col" : ""} ${
         isDark ? 'border-white/10 bg-white/[0.04]' : 'border-black/10 bg-white'
       }`}>
-        <div className={`${fill ? "flex-1 min-h-0" : heightClass} overflow-y-auto overscroll-contain p-1.5 space-y-0.5`}>
+        <div className={`${fill ? "flex-1 min-h-0" : heightClass} trend-list overflow-y-auto overscroll-contain p-1.5 space-y-0.5`}>
           {trending.length === 0 ? (
             <div className={`flex flex-col items-center justify-center h-full ${isDark ? 'text-white/40' : 'text-gray-400'}`}>
               <Activity className="h-8 w-8 mb-2 opacity-40" />

@@ -17,6 +17,11 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const MIN_USD = 20;   // MoonPay rejects very small orders
 const MAX_USD = 10000;
 
+/** GET /api/onramp/moonpay -> { enabled }: whether card buying is switched on. */
+export async function GET() {
+  return NextResponse.json({ enabled: moonpayEnabled() });
+}
+
 /**
  * POST /api/onramp/moonpay -> { url, externalTransactionId }
  *
