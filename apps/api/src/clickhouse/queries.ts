@@ -36,6 +36,23 @@ export async function getPolyxLaunches(): Promise<string[]> {
 // ipfs:// URLs and still pointed at the API host. Most list rows come from here, so
 // that stale copy silently undid the fixes made in feed.ts.
 
+const CURVE_RESERVED_TOKEN_RAW = 1_000_000_000 * 1e6 - INITIAL_REAL_TOKEN_RAW;
+const CURVE_START_PRICE_SOL = 30 / 1_073_000_000;
+
+/**
+ * Liquidity in USD, matching the live feed. On the curve: the SOL it holds plus its
+ * tokens (tradable + the 206.9M kept for migration) at the current price. Migrated:
+ * the pool's SOL side, doubled. This used to be a hard 0 on every list row, which is
+ * why the stat never showed anything.
+ */
+function liquidityUsd(r: any, solPrice: number, graduated: boolean): number {
+  const realSol = Number(r.real_sol) || 0;
+  if (graduated) return realSol * 2 * solPrice;
+  const realTok = Number(r.real_tok) > 0 ? Number(r.real_tok) : INITIAL_REAL_TOKEN_RAW;
+  const price = Number(r.last_price_sol) > 0 ? Number(r.last_price_sol) : CURVE_START_PRICE_SOL;
+  return (realSol + ((realTok + CURVE_RESERVED_TOKEN_RAW) / 1e6) * price) * solPrice;
+}
+
 // USD fields are already computed in SQL; this just normalizes/labels the row.
 function shapePair(r: any, solPrice: number) {
   return {
@@ -51,7 +68,7 @@ function shapePair(r: any, solPrice: number) {
     price: Number(r.price) || 0,
     priceChange24h: Number(r.priceChange24h) || 0,
     volume24h: Number(r.volume24h) || 0,
-    liquidity: 0,
+    liquidity: liquidityUsd(r, solPrice, !!r.complete),
     marketCap: Number(r.marketCap) || 0,
     marketCapSol: Number(r.marketCapSol) || 0,
     migrationMc: MIGRATION_MC_SOL * solPrice,
@@ -107,6 +124,7 @@ async function activePairs(limit: number, solPrice: number, f: PairFilters = {})
        coalesce(lt.vol_sol, 0) * {sol:Float64} AS volume24h,
        coalesce(lt.tx, 0) AS txCount,
        coalesce(lt.fees_sol, 0) AS feesPaidSol,
+       lt.real_tok AS real_tok, lt.real_sol AS real_sol, lt.last_price_sol AS last_price_sol,
        if(lt.first_price_sol > 0, (lt.last_price_sol - lt.first_price_sol) / lt.first_price_sol * 100, 0) AS priceChange24h,
        greatest(0, least(100, (1 - coalesce(lt.real_tok, {init:Float64}) / {init:Float64}) * 100)) AS progress
      FROM (SELECT * FROM tokens FINAL WHERE created_at > now() - INTERVAL {maxAge:UInt16} DAY ORDER BY created_at DESC LIMIT {scan:UInt32}) t
@@ -142,6 +160,7 @@ export async function getGraduatingPairs(limit: number, solPrice: number, f: Pai
        lt.vol_sol * {sol:Float64} AS volume24h,
        lt.tx AS txCount,
        coalesce(lt.fees_sol, 0) AS feesPaidSol,
+       lt.real_tok AS real_tok, lt.real_sol AS real_sol, lt.last_price_sol AS last_price_sol,
        if(lt.first_price_sol > 0, (lt.last_price_sol - lt.first_price_sol) / lt.first_price_sol * 100, 0) AS priceChange24h,
        greatest(0, least(100, (1 - lt.real_tok / {init:Float64}) * 100)) AS progress
      FROM (${TRADE_AGG}) lt
@@ -187,7 +206,7 @@ const kw = (v?: string) =>
 
 /** SQL predicate + params for a filter set. Bounds are only emitted when present, so
  *  an empty filter object costs nothing. */
-export function filterSql(f: PairFilters, sol: number, opts: { feesExpr?: string } = {}) {
+export function filterSql(f: PairFilters, sol: number, opts: { feesExpr?: string; liqExpr?: string } = {}) {
   const parts: string[] = [];
   const p: Record<string, any> = {};
   const num = (key: string, expr: string, val: number | undefined, op: string) => {
@@ -196,7 +215,8 @@ export function filterSql(f: PairFilters, sol: number, opts: { feesExpr?: string
     p[key] = val;
   };
   // Curve value: real SOL + its token balance (reserves + 206.9M migration set-aside) at the last price.
-  const liq = `(coalesce(lt.real_sol, 0) + (coalesce(lt.real_tok, 0) + 206900000000000) / 1e6 * coalesce(lt.last_price_sol, 0)) * ${sol || 0}`;
+  // Migrated coins pass their own (pool SOL x2) so the filter matches the stat.
+  const liq = opts.liqExpr ?? `(coalesce(lt.real_sol, 0) + (coalesce(lt.real_tok, 0) + 206900000000000) / 1e6 * coalesce(lt.last_price_sol, 0)) * ${sol || 0}`;
   const vol = `coalesce(lt.vol_sol, 0) * ${sol || 0}`;
   const mc  = `coalesce(lt.mcap_sol, 0) * ${sol || 0}`;
   const curve = `greatest(0, least(100, (1 - coalesce(lt.real_tok, 0) / ${INITIAL_REAL_TOKEN_RAW}) * 100))`;
@@ -243,7 +263,7 @@ export interface GraduatedFilters {
  * is now wide (24h by default) and callers narrow it with filters instead.
  */
 export async function getGraduatedPairs(limit: number, solPrice: number, f: PairFilters = {}) {
-  const { where, params } = filterSql(f, solPrice, { feesExpr: "coalesce(gf.fees_post, 0)" });
+  const { where, params } = filterSql(f, solPrice, { feesExpr: "coalesce(gf.fees_post, 0)", liqExpr: `coalesce(lt.real_sol, 0) * 2 * ${solPrice || 0}` });
   const rows = await q<any>(
     `SELECT
        g.mint AS address, t.name AS name, t.symbol AS symbol, t.image AS logoUri, t.twitter AS twitter, t.telegram AS telegram, t.website AS website,
@@ -304,7 +324,7 @@ export async function getTokenData(mint: string, solPrice: number) {
        coalesce(lt.fees_sol, 0) AS feesPaidSol,
        coalesce(lt.buys, 0) AS buys,
        coalesce(lt.sells, 0) AS sells,
-       lt.real_tok AS real_tok,
+       lt.real_tok AS real_tok, lt.real_sol AS real_sol, lt.last_price_sol AS last_price_sol,
        if(lt.first_price_sol > 0, (lt.last_price_sol - lt.first_price_sol) / lt.first_price_sol * 100, 0) AS priceChange24h,
        (t.mint IN (SELECT mint FROM graduations)) AS complete
      FROM (SELECT * FROM tokens FINAL WHERE mint = {mint:String} LIMIT 1) t

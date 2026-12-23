@@ -93,7 +93,7 @@ export default function SettingsPage() {
             )}
           </div>
           <ChevronRight className={`h-4 w-4 ${subText}`} />
-        </Link>
+        </Link>
       </div>
 
       {/* Trading */}
@@ -131,7 +131,6 @@ export default function SettingsPage() {
         >
           {isDark ? <Moon className="h-4 w-4 text-[#D4785A]" /> : <Sun className="h-4 w-4 text-[#D4785A]" />}
           <span className={`text-sm ${rowText}`}>{isDark ? "Dark" : "Light"} theme</span>
-          <span className={`ml-auto text-xs ${subText}`}>Tap to switch</span>
         </button>
       </div>
 

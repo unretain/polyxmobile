@@ -10,6 +10,7 @@ import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { TrendingList } from "@/components/trending/TrendingList";
 import { PolyxCoinPanel } from "@/components/landing/PolyxCoinPanel";
+import { WalletBalance } from "@/components/landing/WalletBalance";
 
 /**
  * The $POLYX tab (PolyxCoinPanel: "Launching soon", then the coin's chart and buy
@@ -198,11 +199,16 @@ export function LandingPage() {
         <div className="max-w-3xl w-full mx-auto flex-1 min-h-0 flex flex-col">
           {/* Brand + tabs on one line */}
           <div className="mb-4 px-1 flex items-center justify-between">
-            <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
-              <span className={isDark ? 'text-white' : 'text-black'}>[poly</span>
-              <span className="text-[#D4785A]">x</span>
-              <span className={isDark ? 'text-white' : 'text-black'}>]</span>
-            </h1>
+            {/* The wallet's balance once there is one; the wordmark until then. */}
+            {wallet?.publicKey ? (
+              <WalletBalance address={wallet.publicKey} isDark={isDark} />
+            ) : (
+              <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
+                <span className={isDark ? 'text-white' : 'text-black'}>[poly</span>
+                <span className="text-[#D4785A]">x</span>
+                <span className={isDark ? 'text-white' : 'text-black'}>]</span>
+              </h1>
+            )}
             <div className={`flex items-center p-0.5 rounded-xl border ${
               isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
             }`}>
