@@ -1,13 +1,14 @@
 "use client";
 
-/** A KOL's wallet: balance, holdings, kolscan profit, and daily PnL as bars or a calendar. */
-import { useEffect, useMemo, useState } from "react";
+/** A KOL's wallet: balance, holdings, kolscan profit, and PnL as a line or a calendar. */
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import Image from "next/image";
 import Link from "next/link";
-import { BarChart3, CalendarDays, Check, ChevronLeft, ChevronRight, Copy, X } from "lucide-react";
+import { CalendarDays, ChartSpline, Check, ChevronLeft, ChevronRight, Copy, X } from "lucide-react";
 import { useWalletValue } from "@/lib/useWalletValue";
 import { BalanceFigures, money } from "./WalletBalance";
-import { feel } from "@/lib/feel";
+import { feel, haptic } from "@/lib/feel";
 import { Sol } from "@/components/ui/Sol";
 
 export { Sol };
@@ -59,33 +60,121 @@ function XLogo({ className }: { className?: string }) {
   );
 }
 
-function PnlBars({ days, selected, onSelect, isDark }: {
-  days: { day: string; pnl: number }[];
-  selected: string;
-  onSelect: (d: string) => void;
+/**
+ * Running total of daily PnL as one clean line. Press and hold, then drag: a dot
+ * rides the line with a light haptic on every day it passes, the same feel as the
+ * token chart's line mode. Hovering scrubs on desktop.
+ */
+function PnlLine({ points, onScrub, isDark }: {
+  points: { day: string; total: number }[];
+  onScrub: (i: number | null) => void;
   isDark: boolean;
 }) {
-  const max = Math.max(...days.map((d) => Math.abs(d.pnl)), 0.0001);
+  const ref = useRef<HTMLDivElement>(null);
+  const [w, setW] = useState(0);
+  const [idx, setIdx] = useState<number | null>(null);
+  const H = 144;
+  const PAD = 10;
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const ro = new ResizeObserver(() => setW(el.clientWidth));
+    ro.observe(el);
+    setW(el.clientWidth);
+    return () => ro.disconnect();
+  }, []);
+
+  const vals = points.map((p) => p.total);
+  const lo = Math.min(0, ...vals);
+  const hi = Math.max(0, ...vals);
+  const span = hi - lo || 1;
+  const x = (i: number) => (points.length < 2 ? w / 2 : (i / (points.length - 1)) * w);
+  const y = (v: number) => PAD + (1 - (v - lo) / span) * (H - PAD * 2);
+  const d = points.map((p, i) => `${i ? "L" : "M"}${x(i).toFixed(1)},${y(p.total).toFixed(1)}`).join(" ");
+  const end = vals[vals.length - 1] ?? 0;
+  const color = end >= 0 ? "#7FD39B" : "#EF8A80";
+
+  // Kept in refs so the listeners below are attached once.
+  const live = useRef({ points, w, onScrub });
+  live.current = { points, w, onScrub };
+
+  useEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const HOLD_MS = 160;
+    const SLOP_PX = 8;
+    let engaged = false;
+    let hold: ReturnType<typeof setTimeout> | null = null;
+    let sx = 0, sy = 0, last = -1;
+
+    const place = (clientX: number) => {
+      const { points: pts, w: width, onScrub: cb } = live.current;
+      if (!pts.length || !width) return;
+      const r = el.getBoundingClientRect();
+      const i = Math.max(0, Math.min(pts.length - 1, Math.round(((clientX - r.left) / width) * (pts.length - 1))));
+      if (i !== last) { last = i; haptic("select"); setIdx(i); cb(i); }
+    };
+    const clearHold = () => { if (hold) { clearTimeout(hold); hold = null; } };
+    const release = () => {
+      clearHold();
+      if (engaged) { engaged = false; last = -1; setIdx(null); live.current.onScrub(null); }
+    };
+    const onStart = (e: TouchEvent) => {
+      if (e.touches.length !== 1) { release(); return; }
+      sx = e.touches[0].clientX;
+      sy = e.touches[0].clientY;
+      clearHold();
+      hold = setTimeout(() => { hold = null; engaged = true; haptic("tap"); place(sx); }, HOLD_MS);
+    };
+    const onMove = (e: TouchEvent) => {
+      const t = e.touches[0];
+      if (!t) return;
+      if (engaged) { e.preventDefault(); place(t.clientX); return; }
+      if (hold && (Math.abs(t.clientX - sx) > SLOP_PX || Math.abs(t.clientY - sy) > SLOP_PX)) clearHold();
+    };
+    const hover = window.matchMedia?.("(hover: hover)").matches;
+    const onMouse = (e: MouseEvent) => { engaged = true; place(e.clientX); };
+
+    el.addEventListener("touchstart", onStart, { passive: true });
+    el.addEventListener("touchmove", onMove, { passive: false });
+    el.addEventListener("touchend", release);
+    el.addEventListener("touchcancel", release);
+    if (hover) { el.addEventListener("mousemove", onMouse); el.addEventListener("mouseleave", release); }
+    return () => {
+      clearHold();
+      el.removeEventListener("touchstart", onStart);
+      el.removeEventListener("touchmove", onMove);
+      el.removeEventListener("touchend", release);
+      el.removeEventListener("touchcancel", release);
+      el.removeEventListener("mousemove", onMouse);
+      el.removeEventListener("mouseleave", release);
+    };
+  }, []);
+
+  const at = idx != null ? points[idx] : null;
   return (
-    <div className="relative h-36">
-      <div className={`absolute left-0 right-0 top-1/2 border-t ${isDark ? "border-white/10" : "border-black/10"}`} />
-      <div className="absolute inset-0 flex items-stretch gap-[3px]">
-        {days.map((d) => {
-          const h = (Math.abs(d.pnl) / max) * 50;
-          const on = d.day === selected;
-          return (
-            <button key={d.day} onClick={() => onSelect(d.day)} className="relative flex-1 min-w-0" aria-label={label(d.day)}>
-              {on && <div className={`absolute inset-0 rounded ${isDark ? "bg-white/[0.06]" : "bg-black/[0.05]"}`} />}
-              {d.pnl !== 0 && (
-                <div
-                  className={`absolute left-0 right-0 rounded-sm ${d.pnl > 0 ? "bg-up" : "bg-down"} ${on ? "" : "opacity-80"}`}
-                  style={d.pnl > 0 ? { bottom: "50%", height: `${Math.max(h, 1.5)}%` } : { top: "50%", height: `${Math.max(h, 1.5)}%` }}
-                />
-              )}
-            </button>
-          );
-        })}
-      </div>
+    <div
+      ref={ref}
+      className="relative select-none"
+      style={{ height: H, WebkitTouchCallout: "none" }}
+      onContextMenu={(e) => e.preventDefault()}
+    >
+      {w > 0 && (
+        <svg width={w} height={H} className="absolute inset-0 overflow-visible">
+          <line x1={0} x2={w} y1={y(0)} y2={y(0)} stroke={isDark ? "rgba(255,255,255,0.10)" : "rgba(0,0,0,0.10)"} strokeDasharray="3 4" />
+          <path d={d} fill="none" stroke={color} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+          {at && idx != null && (
+            <>
+              <line x1={x(idx)} x2={x(idx)} y1={0} y2={H} stroke={isDark ? "rgba(255,255,255,0.16)" : "rgba(0,0,0,0.14)"} />
+              <circle cx={x(idx)} cy={y(at.total)} r={6} fill="#D4785A" stroke={isDark ? "#111" : "#fff"} strokeWidth={2} />
+            </>
+          )}
+          {!at && points.length > 0 && (
+            <circle cx={x(points.length - 1)} cy={y(end)} r={3.5} fill={color} />
+          )}
+        </svg>
+      )}
     </div>
   );
 }
@@ -162,7 +251,8 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
 }) {
   const view = useWalletValue(kol.wallet);
   const [pnl, setPnl] = useState<PnlDay[] | null>(null);
-  const [mode, setMode] = useState<"bars" | "calendar">("bars");
+  const [mode, setMode] = useState<"line" | "calendar">("line");
+  const [scrub, setScrub] = useState<number | null>(null);
   const [selected, setSelected] = useState(() => isoDay(new Date()));
   const [month, setMonth] = useState(() => {
     const n = new Date();
@@ -189,16 +279,22 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
   }, [onClose]);
 
   const byDay = useMemo(() => new Map((pnl || []).map((d) => [d.day, d.pnlSol])), [pnl]);
-  const bars = useMemo(() => {
-    const out: { day: string; pnl: number }[] = [];
+  // Running total over the last 30 days, one point per day.
+  const line = useMemo(() => {
+    const out: { day: string; total: number }[] = [];
     const now = Date.now();
+    let total = 0;
     for (let i = DAYS - 1; i >= 0; i--) {
       const day = isoDay(new Date(now - i * 86_400_000));
-      out.push({ day, pnl: byDay.get(day) || 0 });
+      total += byDay.get(day) || 0;
+      out.push({ day, total });
     }
     return out;
   }, [byDay]);
-  const sel = (pnl || []).find((d) => d.day === selected);
+  // The day the header reads: the scrubbed point on the line, else the tapped calendar day.
+  const shownDay = mode === "line" ? (scrub != null ? line[scrub].day : line[line.length - 1].day) : selected;
+  const sel = (pnl || []).find((d) => d.day === shownDay);
+  const headline = mode === "line" ? (scrub != null ? line[scrub].total : line[line.length - 1].total) : sel?.pnlSol || 0;
 
   const muted = isDark ? "text-white/40" : "text-black/40";
   const card = `rounded-2xl border ${isDark ? "border-white/10 bg-white/[0.03]" : "border-black/10 bg-black/[0.02]"}`;
@@ -220,7 +316,8 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
     { id: "month", label: "30D", k: spans.month },
   ];
 
-  return (
+  // Portaled to <body>: inside the page it sat under the footer's stacking layer.
+  return createPortal(
     <div className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center sm:p-4">
       <div className={`absolute inset-0 backdrop-blur-sm ${isDark ? "bg-black/60" : "bg-black/40"}`} onClick={onClose} />
       <div className={`relative w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border p-5 ${isDark ? "bg-[#111] border-white/10 text-white" : "bg-white border-black/10 text-black"}`}>
@@ -278,35 +375,36 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
         <div className={`mt-3 ${card} p-3`}>
           <div className="flex items-center justify-between mb-3">
             <div className="min-w-0">
-              <div className={`text-[10px] font-semibold uppercase tracking-wider ${muted}`}>{label(selected)}</div>
+              <div className={`text-[10px] font-semibold uppercase tracking-wider ${muted}`}>{label(shownDay)}</div>
               {pnl == null ? (
                 <div className={`mt-1 h-4 w-20 rounded ${isDark ? "bg-white/[0.06]" : "bg-black/[0.06]"}`} />
               ) : (
                 <div className="flex items-baseline gap-2">
-                  <SolDelta n={sel?.pnlSol || 0} className="text-base font-mono font-semibold" icon="h-3.5 w-3.5" />
+                  <SolDelta n={headline} className="text-base font-mono font-semibold" icon="h-3.5 w-3.5" />
+                  {mode === "line" && sel && sel.pnlSol !== 0 && <SolDelta n={sel.pnlSol} className="text-[11px] font-mono" icon="h-2.5 w-2.5" />}
                   {sel && <span className={`text-[11px] tabular-nums ${muted}`}>{sel.buys + sel.sells} txns</span>}
                 </div>
               )}
             </div>
             <div className={`flex items-center p-0.5 rounded-lg border ${isDark ? "bg-white/5 border-white/10" : "bg-black/5 border-black/10"}`}>
-              <button className={toggle(mode === "bars")} onClick={() => setMode("bars")} aria-label="Chart">
-                <BarChart3 className="h-4 w-4" />
+              <button className={toggle(mode === "line")} onClick={() => { setMode("line"); feel("tap"); }} aria-label="Chart">
+                <ChartSpline className="h-4 w-4" />
               </button>
-              <button className={toggle(mode === "calendar")} onClick={() => setMode("calendar")} aria-label="Calendar">
+              <button className={toggle(mode === "calendar")} onClick={() => { setMode("calendar"); setScrub(null); feel("tap"); }} aria-label="Calendar">
                 <CalendarDays className="h-4 w-4" />
               </button>
             </div>
           </div>
-          {mode === "bars" ? (
+          {mode === "line" ? (
             <>
-              <PnlBars days={bars} selected={selected} onSelect={setSelected} isDark={isDark} />
+              <PnlLine points={line} onScrub={setScrub} isDark={isDark} />
               <div className={`mt-1.5 flex justify-between text-[10px] tabular-nums ${muted}`}>
-                <span>{label(bars[0].day)}</span>
-                <span>{label(bars[bars.length - 1].day)}</span>
+                <span>{label(line[0].day)}</span>
+                <span>{label(line[line.length - 1].day)}</span>
               </div>
             </>
           ) : (
-            <PnlCalendar byDay={byDay} month={month} setMonth={setMonth} selected={selected} onSelect={setSelected} isDark={isDark} />
+            <PnlCalendar byDay={byDay} month={month} setMonth={setMonth} selected={selected} onSelect={(d) => { setSelected(d); haptic("select"); }} isDark={isDark} />
           )}
         </div>
 
@@ -342,6 +440,7 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
           </div>
         )}
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

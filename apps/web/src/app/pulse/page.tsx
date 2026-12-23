@@ -17,6 +17,8 @@ import { useThemeStore } from "@/stores/themeStore";
 import { formatNumber, formatPercent, shortenAddress, cn } from "@/lib/utils";
 import { usePulseStore, type PulseToken } from "@/stores/pulseStore";
 import { polyxTax, polyxTaxTitle, bpsPct } from "@/lib/polyxTax";
+import { useKolBuys, type KolBuy } from "@/lib/useKolBuys";
+import { KolBubbles } from "@/components/pulse/KolBubbles";
 
 // Pump.fun tokens have 1 billion supply
 const PUMP_FUN_SUPPLY = 1_000_000_000;
@@ -59,9 +61,11 @@ interface TokenRowProps {
   isDark: boolean;
   /** SOL to spend when the lightning button is clicked; set per column. */
   buyAmount?: number;
+  /** KOLs who bought this coin, newest first (absent when KOL bubbles are off). */
+  kols?: KolBuy[];
 }
 
-function TokenRow({ token, showProgress = false, isDark, buyAmount = 0 }: TokenRowProps) {
+function TokenRow({ token, showProgress = false, isDark, buyAmount = 0, kols }: TokenRowProps) {
   const progress = getBondingProgress(token);
   const tax = polyxTax(token);
   const isPositive = token.priceChange24h >= 0;
@@ -151,7 +155,7 @@ function TokenRow({ token, showProgress = false, isDark, buyAmount = 0 }: TokenR
           )}
           <span className={`text-xs truncate max-w-[80px] ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{token.name}</span>
         </div>
-        <div className={`flex items-center gap-2 text-xs ${isDark ? 'text-white/40' : 'text-gray-500'}`}>
+        <div className={`flex items-center gap-2 text-xs whitespace-nowrap overflow-hidden ${isDark ? 'text-white/40' : 'text-gray-500'}`}>
           <SocialIcons
             twitter={token.twitter}
             telegram={token.telegram}
@@ -168,11 +172,16 @@ function TokenRow({ token, showProgress = false, isDark, buyAmount = 0 }: TokenR
             </>
           )}
         </div>
+        {kols && kols.length > 0 && (
+          <div className={`mt-1 flex text-[11px] ${isDark ? 'text-white/40' : 'text-gray-500'}`}>
+            <KolBubbles buys={kols} isDark={isDark} />
+          </div>
+        )}
       </div>
 
       {/* Price Change - shows % gain from pump.fun starting MC (~$4K) */}
       <div className={cn(
-        "text-xs font-mono font-medium tabular-nums",
+        "shrink-0 pl-1 text-xs font-mono font-medium tabular-nums",
         isPositive ? "text-up" : "text-down"
       )}>
         {formatPercent(token.priceChange24h)}
@@ -223,9 +232,11 @@ interface TokenColumnProps {
   buyAmount?: number;
   onBuyAmountChange?: (v: number) => void;
   colKey: PulseColumnKey;
+  /** KOL buys by mint; absent when this column's KOL bubbles are off. */
+  kolBuys?: Record<string, KolBuy[]>;
 }
 
-function TokenColumn({ title, subtitle, tokens, emptyMessage, showProgress, isDark, buyAmount, onBuyAmountChange, colKey }: TokenColumnProps) {
+function TokenColumn({ title, subtitle, tokens, emptyMessage, showProgress, isDark, buyAmount, onBuyAmountChange, colKey, kolBuys }: TokenColumnProps) {
   const setHovered = usePulsePauseStore((s) => s.setHovered);
   const paused = useColumnPaused(colKey);
 
@@ -309,6 +320,7 @@ function TokenColumn({ title, subtitle, tokens, emptyMessage, showProgress, isDa
               showProgress={showProgress}
               isDark={isDark}
               buyAmount={buyAmount}
+              kols={kolBuys?.[token.address]}
             />
           ))
         )}
@@ -499,6 +511,7 @@ export default function PulsePage() {
 
   // Each column freezes itself while you point at it, see TokenColumn.
   const shownNew = liveNew, shownFinal = liveFinal, shownMigrated = liveMigrated;
+  const kolBuys = useKolBuys(filters.new.kols || filters.final.kols || filters.migrated.kols);
   const totalTokens = shownNew.length + shownFinal.length + shownMigrated.length;
 
   return (
@@ -585,6 +598,7 @@ export default function PulsePage() {
           buyAmount={buyAmounts.new}
           onBuyAmountChange={(v) => setBuyAmount("new", v)}
           colKey="new"
+          kolBuys={filters.new.kols ? kolBuys : undefined}
         />
 
         {/* Column 2: Final Stretch */}
@@ -598,6 +612,7 @@ export default function PulsePage() {
           buyAmount={buyAmounts.final}
           onBuyAmountChange={(v) => setBuyAmount("final", v)}
           colKey="final"
+          kolBuys={filters.final.kols ? kolBuys : undefined}
         />
 
         {/* Column 3: Migrated */}
@@ -610,6 +625,7 @@ export default function PulsePage() {
           buyAmount={buyAmounts.migrated}
           onBuyAmountChange={(v) => setBuyAmount("migrated", v)}
           colKey="migrated"
+          kolBuys={filters.migrated.kols ? kolBuys : undefined}
         />
       </div>
 

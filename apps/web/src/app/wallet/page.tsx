@@ -277,7 +277,7 @@ export default function WalletPage() {
               <option value={SOL_MINT}>SOL ({balance?.sol.uiBalance.toFixed(4) || 0})</option>
               {balance?.tokens.map((token) => (
                 <option key={token.mint} value={token.mint}>
-                  {token.symbol || token.mint.slice(0, 8)}... ({token.uiBalance.toFixed(4)})
+                  {token.symbol || `${token.mint.slice(0, 4)}…${token.mint.slice(-4)}`} ({token.uiBalance.toFixed(4)})
                 </option>
               ))}
             </select>

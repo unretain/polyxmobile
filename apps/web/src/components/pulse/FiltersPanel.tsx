@@ -149,21 +149,27 @@ export function FiltersPanel({ filters, onChange, onClose, isDark }: Props) {
           </div>
 
           {/* Mayhem launches are a different kind of coin (Token-2022 mint, 2B
-              supply), so they are opt-in rather than mixed into every list. */}
-          <button
-            type="button"
-            onClick={() => setField("mayhem", !cur.mayhem)}
-            className={"flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors " + (isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5")}
-          >
-            <span className="flex-1">
-              <span className={"block text-sm font-medium " + (isDark ? "text-white/80" : "text-black/80")}>
-                Mayhem coins
-              </span>
-            </span>
-            <span className={"relative h-6 w-11 shrink-0 rounded-full transition-colors " + (cur.mayhem ? "bg-[#D4785A]" : isDark ? "bg-white/15" : "bg-black/15")}>
-              <span className={"absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all " + (cur.mayhem ? "left-[1.375rem]" : "left-0.5")} />
-            </span>
-          </button>
+              supply), so they are opt-in rather than mixed into every list.
+              KOL bubbles are on unless switched off. */}
+          <div className="space-y-2">
+            {([["mayhem", "Mayhem coins"], ["kols", "KOL bubbles"]] as const).map(([key, text]) => (
+              <button
+                key={key}
+                type="button"
+                onClick={() => setField(key, !cur[key])}
+                className={"flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors " + (isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5")}
+              >
+                <span className="flex-1">
+                  <span className={"block text-sm font-medium " + (isDark ? "text-white/80" : "text-black/80")}>
+                    {text}
+                  </span>
+                </span>
+                <span className={"relative h-6 w-11 shrink-0 rounded-full transition-colors " + (cur[key] ? "bg-[#D4785A]" : isDark ? "bg-white/15" : "bg-black/15")}>
+                  <span className={"absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all " + (cur[key] ? "left-[1.375rem]" : "left-0.5")} />
+                </span>
+              </button>
+            ))}
+          </div>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-x-3 gap-y-4">
             {FIELDS.map((f) => {

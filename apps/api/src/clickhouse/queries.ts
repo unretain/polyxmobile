@@ -510,6 +510,26 @@ export async function getWalletDailyPnl(trader: string, days: number) {
   };
 }
 
+/**
+ * Which of `wallets` bought which coins in the last `hours`: one row per
+ * (coin, wallet) with the first buy's time and the SOL put in. Powers the KOL
+ * bubbles on pulse. There is no index on trader, so this scans the window
+ * (~1 s for 24h); callers share one copy.
+ */
+export async function getWalletBuys(wallets: string[], hours: number) {
+  if (!wallets.length) return [];
+  const rows = await q<any>(
+    `SELECT mint, trader, toUnixTimestamp64Milli(min(ts)) AS first, sum(sol_amount) AS sol
+     FROM trades
+     WHERE ts > now() - INTERVAL {hours:UInt16} HOUR AND is_buy AND trader IN {wallets:Array(String)}
+     GROUP BY mint, trader
+     ORDER BY first DESC
+     LIMIT 5000`,
+    { wallets, hours }
+  );
+  return rows.map((r) => ({ mint: r.mint as string, wallet: r.trader as string, at: Number(r.first), sol: Number(r.sol) || 0 }));
+}
+
 /** Coins we stored without an image but WITH a metadata uri — i.e. ones whose logo
  *  never got resolved (or resolved after the coin fell out of memory, so nothing
  *  wrote it back). Fed to the image backfill sweep. */

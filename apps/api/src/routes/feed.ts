@@ -329,6 +329,24 @@ feedRoutes.get("/wallet-pnl/:address", async (req, res) => {
   }
 });
 
+// POST /api/feed/wallet-buys {wallets: string[], hours?: number} — first buy and SOL
+// in per (coin, wallet) over the window. The web side sends the KOL list.
+feedRoutes.post("/wallet-buys", async (req, res) => {
+  const raw: unknown = req.body?.wallets;
+  const wallets = Array.isArray(raw)
+    ? [...new Set(raw.filter((w): w is string => typeof w === "string" && /^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(w)))].sort().slice(0, 500)
+    : [];
+  const hours = Math.min(Math.max(parseInt(String(req.body?.hours)) || 24, 1), 48);
+  if (!wallets.length || !clickhouseEnabled()) return res.json({ data: [] });
+  try {
+    const data = await memo(`f:wbuys:${hours}:${wallets.join(",")}`, 15_000, () => ch.getWalletBuys(wallets, hours));
+    res.json({ data });
+  } catch (e) {
+    console.error("[feed] wallet-buys:", (e as Error).message);
+    res.status(500).json({ error: "Failed to fetch wallet buys" });
+  }
+});
+
 // GET /api/feed/wallet-trades/:address — every on-chain trade for a wallet, from
 // the durable feed. Powers the portfolio/PnL for client-side (mobile) wallets,
 // whose trades never touch the custodial Postgres.
