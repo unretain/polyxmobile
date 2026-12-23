@@ -81,7 +81,7 @@ function TrendingRow({ token, isDark, onOpen }: {
   return (
     <button
       onClick={onOpen}
-      className={`w-full flex items-center gap-3 px-3 md:px-4 py-3 rounded-xl text-left transition-colors ${
+      className={`w-full flex items-center gap-2.5 px-2.5 md:px-4 py-3 rounded-xl text-left transition-colors ${
         isDark ? 'hover:bg-white/5' : 'hover:bg-black/[0.04]'
       }`}
     >
@@ -123,12 +123,12 @@ function TrendingRow({ token, isDark, onOpen }: {
         <div className={`text-sm font-mono ${isDark ? 'text-white/80' : 'text-gray-800'}`}>${formatNumber(token.volume24h || 0)}</div>
       </div>
 
-      <div className="w-20 text-right">
+      <div className="shrink-0 text-right">
         <div className={`text-[10px] uppercase ${isDark ? 'text-white/30' : 'text-black/30'}`}>MC</div>
         <div className={`text-sm font-mono ${isDark ? 'text-white/80' : 'text-gray-800'}`}>{formatMC(token.marketCap || 0)}</div>
       </div>
 
-      <div className={`w-16 text-right text-xs font-mono font-medium tabular-nums ${positive ? 'text-up' : 'text-down'}`}>
+      <div className={`shrink-0 min-w-[56px] text-right text-xs font-mono font-medium tabular-nums whitespace-nowrap ${positive ? 'text-up' : 'text-down'}`}>
         {positive ? '+' : ''}{(token.priceChange24h ?? 0).toFixed(1)}%
       </div>
 
