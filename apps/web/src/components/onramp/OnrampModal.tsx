@@ -8,7 +8,6 @@ import {
   Loader2,
   CheckCircle2,
   ExternalLink,
-  ShieldCheck,
 } from "lucide-react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
@@ -158,7 +157,7 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
     : status === "waitingAuthorization" ? "Waiting on your bank to authorize"
     : status === "waitingPayment" ? "Waiting for payment"
     : status === "failed" ? "Payment failed"
-    : "Waiting for MoonPay";
+    : "Waiting for payment";
 
   return (
     <div className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center sm:p-4">
@@ -236,9 +235,6 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
               <div>
                 <p className={`font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>
                   {statusLine}
-                </p>
-                <p className={`mt-1 text-sm ${isDark ? "text-white/50" : "text-gray-500"}`}>
-                  Finish checkout in the MoonPay tab. This updates on its own.
                 </p>
               </div>
 
@@ -330,14 +326,6 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
                 </div>
               </div>
 
-              <div className={cn("flex items-start gap-2 text-xs px-3 py-2 rounded-xl border", isDark ? "border-white/10 text-white/40 bg-white/5" : "border-gray-200 text-gray-500 bg-gray-50")}>
-                <ShieldCheck className="h-4 w-4 shrink-0 text-[#D4785A]" />
-                <span>
-                  MoonPay is the regulated provider and shows its exact price and fees before you pay.
-                  Card, Apple Pay and Google Pay. USDC goes straight to your Polyx wallet.
-                </span>
-              </div>
-
               {error && (
                 <div className="text-sm text-down bg-down/10 border border-down/20 rounded-xl px-3 py-2">
                   {error}
@@ -356,7 +344,7 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
                 {isCreating ? (
                   <>
                     <Loader2 className="h-4 w-4 animate-spin" />
-                    Opening MoonPay
+                    Opening checkout
                   </>
                 ) : (
                   <>
