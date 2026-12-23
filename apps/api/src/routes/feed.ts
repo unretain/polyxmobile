@@ -313,6 +313,22 @@ feedRoutes.get("/polyx-trades/:address", (req, res) => {
   res.json({ data: getPolyxTradesFor(address) });
 });
 
+// GET /api/feed/wallet-pnl/:address?days=30 — daily realized profit (SOL), UTC days.
+feedRoutes.get("/wallet-pnl/:address", async (req, res) => {
+  const address = req.params.address;
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) return res.status(400).json({ error: "Invalid address" });
+  const days = Math.min(Math.max(parseInt(String(req.query.days)) || 30, 1), 90);
+  if (!clickhouseEnabled()) return res.json({ since: null, trades: 0, days: [] });
+  try {
+    // One wallet's trades scan the whole window (~1 s); share it for a minute.
+    const data = await memo(`f:wpnl:${address}:${days}`, 60_000, () => ch.getWalletDailyPnl(address, days));
+    res.json(data);
+  } catch (e) {
+    console.error("[feed] wallet-pnl:", (e as Error).message);
+    res.status(500).json({ error: "Failed to fetch wallet pnl" });
+  }
+});
+
 // GET /api/feed/wallet-trades/:address — every on-chain trade for a wallet, from
 // the durable feed. Powers the portfolio/PnL for client-side (mobile) wallets,
 // whose trades never touch the custodial Postgres.

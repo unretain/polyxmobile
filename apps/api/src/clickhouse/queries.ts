@@ -458,6 +458,58 @@ export async function getWalletTrades(trader: string, limit: number) {
   }));
 }
 
+/**
+ * A wallet's daily realized profit in SOL over the last `days`, average-cost per
+ * coin: a buy adds to the coin's cost, a sell realizes what it fetched minus the
+ * average cost of the tokens it sold. Tokens sold beyond what we saw bought (bought
+ * before our history starts, or received by transfer) have no known cost, so only
+ * the part of a sell we can price is counted. Days are UTC.
+ */
+export async function getWalletDailyPnl(trader: string, days: number) {
+  const rows = await q<any>(
+    `SELECT mint, toUnixTimestamp64Milli(ts) AS t, is_buy, sol_amount, token_amount
+     FROM trades
+     WHERE trader = {trader:String} AND ts > now() - INTERVAL {days:UInt16} DAY
+     ORDER BY ts DESC
+     LIMIT 20000`,
+    { trader, days }
+  );
+  rows.reverse();
+
+  const book = new Map<string, { tok: number; cost: number }>();
+  const byDay = new Map<string, { pnlSol: number; buys: number; sells: number; volumeSol: number }>();
+  for (const r of rows) {
+    const day = new Date(Number(r.t)).toISOString().slice(0, 10);
+    const d = byDay.get(day) || { pnlSol: 0, buys: 0, sells: 0, volumeSol: 0 };
+    const sol = Number(r.sol_amount) || 0;
+    const tok = Number(r.token_amount) || 0;
+    const pos = book.get(r.mint) || { tok: 0, cost: 0 };
+    d.volumeSol += sol;
+    if (r.is_buy) {
+      d.buys++;
+      pos.tok += tok;
+      pos.cost += sol;
+    } else {
+      d.sells++;
+      const known = Math.min(tok, pos.tok);
+      if (known > 0 && tok > 0) {
+        const avg = pos.cost / pos.tok;
+        d.pnlSol += sol * (known / tok) - avg * known;
+        pos.cost -= avg * known;
+        pos.tok -= known;
+      }
+    }
+    book.set(r.mint, pos);
+    byDay.set(day, d);
+  }
+
+  return {
+    since: rows.length ? Number(rows[0].t) : null,
+    trades: rows.length,
+    days: [...byDay.entries()].map(([day, v]) => ({ day, ...v })).sort((a, b) => a.day.localeCompare(b.day)),
+  };
+}
+
 /** Coins we stored without an image but WITH a metadata uri — i.e. ones whose logo
  *  never got resolved (or resolved after the coin fell out of memory, so nothing
  *  wrote it back). Fed to the image backfill sweep. */

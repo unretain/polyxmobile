@@ -8,6 +8,7 @@ import { useThemeStore } from "@/stores/themeStore";
 import { usePulseStore, type PulseToken } from "@/stores/pulseStore";
 import { imgSrc } from "@/lib/imgSrc";
 import { formatNumber } from "@/lib/utils";
+import { Sol } from "@/components/ui/Sol";
 
 /**
  * The trending list, shared by the homepage and the Trending page.
@@ -113,9 +114,25 @@ export function TrendingRow({ token, isDark, onOpen }: {
           {timeAgo(token.createdAt)}
           <span className="trend-txns hidden md:inline"> · {token.txCount || 0} txns</span>
           {typeof token.feesPaidSol === "number" && token.feesPaidSol > 0 && (
-            <span className="trend-fees hidden md:inline"> · {token.feesPaidSol.toFixed(2)} ◎ fees</span>
+            <span className="trend-fees hidden md:inline"> · {token.feesPaidSol.toFixed(2)} <Sol className="h-3 w-3" /> fees</span>
           )}
         </div>
+      </div>
+
+      {/* Only once the list is wide enough (iPad landscape, desktop). */}
+      <div className="trend-wide hidden w-20 text-right">
+        <div className={`text-[10px] uppercase ${isDark ? 'text-white/30' : 'text-black/30'}`}>Txns</div>
+        <div className={`text-sm font-mono tabular-nums ${isDark ? 'text-white/80' : 'text-gray-800'}`}>{formatNumber(token.txCount || 0)}</div>
+      </div>
+      <div className="trend-wide hidden w-20 text-right">
+        <div className={`text-[10px] uppercase ${isDark ? 'text-white/30' : 'text-black/30'}`}>Fees</div>
+        <div className={`text-sm font-mono tabular-nums inline-flex items-center gap-1 ${isDark ? 'text-white/80' : 'text-gray-800'}`}>
+          {token.feesPaidSol ? <>{token.feesPaidSol.toFixed(2)}<Sol className="h-3 w-3" /></> : "—"}
+        </div>
+      </div>
+      <div className="trend-wide hidden w-20 text-right">
+        <div className={`text-[10px] uppercase ${isDark ? 'text-white/30' : 'text-black/30'}`}>Liq</div>
+        <div className={`text-sm font-mono tabular-nums ${isDark ? 'text-white/80' : 'text-gray-800'}`}>${formatNumber(token.liquidity || 0)}</div>
       </div>
 
       <div className="hidden sm:block w-20 text-right">
@@ -219,8 +236,7 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
           {trending.length === 0 ? (
             <div className={`flex flex-col items-center justify-center h-full ${isDark ? 'text-white/40' : 'text-gray-400'}`}>
               <Activity className="h-8 w-8 mb-2 opacity-40" />
-              <span className="text-sm">Waiting for coins that clear the bar…</span>
-              <span className={`mt-1 text-xs ${isDark ? 'text-white/25' : 'text-gray-300'}`}>≥ $10K MC · ≥ 0.5 ◎ fees per $10K MC</span>
+              <span className="text-sm">No trending coins</span>
             </div>
           ) : (
             trending.map((t) => (

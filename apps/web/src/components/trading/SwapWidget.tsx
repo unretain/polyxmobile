@@ -402,6 +402,7 @@ export function SwapWidget({
 
   const handleSwap = async () => {
     if (!amountValid || !inputMint || !outputMint) return;
+    if (inputMint === outputMint) return; // nothing to swap
     if (insufficient) {
       const msg = isBuy
         ? `Not enough SOL, you have ${getInputBalance().toFixed(4)}, this needs ~${needed.toFixed(4)}`

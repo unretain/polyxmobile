@@ -106,16 +106,13 @@ export const useDemoStore = create<DemoState>()(
     }),
     {
       name: "polyx-demo",
-      // Sessions created before the starting balance changed are persisted in
-      // localStorage, so without this a demo already in progress would sit on the old
-      // 5 SOL until it was exited and re-entered. Only an UNTRADED wallet is topped
-      // up, once there are trades the balance is the result of them, and overwriting
-      // it would contradict the position and PnL history it belongs to.
-      version: 2,
+      // The review login that turned demo mode on was removed (b344fdb), but a
+      // device that used it kept isDemo:true in localStorage, and every buy there
+      // stayed on paper money. v3 switches any saved demo session off; enterDemo()
+      // still works for a session if the login is ever brought back.
+      version: 3,
       migrate: (persisted: any, from: number) => {
-        if (from < 2 && persisted?.isDemo && !persisted?.trades?.length) {
-          return { ...persisted, solBalance: DEMO_START_SOL };
-        }
+        if (from < 3) return { ...persisted, isDemo: false, solBalance: 0, positions: {}, trades: [] };
         return persisted;
       },
     }

@@ -386,7 +386,7 @@ export default function ThreeXWalletPage() {
   return (
     <div className={`min-h-screen ${bgClass}`}>
       {/* Header */}
-      <div className="sticky top-0 z-50 backdrop-blur-xl border-b border-white/10 bg-black/50">
+      <div className={`sticky top-0 z-50 backdrop-blur-xl border-b ${isDark ? "border-white/10 bg-black/50" : "border-black/10 bg-white/70"}`}>
         <div className="flex items-center justify-between px-4 py-3">
           {step !== "home" ? (
             <button
@@ -408,7 +408,8 @@ export default function ThreeXWalletPage() {
         </div>
       </div>
 
-      <div className="p-4 max-w-md mx-auto space-y-6">
+      {/* Centered in the screen on tablets instead of hugging the top. */}
+      <div className="p-4 max-w-md md:max-w-lg mx-auto space-y-6 md:min-h-[calc(100dvh-4rem)] md:flex md:flex-col md:justify-center">
         {/* Error display */}
         {error && (
           <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-4">
