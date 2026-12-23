@@ -299,10 +299,10 @@ feedRoutes.get("/ohlcv/:mint", async (req, res) => {
 // GET /api/feed/polyx-launches/:creator — mints of the Polyx coins this wallet
 // launched. The client reads each curve itself; finding them needs getProgramAccounts,
 // which the free RPCs refuse.
-feedRoutes.get("/polyx-launches/:creator", (req, res) => {
+feedRoutes.get("/polyx-launches/:creator", async (req, res) => {
   const creator = String(req.params.creator || "");
   if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(creator)) return res.status(400).json({ error: "valid address required" });
-  res.json({ data: getPolyxLaunchesBy(creator) });
+  res.json({ data: await getPolyxLaunchesBy(creator) });
 });
 
 // GET /api/feed/polyx-trades/:address — a wallet's trades on Polyx bonding curves,
