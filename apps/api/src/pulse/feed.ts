@@ -1616,7 +1616,16 @@ function handlePolyxEvent(data: Buffer, cx: PolyxCtx): void {
       [uri, o] = readString(data, o);
       o += 32;
       const tsSec = Number(data.readBigInt64LE(o));
-      if (anyToken(mint)) return;
+      // Creator and fee rate first: after a restart the coin is usually back in memory
+      // before the replay reaches its launch, and returning early here left it with no
+      // creator, so the Launched tab (which lists coins by creator) came up empty.
+      devOf.set(mint, creator);
+      const existing = anyToken(mint);
+      if (existing) {
+        existing.creatorFeeBps = creatorFeeBps;
+        existing.launchpad = "polyx";
+        return;
+      }
       const createdMs = tsSec > 0 ? tsSec * 1000 : Date.now();
       const token = newToken(mint, name.trim(), symbol.trim(), uri.trim());
       token.launchpad = "polyx";
@@ -1712,11 +1721,13 @@ function notePolyxTrade(wallet: string, t: PolyxWalletTrade) {
   polyxTradesByWallet.set(wallet, list);
 }
 /** Polyx coins this wallet created (from the launch events this feed decoded). */
-export function getPolyxLaunchesBy(creator: string): string[] {
+export async function getPolyxLaunchesBy(creator: string): Promise<string[]> {
   const mints = new Set<string>(polyxMints);
   for (const m of [state.newTokens, state.graduatingTokens, state.graduatedTokens]) {
     for (const t of m.values()) if (t.launchpad === "polyx") mints.add(t.address);
   }
+  const unknown = [...mints].filter((m) => !devOf.has(m)).slice(0, 50);
+  await Promise.all(unknown.map((m) => fillPolyxCreator(m).catch(() => {})));
   return [...mints].filter((m) => devOf.get(m) === creator);
 }
 
@@ -1766,7 +1777,10 @@ function polyxEventsInTx(tx: any): Buffer[] {
  * a mint that is not a Polyx coin. Concurrent callers share one rebuild.
  */
 export function ensurePolyxCoin(mint: string): Promise<boolean> {
-  if (anyToken(mint)) return Promise.resolve(true);
+  if (anyToken(mint)) {
+    if (!devOf.has(mint)) fillPolyxCreator(mint).catch(() => {});
+    return Promise.resolve(true);
+  }
   if (notPolyx.has(mint)) return Promise.resolve(false);
   let p = polyxRebuilding.get(mint);
   if (!p) {
@@ -1774,6 +1788,20 @@ export function ensurePolyxCoin(mint: string): Promise<boolean> {
     polyxRebuilding.set(mint, p);
   }
   return p;
+}
+
+/**
+ * A coin restored into memory without its launch event (snapshot, or a replay that
+ * found it already present) has no creator, and the Launched tab lists coins by
+ * creator. The curve account stores both: creator at byte 40, creator_fee_bps at
+ * 113 (8 disc | mint | creator | 5 x u64 | complete u8 | creator_fee_bps u16 | ...).
+ */
+async function fillPolyxCreator(mint: string): Promise<void> {
+  const info = await polyxConn().getAccountInfo(polyxCurvePda(mint));
+  if (!info || info.owner.toBase58() !== POLYX_PROGRAM || info.data.length < 115) return;
+  devOf.set(mint, b58(info.data.subarray(40, 72)));
+  const t = anyToken(mint);
+  if (t) { t.creatorFeeBps = info.data.readUInt16LE(113); t.launchpad = "polyx"; }
 }
 
 const POLYX_MAX_HISTORY = 3000;
