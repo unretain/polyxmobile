@@ -589,26 +589,6 @@ pulseRoutes.get("/trades/:address", async (req, res) => {
   }
 });
 
-// GET /api/pulse/leaderboard?window=1h|24h - top wallets by realized profit
-pulseRoutes.get("/leaderboard", async (req, res) => {
-  try {
-    if (!clickhouseEnabled()) return res.json({ window: "24h", traders: [] });
-    const window = req.query.window === "1h" ? "1h" : "24h";
-    const hours = window === "1h" ? 1 : 24;
-    // Scans a day of trades (~2-3 s): one shared result a minute is plenty.
-    const traders = await memo(`leaderboard:${window}`, 60_000, () => ch.getLeaderboard(hours, 30));
-    const sol = getSolPrice() || 0;
-    res.json({
-      window,
-      solPrice: sol,
-      traders: traders.map((t) => ({ ...t, pnlUsd: t.pnlSol * sol })),
-    });
-  } catch (error) {
-    console.error("Error fetching leaderboard:", error);
-    res.status(500).json({ error: "Failed to fetch leaderboard" });
-  }
-});
-
 // GET /api/pulse/holders/:address - Get holder stats and top holders
 // SOURCE: Moralis holders API
 pulseRoutes.get("/holders/:address", async (req, res) => {

@@ -561,7 +561,7 @@ export default function PulsePage() {
         >
           <Search className="h-4 w-4" />
           <span className="hidden md:inline">Search by name, ticker, or CA...</span>
-          <kbd className={`hidden md:inline ml-2 px-1.5 py-0.5 rounded text-xs ${isDark ? 'bg-white/10 text-white/40' : 'bg-black/10 text-gray-400'}`}>Esc</kbd>
+          <kbd className={`hidden [@media(hover:hover)_and_(pointer:fine)]:inline ml-2 px-1.5 py-0.5 rounded text-xs ${isDark ? 'bg-white/10 text-white/40' : 'bg-black/10 text-gray-400'}`}>Esc</kbd>
         </button>
         </div>
       </div>
@@ -661,7 +661,7 @@ export default function PulsePage() {
                 }`}
                 autoFocus
               />
-              <kbd className={`px-2 py-1 rounded text-xs border ${
+              <kbd className={`hidden [@media(hover:hover)_and_(pointer:fine)]:inline-block px-2 py-1 rounded text-xs border ${
                 isDark ? 'bg-white/10 text-white/50 border-white/10' : 'bg-gray-100 text-gray-500 border-gray-200'
               }`}>
                 Esc
@@ -704,9 +704,9 @@ export default function PulsePage() {
                             )}
                           </div>
                           <div className="flex-1 min-w-0">
-                            <div className="flex items-center gap-2">
+                            <div className="flex flex-wrap items-baseline gap-x-2">
                               <span className={`font-semibold ${isDark ? 'text-white' : 'text-gray-900'}`}>{token.symbol}</span>
-                              <span className={`text-sm truncate ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{token.name}</span>
+                              <span className={`text-sm leading-tight break-words min-w-0 ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{token.name}</span>
                             </div>
                             <div className={`text-xs ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{timeAgo(token.createdAt)}</div>
                           </div>
@@ -758,9 +758,9 @@ export default function PulsePage() {
                         )}
                       </div>
                       <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-baseline gap-x-2">
                           <span className={`font-semibold ${isDark ? 'text-white' : 'text-gray-900'}`}>{token.symbol}</span>
-                          <span className={`text-sm truncate ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{token.name}</span>
+                          <span className={`text-sm leading-tight break-words min-w-0 ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{token.name}</span>
                         </div>
                         <div className={`text-xs ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{timeAgo(token.createdAt)}</div>
                       </div>
@@ -816,9 +816,9 @@ export default function PulsePage() {
                               )}
                             </div>
                             <div className="flex-1 min-w-0">
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-baseline gap-x-2">
                                 <span className={`font-semibold ${isDark ? 'text-white' : 'text-gray-900'}`}>{caSearchResult.symbol}</span>
-                                <span className={`text-sm truncate ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{caSearchResult.name}</span>
+                                <span className={`text-sm leading-tight break-words min-w-0 ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{caSearchResult.name}</span>
                               </div>
                               <div className={`text-xs ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{shortenAddress(caSearchResult.address)}</div>
                             </div>

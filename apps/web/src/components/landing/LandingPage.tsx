@@ -15,7 +15,7 @@ import { WalletPanel, Label } from "@/components/landing/WalletPanel";
 import { WatchlistPanel } from "@/components/landing/WatchlistPanel";
 import { PerpsChart } from "@/components/landing/PerpsChart";
 import { PerpsList } from "@/components/landing/PerpsList";
-import { Leaderboard } from "@/components/landing/Leaderboard";
+import { KolList } from "@/components/landing/KolList";
 import { usePerpMarkets } from "@/lib/hyperliquid";
 
 /**
@@ -296,7 +296,7 @@ export function LandingPage() {
               <Label isDark={isDark}>Perps</Label>
               <PerpsList markets={perpMarkets} selected={perpCoin} onSelect={setPerpCoin} isDark={isDark} />
             </div>
-            <Leaderboard isDark={isDark} />
+            <KolList isDark={isDark} />
           </WalletPanel>
         )}
         </div>

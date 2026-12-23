@@ -425,7 +425,7 @@ export default function ThreeXWalletPage() {
             <div className="flex items-start gap-3">
               <AlertTriangle className="w-5 h-5 text-yellow-400 flex-shrink-0" />
               <p className="text-sm text-yellow-400">
-                NFC is not available on this device. 3x Wallet requires NFC hardware.
+                No NFC on this device
               </p>
             </div>
           </div>
@@ -523,28 +523,6 @@ export default function ThreeXWalletPage() {
                 </div>
               </div>
             )}
-
-            <div className={`rounded-xl border p-4 ${cardClass}`}>
-              <h3 className="font-medium mb-2">How it works</h3>
-              <ul className={`text-sm space-y-2 ${isDark ? "text-white/60" : "text-gray-500"}`}>
-                <li className="flex items-start gap-2">
-                  <span className="text-[#D4785A]">1.</span>
-                  Create a wallet - generates a Solana keypair
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-[#D4785A]">2.</span>
-                  Set a passphrase to encrypt your private key
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-[#D4785A]">3.</span>
-                  Write to any NFC sticker - your cold wallet
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-[#D4785A]">4.</span>
-                  Scan to view balance or sign transactions
-                </li>
-              </ul>
-            </div>
           </>
         )}
 

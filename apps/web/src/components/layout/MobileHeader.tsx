@@ -7,6 +7,7 @@ import { useThemeStore } from "@/stores/themeStore";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useState, useEffect } from "react";
 import { shortenAddress } from "@/lib/wallet";
+import { isNfcAvailable } from "@/lib/nfcService";
 
 const NAV = [
   { href: "/pulse", label: "Pulse" },
@@ -22,6 +23,10 @@ export function MobileHeader() {
   const { isDark } = useThemeStore();
   const { wallet } = useMobileWalletStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  // 3x Wallet lives on an NFC sticker: no NFC (iPad, desktop), no menu entry.
+  const [hasNfc, setHasNfc] = useState(false);
+  useEffect(() => { isNfcAvailable().then(setHasNfc).catch(() => setHasNfc(false)); }, []);
+  const nav = NAV.filter((n) => n.href !== "/coldstick" || hasNfc);
 
 
   const isActive = (path: string) => pathname === path || pathname.startsWith(path + "/");
@@ -72,7 +77,7 @@ export function MobileHeader() {
             isDark ? 'bg-[#161412]/95 border-white/10' : 'bg-white/95 border-black/10'
           }`}>
             <nav className={`p-2 ${wallet ? `border-b ${isDark ? 'border-white/10' : 'border-black/10'}` : ''}`}>
-              {NAV.map(({ href, label }) => (
+              {nav.map(({ href, label }) => (
                 <Link
                   key={href}
                   href={href}
