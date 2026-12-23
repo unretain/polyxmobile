@@ -109,6 +109,7 @@ export function WalletBalance({ address, isDark }: { address: string; isDark: bo
       <div className="text-2xl md:text-3xl font-bold tracking-tight tabular-nums truncate">{money(view.usd)}</div>
       <div className={`text-xs font-medium tabular-nums ${up ? "text-up" : "text-down"}`}>
         {up ? "+" : "-"}{money(view.change)} ({up ? "+" : "-"}{Math.abs(pct).toFixed(2)}%)
+        <span className={`ml-1.5 ${isDark ? "text-white/40" : "text-black/40"}`}>24h</span>
       </div>
     </div>
   );
