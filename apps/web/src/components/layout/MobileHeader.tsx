@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { Sun, Moon, Menu, X, Wallet, Settings as SettingsIcon } from "lucide-react";
+import { Menu, X, Wallet, Settings as SettingsIcon } from "lucide-react";
 import { useThemeStore } from "@/stores/themeStore";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useState, useEffect } from "react";
@@ -19,7 +19,7 @@ const NAV = [
 export function MobileHeader() {
   const pathname = usePathname();
   const router = useRouter();
-  const { isDark, toggleTheme } = useThemeStore();
+  const { isDark } = useThemeStore();
   const { wallet } = useMobileWalletStore();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
 
@@ -48,17 +48,7 @@ export function MobileHeader() {
 
           {/* Right Actions */}
           <div className="flex items-center gap-2">
-            <button
-              onClick={toggleTheme}
-              className={`p-2 rounded-full border backdrop-blur-md transition-colors ${
-                isDark
-                  ? 'bg-white/5 border-white/10 hover:bg-white/10 text-white/60'
-                  : 'bg-black/5 border-black/10 hover:bg-black/10 text-black/60'
-              }`}
-            >
-              {isDark ? <Sun className="h-4 w-4" /> : <Moon className="h-4 w-4" />}
-            </button>
-
+            {/* Light/dark lives in Settings. */}
             <button
               onClick={() => setMobileMenuOpen(!mobileMenuOpen)}
               className={`p-2 rounded-full border backdrop-blur-md transition-colors ${
