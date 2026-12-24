@@ -93,6 +93,34 @@ function toTweet(t: any, url: string): Tweet {
   };
 }
 
+/** FxTwitter: text, author, avatar, photos (and video posters), and the quoted tweet. */
+function fxTweet(t: any): Tweet {
+  const media: string[] = (t?.media?.all || [])
+    .map((m: any) => (m?.type === "photo" ? m.url : m?.thumbnail_url))
+    .filter(Boolean)
+    .map((u: string) => u.replace(/\?name=orig$/, "?name=small"));
+  return {
+    text: decodeEntities(String(t?.text || "")),
+    author: String(t?.author?.name || ""),
+    handle: String(t?.author?.screen_name || ""),
+    url: String(t?.url || ""),
+    avatar: t?.author?.avatar_url || undefined,
+    media: media.length ? media : undefined,
+  };
+}
+
+async function fromFx(id: string): Promise<Preview | null> {
+  const r = await fetch(`https://api.fxtwitter.com/status/${encodeURIComponent(id)}`, {
+    signal: AbortSignal.timeout(5000),
+    headers: { "user-agent": "polyx-preview/1.0", accept: "application/json" },
+  });
+  if (!r.ok) return null;
+  const j = await r.json().catch(() => null);
+  const t = j?.tweet;
+  if (!t || (!t.text && !t.media)) return null;
+  return { kind: "tweet", ...fxTweet(t), quoted: t.quote ? fxTweet(t.quote) : undefined };
+}
+
 /** One keyless call: text, author, avatar, media, and the quoted tweet. */
 async function fromSyndication(id: string, url: string): Promise<Preview | null> {
   const r = await fetch(
@@ -232,12 +260,14 @@ export async function GET(req: NextRequest) {
   }
 
   try {
-    const preview =
-      (await fromSyndication(id, target.toString())) ??
-      (await fromOEmbed(target.toString(), handle));
+    const rich =
+      (await fromFx(id).catch(() => null)) ??
+      (await fromSyndication(id, target.toString()).catch(() => null));
+    const preview = rich ?? (await fromOEmbed(target.toString(), handle));
     if (!preview) throw new Error("no tweet");
-    // Tweets are immutable enough to cache hard; this is hovered a lot.
-    return NextResponse.json(preview, { headers: { "Cache-Control": "public, max-age=86400" } });
+    // Tweets are immutable enough to cache hard; this is hovered a lot. The bare
+    // oEmbed fallback (no images) is only cached briefly so a retry can get them.
+    return NextResponse.json(preview, { headers: { "Cache-Control": `public, max-age=${rich ? 86400 : 120}` } });
   } catch {
     // Deleted, protected, or both sources being slow — degrade to a plain link
     // rather than showing an error inside a hover card.
