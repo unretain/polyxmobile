@@ -907,6 +907,9 @@ export default function TokenClient() {
     } else {
       // For Dashboard tokens, fetch fresh data from Birdeye API (no polling needed)
       fetchDashboardToken();
+      // Birdeye has no fee data; the pulse record does (pump coins opened from a
+      // link or the homepage, not from Pulse), so read the fees from it.
+      fetchPulseToken(false);
     }
 
     return () => {
@@ -1099,7 +1102,8 @@ export default function TokenClient() {
   const activeTf = major ? majorRange : chartPeriod;
   const pickTf = (v: string) => (major ? setMajorRange(v as MajorRange) : setChartPeriod(v));
 
-  const feeData = token as { feesPaidSol?: number; feesPrioritySol?: number; feesBribeSol?: number; feesPlatformSol?: number } | null;
+  type FeeData = { feesPaidSol?: number; feesPrioritySol?: number; feesBribeSol?: number; feesPlatformSol?: number } | null;
+  const feeData = (typeof (token as FeeData)?.feesPaidSol === "number" ? token : pulseToken) as FeeData;
   const feesPaid = feeData?.feesPaidSol;
   const feeRows = typeof feeData?.feesPrioritySol === "number"
     ? [
