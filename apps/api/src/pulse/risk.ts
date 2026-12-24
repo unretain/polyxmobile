@@ -21,7 +21,9 @@ export interface Risk {
   bundlersPct: number;
 }
 
-const REFRESH_MS = 30_000;
+const REFRESH_MS = 90_000;
+// Pause between batches so the stats never hog ClickHouse from the list queries.
+const BATCH_GAP_MS = 3_000;
 const BATCH = 250;
 const MAX_ENTRIES = 6000;
 
@@ -62,6 +64,7 @@ async function drain() {
       // on every snapshot until its first trade lands.
       for (const m of batch) if (!cache.has(m)) cache.set(m, { risk: { mint: m } as RiskRow, at: now });
       while (cache.size > MAX_ENTRIES) cache.delete(cache.keys().next().value as string);
+      if (queue.size) await new Promise((r) => setTimeout(r, BATCH_GAP_MS));
     }
   } catch (e) {
     console.error("[risk] stats query failed:", (e as Error).message);
