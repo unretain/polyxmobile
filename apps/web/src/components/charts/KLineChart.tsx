@@ -450,6 +450,8 @@ interface KLineChartProps {
   chartType?: ChartType;
   /** The user's own buys/sells on this coin, rendered as B/S bubbles on the chart. */
   userTrades?: { time: number; type: "buy" | "sell"; dev?: boolean }[];
+  /** KOL buys on this coin (seconds), drawn as their avatars above the candle. */
+  kolTrades?: { time: number; name: string; avatar: string | null; sol: number }[];
   /** Volume-weighted average entry, in the same units as the y-axis (market cap USD). */
   avgEntry?: number | null;
   /** Volume-weighted average exit, same units. */
@@ -504,6 +506,7 @@ export function KLineChart({
   supply = DEFAULT_SUPPLY,
   chartType: chartTypeProp,
   userTrades,
+  kolTrades,
   avgEntry,
   avgExit,
   tools = false,
@@ -511,7 +514,7 @@ export function KLineChart({
   const { isDark } = useThemeStore();
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<Chart | null>(null);
-  const [bubbles, setBubbles] = useState<{ x: number; y: number; type: "buy" | "sell"; dev?: boolean }[]>([]);
+  const [bubbles, setBubbles] = useState<{ x: number; y: number; type: "buy" | "sell"; dev?: boolean; kol?: { name: string; avatar: string | null; sol: number } }[]>([]);
   // Line-mode scrubber: where the dot sits, what it reads, and the chart width for
   // keeping the tooltip on screen.
   const [scrub, setScrub] = useState<{ x: number; y: number; value: number; ts: number; w: number } | null>(null);
@@ -819,9 +822,16 @@ export function KLineChart({
 
     const compute = () => {
       const cands = barsRef.current;
-      const out: { x: number; y: number; type: "buy" | "sell"; dev?: boolean }[] = [];
+      const out: { x: number; y: number; type: "buy" | "sell"; dev?: boolean; kol?: { name: string; avatar: string | null; sol: number } }[] = [];
+      const marks: { time: number; type: "buy" | "sell"; dev?: boolean; kol?: { name: string; avatar: string | null; sol: number } }[] = [
+        ...(userTrades || []),
+        ...(kolTrades || []).map((k) => ({ time: k.time, type: "buy" as const, kol: { name: k.name, avatar: k.avatar, sol: k.sol } })),
+      ];
       if (cands.length) {
-        for (const t of userTrades || []) {
+        const first = cands[0].timestamp / 1000;
+        for (const t of marks) {
+          // A KOL buy from before the loaded candles has no bar to sit on.
+          if (t.kol && t.time < first - 60) continue;
           // Snap to the nearest candle by time, a trade's timestamp often runs a
           // few seconds ahead of the last candle (pipeline lag), and the nearest
           // candle IS the trade's candle.
@@ -840,7 +850,7 @@ export function KLineChart({
           ) as { x?: number; y?: number };
           if (px?.x == null || px?.y == null) continue;
           // Both buy and sell bubbles sit ABOVE the candle (anchored to the high).
-          out.push({ x: px.x, y: px.y - 16, type: t.type, dev: t.dev });
+          out.push({ x: px.x, y: px.y - 16, type: t.type, dev: t.dev, kol: t.kol });
         }
       }
       // Stack bubbles landing on the same candle so a buy + sell on one bar don't
@@ -867,7 +877,7 @@ export function KLineChart({
       chart.unsubscribeAction("onScroll", compute);
       ro.disconnect();
     };
-  }, [userTrades, chartReady, data, supply]);
+  }, [userTrades, kolTrades, chartReady, data, supply]);
 
   // Line-mode scrubber. Press and hold (or press without moving) and a dot rides the
   // line under the finger with the market cap and time above it, ticking a light
@@ -1206,7 +1216,21 @@ export function KLineChart({
       {/* B/S trade bubbles, pinned to the exact tx time+price. Bevel/emboss via
           radial gradient + inset highlight/shadow, white Inter letter. */}
       <div className="absolute inset-0 z-20 pointer-events-none overflow-hidden">
-        {bubbles.map((b, i) => (
+        {bubbles.map((b, i) => b.kol ? (
+          <div
+            key={i}
+            title={`${b.kol.name} · ${b.kol.sol.toFixed(2)} SOL`}
+            className="pointer-events-auto absolute overflow-hidden rounded-full bg-[#262626]"
+            style={{ left: `${b.x}px`, top: `${b.y}px`, width: 22, height: 22, transform: "translate(-50%, -50%)", border: "1.5px solid #D4785A" }}
+          >
+            {b.kol.avatar ? (
+              // eslint-disable-next-line @next/next/no-img-element
+              <img src={b.kol.avatar} alt={b.kol.name} className="h-full w-full object-cover" />
+            ) : (
+              <span className="flex h-full w-full items-center justify-center text-[10px] font-bold text-white">{b.kol.name.charAt(0).toUpperCase()}</span>
+            )}
+          </div>
+        ) : (
           <div
             key={i}
             className="absolute flex items-center justify-center"
