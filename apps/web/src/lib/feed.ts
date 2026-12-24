@@ -8,7 +8,9 @@ import { config, fetchInternalApi } from "./config";
 
 let _avail: { ok: boolean; at: number } | null = null;
 const AVAIL_TTL_OK = 60000;
-const AVAIL_TTL_BAD = 30000;
+// Short: one slow status call used to mark the feed down for 30s, and every
+// pulse list came back empty for that whole window.
+const AVAIL_TTL_BAD = 5000;
 
 async function feedAvailable(): Promise<boolean> {
   if (!config.internalApiKey || !config.apiUrl) return false;

@@ -177,7 +177,9 @@ export async function fetchInternalApi(
   headers.set("accept", "application/json");
 
   const controller = new AbortController();
-  const timeout = setTimeout(() => controller.abort(), 4000);
+  // 8s: the API's ClickHouse-backed lists can take a few seconds when it is busy,
+  // and giving up at 4s turned a slow answer into an empty one.
+  const timeout = setTimeout(() => controller.abort(), 8000);
   try {
     return await fetch(url, {
       ...options,
