@@ -20,8 +20,11 @@ export type SocialProvider = "apple" | "google";
 
 export const isNativeApp = () => typeof window !== "undefined" && Capacitor.isNativePlatform();
 
+/** False in app builds shipped before the native sign-in plugin (iOS ≤100, Android ≤2): they load this site but can't show the sheets. */
+export const socialAvailable = () => !isNativeApp() || Capacitor.isPluginAvailable("SocialLogin");
+
 /** Apple's sign-in rule is an App Store one; on Android Apple needs a redirect server, so it is iOS + web only. */
-export const appleAvailable = () => !isNativeApp() || Capacitor.getPlatform() === "ios";
+export const appleAvailable = () => socialAvailable() && (!isNativeApp() || Capacitor.getPlatform() === "ios");
 
 let initialized: Promise<void> | null = null;
 async function plugin() {

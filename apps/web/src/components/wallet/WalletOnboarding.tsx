@@ -6,7 +6,7 @@ import { Copy, Check, Eye, EyeOff, ChevronRight, AlertTriangle, Download, Plus }
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { feel } from "@/lib/feel";
 import { generateWalletWithMnemonic, formatMnemonicForDisplay, deriveKeypairFromMnemonic, validateMnemonic } from "@/lib/mobileWallet";
-import { socialSignIn, sessionEmailProof, appleAvailable, isNativeApp, type SocialProvider } from "@/lib/socialSignIn";
+import { socialSignIn, sessionEmailProof, appleAvailable, socialAvailable, isNativeApp, type SocialProvider } from "@/lib/socialSignIn";
 
 interface WalletOnboardingProps {
   isOpen: boolean;
@@ -400,6 +400,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
                     {socialBusy === "apple" ? "Signing in..." : "Continue with Apple"}
                   </button>
                 )}
+                {socialAvailable() && (<>
                 <button
                   onClick={() => continueWithSocial("google")}
                   disabled={!!socialBusy || emailBusy}
@@ -415,6 +416,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
                   or
                   <div className="h-px flex-1 bg-white/10" />
                 </div>
+                </>)}
                 <input
                   type="email"
                   value={email}
