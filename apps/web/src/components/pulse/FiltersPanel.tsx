@@ -3,10 +3,7 @@
 /**
  * Filters panel for the pulse lists. One tab per column, each with its own saved set,
  * so "New Pairs" can stay wide open while "Migrated" is narrowed to coins still doing
- * volume. Values persist in localStorage.
- *
- * Styling follows the pulse page's own conventions: square corners, bg-[#111] on a
- * blurred black backdrop, #D4785A as the accent, white//black alpha borders.
+ * volume. Values persist in localStorage. Same design as polyx.trade's panel.
  */
 import { useState } from "react";
 import { X } from "lucide-react";
@@ -15,22 +12,24 @@ import {
   EMPTY_FILTER, activeCount,
 } from "@/lib/pulseFilters";
 
+const ORANGE = "#D4785A";
+
 const TABS: { key: TabKey; label: string }[] = [
-  { key: "new", label: "new pairs" },
-  { key: "final", label: "final stretch" },
-  { key: "migrated", label: "migrated" },
+  { key: "new", label: "New Pairs" },
+  { key: "final", label: "Final Stretch" },
+  { key: "migrated", label: "Migrated" },
 ];
 
 const FIELDS: { key: keyof PulseFilter; label: string }[] = [
-  { key: "liquidity", label: "Liquidity ($)" },
+  { key: "marketCap", label: "Market cap ($)" },
   { key: "volume", label: "Volume ($)" },
-  { key: "marketCap", label: "Market Cap ($)" },
-  { key: "curve", label: "B. curve %" },
-  { key: "fees", label: "Gas Fees Paid (SOL)" },
+  { key: "liquidity", label: "Liquidity ($)" },
+  { key: "fees", label: "Fees paid (SOL)" },
   { key: "age", label: "Age (minutes)" },
-  { key: "txns", label: "Txns" },
-  { key: "buys", label: "Num Buys" },
-  { key: "sells", label: "Num Sells" },
+  { key: "curve", label: "Bonding curve %" },
+  { key: "txns", label: "Transactions" },
+  { key: "buys", label: "Buys" },
+  { key: "sells", label: "Sells" },
 ];
 
 interface Props {
@@ -57,48 +56,30 @@ export function FiltersPanel({ filters, onChange, onClose, isDark }: Props) {
     setField(key, r);
   };
 
-  const field = `w-full px-3 py-2 text-sm border outline-none transition-colors focus:border-[#D4785A]/50 ${
+  const input = `w-full rounded-lg border px-3 py-2 text-sm outline-none ${
     isDark
-      ? "bg-white/5 border-white/10 text-white placeholder-white/30"
-      : "bg-black/5 border-gray-200 text-gray-900 placeholder-gray-400"
+      ? "border-white/10 bg-white/[0.04] text-white placeholder:text-white/30 focus:border-white/30"
+      : "border-black/10 bg-black/[0.03] text-gray-900 placeholder:text-gray-400 focus:border-black/30"
   }`;
-  const label = `block text-[11px] mb-1.5 ${isDark ? "text-white/40" : "text-gray-500"}`;
-  const divide = isDark ? "border-white/10" : "border-gray-200";
+  const label = `mb-1.5 block text-xs ${isDark ? "text-white/45" : "text-gray-500"}`;
+  const muted = isDark ? "text-white/45 hover:text-white" : "text-gray-500 hover:text-gray-900";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-start justify-center pt-[8vh]">
-      {/* Backdrop */}
+    <div className="fixed inset-0 z-50 flex items-start justify-center pt-[7vh]">
+      <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={onClose} />
       <div
-        className={`absolute inset-0 backdrop-blur-sm ${isDark ? "bg-black/60" : "bg-black/40"}`}
-        onClick={onClose}
-      />
-
-      {/* Modal */}
-      <div
-        className={`relative w-full max-w-2xl mx-4 border shadow-2xl flex flex-col max-h-[80vh] ${
-          isDark ? "bg-[#111] border-white/10" : "bg-white border-gray-200"
+        className={`relative mx-4 flex max-h-[84vh] w-full max-w-2xl flex-col rounded-2xl border shadow-2xl ${
+          isDark ? "border-white/10 bg-[#111] text-white" : "border-black/10 bg-white text-gray-900"
         }`}
       >
-        {/* Header */}
-        <div className={`flex items-center justify-between p-4 border-b ${divide}`}>
-          <h2 className="text-sm font-bold text-[#D4785A]">[filters]</h2>
-          <div className="flex items-center gap-3">
-            <button
-              onClick={() => setDraft({ ...draft, [tab]: { ...EMPTY_FILTER } })}
-              className={`text-xs transition-colors ${
-                isDark ? "text-white/40 hover:text-white/70" : "text-gray-400 hover:text-gray-700"
-              }`}
-            >
-              reset tab
-            </button>
-            <button onClick={onClose} className={isDark ? "text-white/40 hover:text-white" : "text-gray-400 hover:text-gray-900"}>
-              <X className="h-4 w-4" />
-            </button>
-          </div>
+        <div className="flex items-center justify-between px-5 pb-3 pt-4">
+          <h2 className="text-lg font-semibold">Filters</h2>
+          <button onClick={onClose} aria-label="Close" className={`rounded-lg p-1.5 ${muted} ${isDark ? "hover:bg-white/10" : "hover:bg-black/5"}`}>
+            <X className="h-4 w-4" />
+          </button>
         </div>
 
-        {/* Tabs */}
-        <div className={`flex border-b ${divide}`}>
+        <div className={`mx-5 flex rounded-xl border p-1 ${isDark ? "border-white/10 bg-white/[0.03]" : "border-black/10 bg-black/[0.02]"}`}>
           {TABS.map((t) => {
             const n = activeCount(draft[t.key]);
             const on = tab === t.key;
@@ -106,94 +87,63 @@ export function FiltersPanel({ filters, onChange, onClose, isDark }: Props) {
               <button
                 key={t.key}
                 onClick={() => setTab(t.key)}
-                className={`flex-1 px-3 py-2.5 text-xs font-medium transition-colors flex items-center justify-center gap-1.5 border-b-2 ${
-                  on
-                    ? "border-[#D4785A] text-[#D4785A] bg-[#D4785A]/5"
-                    : `border-transparent ${isDark ? "text-white/40 hover:text-white/70" : "text-gray-400 hover:text-gray-700"}`
+                className={`flex flex-1 items-center justify-center gap-1.5 whitespace-nowrap rounded-lg px-2 py-1.5 text-sm font-medium transition-colors ${
+                  on ? "text-white" : isDark ? "text-white/50 hover:text-white" : "text-gray-500 hover:text-gray-900"
                 }`}
+                style={on ? { backgroundColor: ORANGE } : undefined}
               >
-                [{t.label}]
-                {n > 0 && (
-                  <span className={`px-1.5 text-[10px] border ${
-                    on ? "border-[#D4785A]/40 text-[#D4785A]" : isDark ? "border-white/15 text-white/40" : "border-gray-200 text-gray-400"
-                  }`}>
-                    {n}
-                  </span>
-                )}
+                {t.label}
+                {n > 0 && <span className={`rounded-full px-1.5 text-[10px] tabular-nums ${on ? "bg-white/20" : isDark ? "bg-white/10" : "bg-black/10"}`}>{n}</span>}
               </button>
             );
           })}
         </div>
 
-        {/* Body */}
-        <div className="p-4 space-y-4 overflow-y-auto">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-            <div>
-              <label className={label}>Search Keywords</label>
-              <input
-                value={cur.search}
-                onChange={(e) => setField("search", e.target.value)}
-                placeholder="keyword1, keyword2..."
-                className={field}
-              />
-            </div>
-            <div>
-              <label className={label}>Exclude Keywords</label>
-              <input
-                value={cur.exclude}
-                onChange={(e) => setField("exclude", e.target.value)}
-                placeholder="rug, test..."
-                className={field}
-              />
-            </div>
+        <div className="space-y-4 overflow-y-auto px-5 py-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <label className="block">
+              <span className={label}>Search keywords</span>
+              <input value={cur.search} onChange={(e) => setField("search", e.target.value)} placeholder="cat, dog" className={input} />
+            </label>
+            <label className="block">
+              <span className={label}>Exclude keywords</span>
+              <input value={cur.exclude} onChange={(e) => setField("exclude", e.target.value)} placeholder="rug, test" className={input} />
+            </label>
           </div>
 
-          {/* Mayhem launches are a different kind of coin (Token-2022 mint, 2B
-              supply), so they are opt-in rather than mixed into every list.
-              KOL bubbles are on unless switched off. */}
-          <div className="space-y-2">
+          {/* Mayhem launches are a different kind of coin (2B supply), so they are
+              opt-in rather than mixed into every list. KOL bubbles are on unless
+              switched off. */}
+          <div className="grid gap-2 sm:grid-cols-2">
             {([["mayhem", "Mayhem coins"], ["kols", "KOL bubbles"]] as const).map(([key, text]) => (
               <button
                 key={key}
                 type="button"
                 onClick={() => setField(key, !cur[key])}
-                className={"flex w-full items-center gap-3 rounded-xl border px-3.5 py-3 text-left transition-colors " + (isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5")}
+                className={`flex items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left transition-colors ${
+                  isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5"
+                }`}
               >
-                <span className="flex-1">
-                  <span className={"block text-sm font-medium " + (isDark ? "text-white/80" : "text-black/80")}>
-                    {text}
-                  </span>
-                </span>
-                <span className={"relative h-6 w-11 shrink-0 rounded-full transition-colors " + (cur[key] ? "bg-[#D4785A]" : isDark ? "bg-white/15" : "bg-black/15")}>
-                  <span className={"absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all " + (cur[key] ? "left-[1.375rem]" : "left-0.5")} />
+                <span className={`flex-1 text-sm font-medium ${isDark ? "text-white/80" : "text-black/80"}`}>{text}</span>
+                <span
+                  className="relative h-6 w-11 shrink-0 rounded-full transition-colors"
+                  style={{ backgroundColor: cur[key] ? ORANGE : isDark ? "rgba(255,255,255,0.15)" : "rgba(0,0,0,0.15)" }}
+                >
+                  <span className={`absolute top-0.5 h-5 w-5 rounded-full bg-white transition-all ${cur[key] ? "left-[1.375rem]" : "left-0.5"}`} />
                 </span>
               </button>
             ))}
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-x-3 gap-y-4">
+          <div className="grid gap-x-3 gap-y-3.5 sm:grid-cols-2">
             {FIELDS.map((f) => {
               const r = cur[f.key] as Range;
               return (
                 <div key={String(f.key)}>
-                  <label className={label}>{f.label}</label>
+                  <span className={label}>{f.label}</span>
                   <div className="grid grid-cols-2 gap-2">
-                    <input
-                      type="number"
-                      inputMode="decimal"
-                      value={r.min ?? ""}
-                      onChange={(e) => setBound(f.key, "min", e.target.value)}
-                      placeholder="Min"
-                      className={field}
-                    />
-                    <input
-                      type="number"
-                      inputMode="decimal"
-                      value={r.max ?? ""}
-                      onChange={(e) => setBound(f.key, "max", e.target.value)}
-                      placeholder="Max"
-                      className={field}
-                    />
+                    <input type="number" inputMode="decimal" value={r.min ?? ""} onChange={(e) => setBound(f.key, "min", e.target.value)} placeholder="Min" className={input} />
+                    <input type="number" inputMode="decimal" value={r.max ?? ""} onChange={(e) => setBound(f.key, "max", e.target.value)} placeholder="Max" className={input} />
                   </div>
                 </div>
               );
@@ -201,23 +151,16 @@ export function FiltersPanel({ filters, onChange, onClose, isDark }: Props) {
           </div>
         </div>
 
-        {/* Footer */}
-        <div className={`flex items-center justify-between p-4 border-t ${divide}`}>
-          <button
-            onClick={() =>
-              setDraft({ new: { ...EMPTY_FILTER }, final: { ...EMPTY_FILTER }, migrated: { ...EMPTY_FILTER } })
-            }
-            className={`text-xs transition-colors ${
-              isDark ? "text-white/40 hover:text-white/70" : "text-gray-400 hover:text-gray-700"
-            }`}
-          >
-            clear all
-          </button>
+        <div className={`flex items-center justify-between border-t px-5 py-3.5 ${isDark ? "border-white/10" : "border-black/10"}`}>
+          <div className={`flex gap-4 text-sm ${isDark ? "text-white/45" : "text-gray-500"}`}>
+            <button onClick={() => setDraft({ ...draft, [tab]: { ...EMPTY_FILTER } })} className={muted}>Reset tab</button>
+            <button onClick={() => setDraft({ new: { ...EMPTY_FILTER }, final: { ...EMPTY_FILTER }, migrated: { ...EMPTY_FILTER } })} className={muted}>Clear all</button>
+          </div>
           <button
             onClick={() => { onChange(draft); onClose(); }}
-            className="px-5 py-2 text-sm font-medium bg-[#D4785A]/10 text-[#D4785A] border border-[#D4785A]/30 hover:bg-[#D4785A]/20 transition-colors"
+            className={`h-10 rounded-xl px-5 text-sm font-semibold ${isDark ? "bg-white text-black hover:bg-white/90" : "bg-gray-900 text-white hover:bg-gray-800"}`}
           >
-            apply all
+            Apply
           </button>
         </div>
       </div>
