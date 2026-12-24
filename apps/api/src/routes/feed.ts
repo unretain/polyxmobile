@@ -12,7 +12,7 @@ import {
   isPulseConnected, getSolPrice,
   getNewPairs, getGraduating, getGraduated, getToken, getSnapshot,
   getCandles, hasCandles, tagPolyxLaunch, ensurePolyxCoin, withPolyx, getPolyxTradesFor,
-  launchPriceSolOf, getPolyxLaunchesBy,
+  launchPriceSolOf, getPolyxLaunchesBy, tagMayhem,
 } from "../pulse/feed";
 import * as ch from "../clickhouse/queries";
 import { clickhouseEnabled } from "../clickhouse/client";
@@ -134,7 +134,7 @@ feedRoutes.get("/new-pairs", async (req, res) => {
   if (clickhouseEnabled()) {
     try {
       const f = parseFilters(req.query);
-      const data = await memoStale(`f:np:${limit}:${fkey(f)}`, 1000, () => ch.getNewPairs(limit, sol, f));
+      const data = await memoStale(`f:np:${limit}:${fkey(f)}`, 1000, async () => tagMayhem(await ch.getNewPairs(limit, sol, f)));
       // With filters active an empty list is the correct answer. Falling through to
       // the in-memory list would ignore the filter entirely and show coins the user
       // explicitly excluded (a 30-minute age floor was returning 12-second-old coins).
@@ -150,7 +150,7 @@ feedRoutes.get("/graduating", async (req, res) => {
   if (clickhouseEnabled()) {
     try {
       const f = parseFilters(req.query);
-      const data = await memoStale(`f:gi:${limit}:${fkey(f)}`, 1000, () => ch.getGraduatingPairs(limit, sol, f));
+      const data = await memoStale(`f:gi:${limit}:${fkey(f)}`, 1000, async () => tagMayhem(await ch.getGraduatingPairs(limit, sol, f)));
       if (data.length || hasFilters(f)) return res.json({ data: withRisk(hasFilters(f) ? data : withPolyx(data, "final")), source: "clickhouse", solPrice: sol });
     } catch (e) { console.error("[feed] CH graduating:", (e as Error).message); }
   }
@@ -163,7 +163,7 @@ feedRoutes.get("/graduated", async (req, res) => {
   if (clickhouseEnabled()) {
     try {
       const f = parseFilters(req.query);
-      const data = await memoStale(`f:ge:${limit}:${fkey(f)}`, 1000, () => ch.getGraduatedPairs(limit, sol, f));
+      const data = await memoStale(`f:ge:${limit}:${fkey(f)}`, 1000, async () => tagMayhem(await ch.getGraduatedPairs(limit, sol, f)));
       if (data.length || hasFilters(f)) return res.json({ data: withRisk(dropRugs(hasFilters(f) ? data : withPolyx(data, "migrated"), sol)), source: "clickhouse", solPrice: sol });
     } catch (e) { console.error("[feed] CH graduated:", (e as Error).message); }
   }
