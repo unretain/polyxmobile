@@ -20,6 +20,9 @@ const config: CapacitorConfig = {
       backgroundColor: "#000000",
       showSpinner: false,
     },
+    SocialLogin: {
+      providers: { google: true, apple: true, facebook: false, twitter: false },
+    },
   },
 };
 

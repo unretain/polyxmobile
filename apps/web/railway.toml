@@ -3,7 +3,7 @@ builder = "nixpacks"
 buildCommand = "cd apps/web && npm install && npx prisma generate && npm run build"
 
 [deploy]
-startCommand = "cd apps/web && (npx prisma db push --skip-generate || echo \"prisma db push failed\") && npm run start"
+startCommand = "cd apps/web && (npx prisma db execute --file prisma/shared-db-additions.sql --schema prisma/schema.prisma || echo \"shared db additions skipped\") && npm run start"
 healthcheckPath = "/"
 healthcheckTimeout = 300
 restartPolicyType = "on_failure"

@@ -8,6 +8,7 @@ import { RentBanner } from "@/components/wallet/RentBanner";
 import { PumpCashbackCard } from "@/components/portfolio/PumpCashbackCard";
 import { useTradeLogStore, type LoggedTrade } from "@/stores/tradeLogStore";
 import { tokenPnl } from "@/lib/portfolio";
+import { PnlLine, type PnlPoint } from "@/components/charts/PnlLine";
 import { imgSrc } from "@/lib/imgSrc";
 import { formatNumber, shortenAddress, cn } from "@/lib/utils";
 import {
@@ -79,6 +80,8 @@ interface PnLData {
     winRate: number;
   };
   dailyPnL: DailyPnL[];
+  /** Running realized PnL after every sell, by time (local wallets only). */
+  points?: PnlPoint[];
   calendarData?: Record<string, DailyPnL>;
   positions: Position[];
   activePositions: Position[];
@@ -154,7 +157,9 @@ function buildLocalPortfolio(trades: LoggedTrade[], market: Map<string, MarketIn
   }
   positions.sort((a, b) => new Date(b.lastTradeAt || 0).getTime() - new Date(a.lastTradeAt || 0).getTime());
 
-  // Daily realized PnL for the chart/streaks (from sells only, they carry a date).
+  // Daily realized PnL for the chart/streaks (from sells only, they carry a date),
+  // and each sell's own realized PnL for the line.
+  const sells: PnlPoint[] = [];
   for (const [mint, mintTrades] of byMint) {
     const sorted = [...mintTrades].sort((a, b) => a.ts - b.ts);
     let bought = 0, cost = 0;
@@ -163,6 +168,7 @@ function buildLocalPortfolio(trades: LoggedTrade[], market: Map<string, MarketIn
       else {
         const avg = bought > 0 ? cost / bought : 0;
         const pnl = t.solAmount - avg * t.tokenAmount;
+        sells.push({ t: t.ts, pnl });
         const dateKey = new Date(t.ts).toISOString().split("T")[0];
         const d = daily.get(dateKey);
         if (d) d.pnl += pnl;
@@ -171,6 +177,12 @@ function buildLocalPortfolio(trades: LoggedTrade[], market: Map<string, MarketIn
   }
 
   const dailyPnL = Array.from(daily.values()).sort((a, b) => a.date.localeCompare(b.date));
+  sells.sort((a, b) => a.t - b.t);
+  let running = 0;
+  const firstTs = trades.reduce((m, t) => Math.min(m, t.ts), Infinity);
+  const points: PnlPoint[] = sells.length
+    ? [{ t: Math.min(firstTs, sells[0].t), pnl: 0 }, ...sells.map((s) => ({ t: s.t, pnl: (running += s.pnl) }))]
+    : [];
   let currentStreak = 0, bestStreak = 0, temp = 0;
   for (const d of dailyPnL) {
     if (d.pnl > 0) { temp++; if (temp > bestStreak) bestStreak = temp; } else { temp = 0; }
@@ -186,6 +198,7 @@ function buildLocalPortfolio(trades: LoggedTrade[], market: Map<string, MarketIn
     cumulativePnLBaseline: 0,
     summary: { totalRealizedPnl: totalPnl, totalVolume, totalTrades: trades.length, currentStreak, bestStreak, winRate },
     dailyPnL,
+    points,
     positions,
     activePositions: positions.filter((p) => p.isOpen),
     closedPositions: positions.filter((p) => !p.isOpen && p.totalSold > 0),
@@ -348,19 +361,25 @@ export default function PortfolioPage() {
     fetchPnL();
   }, [period, calendarYear, calendarMonth, wallet?.publicKey, myTrades.length]);
 
-  // Calculate cumulative PnL for chart
-  const cumulativePnL = useMemo(() => {
-    if (!data?.dailyPnL || data.dailyPnL.length === 0) return [];
+  // The PnL line: a point after every sell for a local wallet. The server's history
+  // (custodial accounts) only has days, so those become one point per day.
+  const pnlPoints = useMemo<PnlPoint[]>(() => {
+    if (data?.points?.length) {
+      // Local history is all-time; 1D/7D/30D show that window, counted from 0 at its start.
+      const days = period === "1d" ? 1 : period === "7d" ? 7 : period === "30d" ? 30 : 0;
+      if (!days) return data.points;
+      const from = Date.now() - days * 86_400_000;
+      const before = [...data.points].reverse().find((p) => p.t < from)?.pnl ?? 0;
+      const inside = data.points.filter((p) => p.t >= from).map((p) => ({ t: p.t, pnl: p.pnl - before }));
+      // Start where trading starts: the window's edge, or the first trade if later.
+      return inside.length ? [{ t: Math.max(from, data.points[0].t), pnl: 0 }, ...inside] : [];
+    }
+    if (!data?.dailyPnL?.length) return [];
     const base = data.cumulativePnLBaseline || 0;
     let cumulative = base;
-    const series = data.dailyPnL.map((d) => {
-      cumulative += d.pnl;
-      return { date: d.date, value: cumulative, dailyPnl: d.pnl };
-    });
-    // Prepend a baseline point so a single day of trading still draws a visible
-    // line (from 0 to the day's value) instead of a lone, invisible dot.
-    return [{ date: "", value: base, dailyPnl: 0 }, ...series];
-  }, [data]);
+    const days = data.dailyPnL.map((d) => ({ t: Date.parse(`${d.date}T23:59:59Z`), pnl: (cumulative += d.pnl) }));
+    return [{ t: days[0].t - 86_400_000, pnl: base }, ...days];
+  }, [data, period]);
 
   // Calendar navigation
   const prevMonth = () => {
@@ -660,7 +679,7 @@ export default function PortfolioPage() {
                   isDark={isDark}
                 />
               ) : (
-                <PnLChart data={cumulativePnL} isDark={isDark} />
+                <PnLChart points={pnlPoints} isDark={isDark} />
               )}
 
               {/* Recent Activity */}
@@ -933,73 +952,45 @@ function StatCard({
   );
 }
 
-// PnL Chart Component
-function PnLChart({ data, isDark }: { data: { date: string; value: number; dailyPnl: number }[]; isDark: boolean }) {
-  if (!data || data.length === 0) {
+// PnL Chart: the same press-and-hold, drag-to-scrub line (with haptics) as the KOL view.
+function PnLChart({ points, isDark }: { points: PnlPoint[]; isDark: boolean }) {
+  const [scrub, setScrub] = useState<number | null>(null);
+  const card = `p-4 rounded-xl border ${isDark ? "bg-white/5 border-white/10" : "bg-white border-gray-200"}`;
+  const muted = isDark ? "text-white/40" : "text-gray-400";
+
+  if (points.length < 2) {
     return (
       <div className={`h-48 rounded-xl border flex items-center justify-center ${isDark ? "bg-white/5 border-white/10" : "bg-white border-gray-200"}`}>
-        <p className={`text-sm ${isDark ? "text-white/40" : "text-gray-400"}`}>No data to display</p>
+        <p className={`text-sm ${muted}`}>No trades</p>
       </div>
     );
   }
 
-  const minValue = Math.min(...data.map((d) => d.value));
-  const maxValue = Math.max(...data.map((d) => d.value));
-  const range = maxValue - minValue || 1;
-  const height = 160;
-  const width = 100;
-
-  // Generate SVG path. With a single data point, i/(length-1) is 0/0 = NaN and the
-  // whole SVG breaks, center the lone point instead.
-  const points = data.map((d, i) => {
-    const x = data.length > 1 ? (i / (data.length - 1)) * width : width / 2;
-    const y = height - ((d.value - minValue) / range) * height;
-    return `${x},${y}`;
-  }).join(" ");
-
-  const isPositive = data[data.length - 1]?.value >= 0;
+  const at = points[scrub ?? points.length - 1];
+  const up = at.pnl >= 0;
+  const when = new Date(at.t);
+  const day = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
 
   return (
-    <div className={`p-4 rounded-xl border ${isDark ? "bg-white/5 border-white/10" : "bg-white border-gray-200"}`}>
-      <div className="flex items-center justify-between mb-3">
-        <h3 className={`text-sm font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>
-          Cumulative PnL
-        </h3>
-        <span className={cn(
-          "text-xs font-medium",
-          isPositive ? "text-green-500" : "text-red-500"
-        )}>
-          {isPositive ? "+" : ""}{data[data.length - 1]?.value.toFixed(4)} SOL
+    <div className={card}>
+      <div className="flex items-start justify-between mb-3">
+        <div>
+          <h3 className={`text-sm font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>Cumulative PnL</h3>
+          {scrub != null && (
+            <div className={`text-[11px] tabular-nums ${muted}`}>
+              {day(at.t)} {when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
+            </div>
+          )}
+        </div>
+        <span className={cn("text-sm font-mono font-semibold tabular-nums", up ? "text-up" : "text-down")}>
+          {up ? "+" : "-"}{Math.abs(at.pnl).toFixed(4)} SOL
         </span>
       </div>
-      <svg viewBox={`0 0 ${width} ${height}`} className="w-full h-40">
-        {/* Zero line */}
-        {minValue < 0 && maxValue > 0 && (
-          <line
-            x1="0"
-            y1={height - ((0 - minValue) / range) * height}
-            x2={width}
-            y2={height - ((0 - minValue) / range) * height}
-            stroke={isDark ? "rgba(255,255,255,0.2)" : "rgba(0,0,0,0.1)"}
-            strokeWidth="0.5"
-            strokeDasharray="2,2"
-          />
-        )}
-        {/* Area fill */}
-        <polygon
-          points={`0,${height} ${points} ${width},${height}`}
-          fill={isPositive ? "rgba(34, 197, 94, 0.2)" : "rgba(239, 68, 68, 0.2)"}
-        />
-        {/* Line */}
-        <polyline
-          points={points}
-          fill="none"
-          stroke={isPositive ? "#22c55e" : "#ef4444"}
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        />
-      </svg>
+      <PnlLine points={points} onScrub={setScrub} isDark={isDark} />
+      <div className={`mt-1.5 flex justify-between text-[10px] tabular-nums ${muted}`}>
+        <span>{day(points[0].t)}</span>
+        <span>{day(points[points.length - 1].t)}</span>
+      </div>
     </div>
   );
 }

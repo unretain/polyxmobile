@@ -624,3 +624,111 @@ export async function getTokensMissingSocials(limit: number, hours = 6) {
     { limit, hours }
   );
 }
+
+// ---- Holder risk stats ------------------------------------------------------
+// Built from our own trades table: every buy/sell carries the wallet and token
+// amount, so a wallet's balance is bought - sold. Misses plain wallet-to-wallet
+// transfers, which is the price of not paying an indexer.
+//
+// dev:      tokens.creator when we recorded it, else the coin's first trader (the
+//           create tx carries the dev's own buy, so that is the same wallet).
+// snipers:  first buy landed in the creation slot (block 0), dev excluded.
+// bundlers: first buy shares a transaction with another wallet's, or shares a slot
+//           with another wallet's within the first 3 slots.
+
+export interface RiskRow {
+  mint: string;
+  dev: string;
+  holders: number;
+  top10: number;
+  dev_bal: number;
+  dev_bought: number;
+  dev_sold: number;
+  snipers_bal: number;
+  snipers: number;
+  bundle_bal: number;
+  bundlers: number;
+}
+
+const WALLETS_SQL = (filter: string) => `
+  w AS (
+    SELECT mint, trader,
+      sumIf(token_amount, is_buy = 1) AS bought,
+      sumIf(token_amount, is_buy = 0) AS sold,
+      sumIf(sol_amount, is_buy = 1) AS sol_in,
+      sumIf(sol_amount, is_buy = 0) AS sol_out,
+      countIf(is_buy = 1) AS nbuys,
+      countIf(is_buy = 0) AS nsells,
+      minIf(slot, is_buy = 1) AS first_buy,
+      argMinIf(signature, slot, is_buy = 1) AS first_sig,
+      max(ts) AS last_ts
+    FROM trades WHERE ${filter} AND trader != ''
+    GROUP BY mint, trader
+  ),
+  m AS (
+    SELECT tr.mint AS mint,
+      if(any(tk.created_slot) > 0, any(tk.created_slot), min(tr.slot)) AS c_slot,
+      if(any(tk.creator) != '', any(tk.creator), argMin(tr.trader, (tr.slot, tr.seq))) AS dev
+    FROM trades tr LEFT JOIN (SELECT mint, creator, created_slot FROM tokens FINAL WHERE ${filter}) tk ON tr.mint = tk.mint
+    WHERE ${filter.replace(/^mint\b/, "tr.mint")}
+    GROUP BY tr.mint
+  ),
+  sigs AS (SELECT mint, first_sig FROM w WHERE first_sig != '' GROUP BY mint, first_sig HAVING count() > 1),
+  early AS (
+    SELECT w.mint AS mint, w.first_buy AS first_buy FROM w INNER JOIN m ON w.mint = m.mint
+    WHERE w.first_buy <= m.c_slot + 2 GROUP BY mint, first_buy HAVING count() > 1
+  )`;
+
+export async function getRiskStats(mints: string[]): Promise<RiskRow[]> {
+  if (!mints.length) return [];
+  return q<RiskRow>(
+    `WITH ${WALLETS_SQL("mint IN {mints:Array(String)}")}
+     SELECT w.mint AS mint,
+       any(m.dev) AS dev,
+       countIf(w.bought - w.sold > 1) AS holders,
+       arraySum(arraySlice(arrayReverseSort(groupArrayIf(w.bought - w.sold, w.bought - w.sold > 1)), 1, 10)) AS top10,
+       sumIf(greatest(w.bought - w.sold, 0), w.trader = m.dev) AS dev_bal,
+       sumIf(w.bought, w.trader = m.dev) AS dev_bought,
+       sumIf(w.sold, w.trader = m.dev) AS dev_sold,
+       sumIf(greatest(w.bought - w.sold, 0), w.first_buy = m.c_slot AND w.trader != m.dev) AS snipers_bal,
+       countIf(w.first_buy = m.c_slot AND w.trader != m.dev) AS snipers,
+       sumIf(greatest(w.bought - w.sold, 0), (w.mint, w.first_sig) IN (SELECT mint, first_sig FROM sigs) OR (w.mint, w.first_buy) IN (SELECT mint, first_buy FROM early)) AS bundle_bal,
+       countIf((w.mint, w.first_sig) IN (SELECT mint, first_sig FROM sigs) OR (w.mint, w.first_buy) IN (SELECT mint, first_buy FROM early)) AS bundlers
+     FROM w INNER JOIN m ON w.mint = m.mint
+     GROUP BY w.mint`,
+    { mints }
+  );
+}
+
+export interface WalletRow {
+  trader: string;
+  bought: number;
+  sold: number;
+  sol_in: number;
+  sol_out: number;
+  nbuys: number;
+  nsells: number;
+  first_buy: number;
+  first_sig: string;
+  last_ts: number;
+  is_dev: number;
+  sniper: number;
+  bundler: number;
+}
+
+/** Every wallet that traded one coin, with the tags the inspect view shows. */
+export async function getCoinWallets(mint: string): Promise<WalletRow[]> {
+  return q<WalletRow>(
+    `WITH ${WALLETS_SQL("mint = {mint:String}")}
+     SELECT w.trader AS trader, w.bought AS bought, w.sold AS sold, w.sol_in AS sol_in, w.sol_out AS sol_out,
+       w.nbuys AS nbuys, w.nsells AS nsells, w.first_buy AS first_buy, w.first_sig AS first_sig,
+       toUnixTimestamp64Milli(w.last_ts) AS last_ts,
+       w.trader = m.dev AS is_dev,
+       w.first_buy = m.c_slot AND w.trader != m.dev AS sniper,
+       (w.mint, w.first_sig) IN (SELECT mint, first_sig FROM sigs) OR (w.mint, w.first_buy) IN (SELECT mint, first_buy FROM early) AS bundler
+     FROM w INNER JOIN m ON w.mint = m.mint
+     ORDER BY greatest(w.bought - w.sold, 0) DESC
+     LIMIT 2000`,
+    { mint }
+  );
+}

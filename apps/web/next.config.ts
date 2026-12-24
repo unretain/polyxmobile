@@ -18,6 +18,16 @@ const IMG_ORIGIN =
 
 const nextConfig: NextConfig = {
   transpilePackages: ["@shared/types"],
+  // Railway's own *.up.railway.app address mirrors the site; keep it out of search results.
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        has: [{ type: "host", value: "(?<host>.+)\\.up\\.railway\\.app" }],
+        headers: [{ key: "X-Robots-Tag", value: "noindex, nofollow" }],
+      },
+    ];
+  },
   async rewrites() {
     return [{ source: "/imgp/:path*", destination: `${IMG_ORIGIN}/:path*` }];
   },

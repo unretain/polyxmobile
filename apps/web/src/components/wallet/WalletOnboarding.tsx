@@ -6,6 +6,7 @@ import { Copy, Check, Eye, EyeOff, ChevronRight, AlertTriangle, Download, Plus }
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { feel } from "@/lib/feel";
 import { generateWalletWithMnemonic, formatMnemonicForDisplay, deriveKeypairFromMnemonic, validateMnemonic } from "@/lib/mobileWallet";
+import { socialSignIn, sessionEmailProof, appleAvailable, socialAvailable, isNativeApp, type SocialProvider } from "@/lib/socialSignIn";
 
 interface WalletOnboardingProps {
   isOpen: boolean;
@@ -79,33 +80,66 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
       });
       const j = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(j.error || "Wrong code.");
-      try {
-        localStorage.setItem(EMAIL_KEY, email.trim());
-        localStorage.setItem(EMAIL_PROOF_KEY, j.proof);
-        localStorage.setItem(EMAIL_DECISION_KEY, email.trim());
-      } catch {}
-      // Same email signed up before? Offer the existing wallet instead of
-      // silently minting a fresh one.
-      try {
-        const lr = await fetch("/api/wallet/lookup", {
-          method: "POST", headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: email.trim(), emailProof: j.proof }),
-        });
-        const lj = await lr.json().catch(() => ({}));
-        const known: string[] = Array.isArray(lj.wallets) ? lj.wallets : [];
-        const local = new Set(useMobileWalletStore.getState().accounts.map((a) => a.publicKey));
-        const missing = known.filter((a) => !local.has(a));
-        if (missing.length > 0) {
-          setKnownWallets(missing);
-          setStep("welcome-back");
-          return;
-        }
-      } catch { /* lookup is best-effort */ }
-      setStep("choose");
+      await continueWithProof(email.trim(), j.proof);
     } catch (e) {
       setEmailError(e instanceof Error ? e.message : "Wrong code.");
     } finally { setEmailBusy(false); }
   };
+
+  // Shared by the email code, Apple and Google: remember the verified email,
+  // then offer any wallet already linked to it before minting a new one.
+  const continueWithProof = async (addr: string, proof: string) => {
+    try {
+      localStorage.setItem(EMAIL_KEY, addr);
+      localStorage.setItem(EMAIL_PROOF_KEY, proof);
+      localStorage.setItem(EMAIL_DECISION_KEY, addr);
+    } catch {}
+    setEmail(addr);
+    try {
+      const lr = await fetch("/api/wallet/lookup", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: addr, emailProof: proof }),
+      });
+      const lj = await lr.json().catch(() => ({}));
+      const known: string[] = Array.isArray(lj.wallets) ? lj.wallets : [];
+      const local = new Set(useMobileWalletStore.getState().accounts.map((a) => a.publicKey));
+      const missing = known.filter((a) => !local.has(a));
+      if (missing.length > 0) {
+        setKnownWallets(missing);
+        setStep("welcome-back");
+        return;
+      }
+    } catch { /* lookup is best-effort */ }
+    setStep("choose");
+  };
+
+  const [socialBusy, setSocialBusy] = useState<SocialProvider | null>(null);
+  const continueWithSocial = async (provider: SocialProvider) => {
+    setSocialBusy(provider); setEmailError("");
+    try {
+      const done = await socialSignIn(provider, window.location.href);
+      if (!done) return; // website: the page is redirecting to the provider
+      const p = await sessionEmailProof();
+      if (p) await continueWithProof(p.email, p.proof);
+      else {
+        // Signed in, but the provider kept the email private.
+        try { localStorage.setItem(EMAIL_DECISION_KEY, provider); } catch {}
+        setStep("choose");
+      }
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : "Sign-in failed.";
+      if (msg !== "cancelled") setEmailError(msg);
+    } finally { setSocialBusy(null); }
+  };
+
+  // Back from the website's Apple / Google redirect: pick the session up.
+  useEffect(() => {
+    if (!isOpen || step !== "signup" || isNativeApp()) return;
+    let alive = true;
+    sessionEmailProof().then((p) => { if (alive && p) continueWithProof(p.email, p.proof); });
+    return () => { alive = false; };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isOpen]);
 
   // Import wallet state
   // One box per word. Pasting a whole phrase into any box fills them all.
@@ -353,6 +387,36 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
               </div>
 
               <div className="space-y-3">
+                {appleAvailable() && (
+                  <button
+                    onClick={() => continueWithSocial("apple")}
+                    disabled={!!socialBusy || emailBusy}
+                    type="button"
+                    className="w-full flex items-center justify-center gap-2.5 bg-white text-black font-semibold py-4 rounded-xl transition-opacity hover:opacity-90 disabled:opacity-50 touch-manipulation"
+                  >
+                    <svg viewBox="0 0 24 24" className="h-5 w-5" fill="currentColor" aria-hidden>
+                      <path d="M12.152 6.896c-.948 0-2.415-1.078-3.96-1.04-2.04.027-3.91 1.183-4.961 3.014-2.117 3.675-.546 9.103 1.519 12.09 1.013 1.454 2.208 3.09 3.792 3.039 1.52-.065 2.09-.987 3.935-.987 1.831 0 2.35.987 3.96.948 1.637-.026 2.676-1.48 3.676-2.948 1.156-1.688 1.636-3.325 1.662-3.415-.039-.013-3.182-1.221-3.22-4.857-.026-3.04 2.48-4.494 2.597-4.559-1.429-2.09-3.623-2.324-4.39-2.376-2-.156-3.675 1.09-4.61 1.09zM15.53 3.83c.843-1.012 1.4-2.427 1.245-3.83-1.207.052-2.662.805-3.532 1.818-.78.896-1.454 2.338-1.273 3.714 1.338.104 2.715-.688 3.559-1.701" />
+                    </svg>
+                    {socialBusy === "apple" ? "Signing in..." : "Continue with Apple"}
+                  </button>
+                )}
+                {socialAvailable() && (<>
+                <button
+                  onClick={() => continueWithSocial("google")}
+                  disabled={!!socialBusy || emailBusy}
+                  type="button"
+                  className="w-full flex items-center justify-center gap-2.5 bg-white/5 hover:bg-white/10 border border-white/10 text-white font-semibold py-4 rounded-xl transition-colors disabled:opacity-50 touch-manipulation"
+                >
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  <img src="/google-logo.png" alt="" className="h-5 w-5" />
+                  {socialBusy === "google" ? "Signing in..." : "Continue with Google"}
+                </button>
+                <div className="flex items-center gap-3 py-1 text-xs text-white/30">
+                  <div className="h-px flex-1 bg-white/10" />
+                  or
+                  <div className="h-px flex-1 bg-white/10" />
+                </div>
+                </>)}
                 <input
                   type="email"
                   value={email}

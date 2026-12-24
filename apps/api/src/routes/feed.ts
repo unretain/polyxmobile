@@ -17,6 +17,7 @@ import {
 import * as ch from "../clickhouse/queries";
 import { clickhouseEnabled } from "../clickhouse/client";
 import { memo } from "../lib/memo";
+import { withRisk, dropRugs } from "../pulse/risk";
 
 export const feedRoutes = Router();
 
@@ -137,10 +138,10 @@ feedRoutes.get("/new-pairs", async (req, res) => {
       // With filters active an empty list is the correct answer. Falling through to
       // the in-memory list would ignore the filter entirely and show coins the user
       // explicitly excluded (a 30-minute age floor was returning 12-second-old coins).
-      if (data.length || hasFilters(f)) return res.json({ data: hasFilters(f) ? data : withPolyx(data, "new"), source: "clickhouse", solPrice: sol, realtime: isPulseConnected() });
+      if (data.length || hasFilters(f)) return res.json({ data: withRisk(hasFilters(f) ? data : withPolyx(data, "new")), source: "clickhouse", solPrice: sol, realtime: isPulseConnected() });
     } catch (e) { console.error("[feed] CH new-pairs:", (e as Error).message); }
   }
-  res.json({ data: withPolyx(getNewPairs(limit), "new"), source: "grpc", solPrice: sol, realtime: isPulseConnected() });
+  res.json({ data: withRisk(withPolyx(getNewPairs(limit), "new")), source: "grpc", solPrice: sol, realtime: isPulseConnected() });
 });
 
 feedRoutes.get("/graduating", async (req, res) => {
@@ -150,10 +151,10 @@ feedRoutes.get("/graduating", async (req, res) => {
     try {
       const f = parseFilters(req.query);
       const data = await memo(`f:gi:${limit}:${fkey(f)}`, 1000, () => ch.getGraduatingPairs(limit, sol, f));
-      if (data.length || hasFilters(f)) return res.json({ data: hasFilters(f) ? data : withPolyx(data, "final"), source: "clickhouse", solPrice: sol });
+      if (data.length || hasFilters(f)) return res.json({ data: withRisk(hasFilters(f) ? data : withPolyx(data, "final")), source: "clickhouse", solPrice: sol });
     } catch (e) { console.error("[feed] CH graduating:", (e as Error).message); }
   }
-  res.json({ data: withPolyx(getGraduating(limit), "final"), source: "grpc", solPrice: sol });
+  res.json({ data: withRisk(withPolyx(getGraduating(limit), "final")), source: "grpc", solPrice: sol });
 });
 
 feedRoutes.get("/graduated", async (req, res) => {
@@ -163,10 +164,10 @@ feedRoutes.get("/graduated", async (req, res) => {
     try {
       const f = parseFilters(req.query);
       const data = await memo(`f:ge:${limit}:${fkey(f)}`, 1000, () => ch.getGraduatedPairs(limit, sol, f));
-      if (data.length || hasFilters(f)) return res.json({ data: hasFilters(f) ? data : withPolyx(data, "migrated"), source: "clickhouse", solPrice: sol });
+      if (data.length || hasFilters(f)) return res.json({ data: withRisk(dropRugs(hasFilters(f) ? data : withPolyx(data, "migrated"), sol)), source: "clickhouse", solPrice: sol });
     } catch (e) { console.error("[feed] CH graduated:", (e as Error).message); }
   }
-  res.json({ data: withPolyx(getGraduated(limit), "migrated"), source: "grpc", solPrice: sol });
+  res.json({ data: withRisk(dropRugs(withPolyx(getGraduated(limit), "migrated"), sol)), source: "grpc", solPrice: sol });
 });
 
 // Token detail: in-memory first (freshest live price), else ClickHouse so a coin

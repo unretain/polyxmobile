@@ -22,7 +22,7 @@ import { getNewPairs, getGraduating, getGraduated, getCandles, getToken, getSolP
 import * as ch from "../clickhouse/queries";
 import { clickhouseEnabled } from "../clickhouse/client";
 import { memo } from "../lib/memo";
-import { getHolders } from "../pulse/holders";
+import { getHoldersDurable } from "../pulse/holders";
 
 export const pulseRoutes = Router();
 
@@ -596,8 +596,8 @@ pulseRoutes.get("/holders/:address", async (req, res) => {
     const { address } = req.params;
 
     if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) return res.status(400).json({ error: "Invalid address" });
-    // From the live feed's holder book (no provider we have serves top holders).
-    res.json(getHolders(address));
+    // Built from our own trade history (no provider we have serves top holders).
+    res.json(await getHoldersDurable(address));
   } catch (error) {
     console.error("Error fetching holders:", error);
     res.status(500).json({ error: "Failed to fetch holders" });

@@ -1,9 +1,14 @@
 import NextAuth from "next-auth";
 import Google from "next-auth/providers/google";
+import Apple from "next-auth/providers/apple";
 import Credentials from "next-auth/providers/credentials";
 import { PrismaAdapter } from "@auth/prisma-adapter";
 import bcrypt from "bcryptjs";
 import { prisma } from "./prisma";
+import { appleConfigured, appleClientSecret, crossSiteCheckCookies } from "./appleAuth";
+import { userFromNativeToken, type NativeProvider } from "./nativeAuth";
+
+const SECURE = process.env.NODE_ENV === "production" || (process.env.AUTH_URL || "").startsWith("https://");
 
 // Accounts are non-custodial: the server never generates, stores or decrypts a
 // wallet key. Wallets live on the user's device (or in Phantom).
@@ -31,6 +36,35 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       clientSecret: process.env.GOOGLE_CLIENT_SECRET!,
     }),
 
+    // Sign in with Apple (website flow). Only registered once its keys are set.
+    ...(appleConfigured()
+      ? [Apple({ clientId: process.env.APPLE_ID!, clientSecret: appleClientSecret() })]
+      : []),
+
+    // The app's native Apple / Google sheet: verifies the signed ID token it
+    // returns and maps it onto the same accounts (see lib/nativeAuth.ts).
+    Credentials({
+      id: "native",
+      name: "native",
+      credentials: {
+        provider: { type: "text" },
+        idToken: { type: "text" },
+        name: { type: "text" },
+      },
+      async authorize(credentials) {
+        const provider = credentials?.provider as NativeProvider;
+        const idToken = credentials?.idToken as string;
+        if ((provider !== "apple" && provider !== "google") || !idToken) return null;
+        try {
+          const user = await userFromNativeToken(provider, idToken, credentials?.name as string | undefined);
+          return { id: user.id, email: user.email, name: user.name, image: user.image };
+        } catch (e) {
+          console.warn("[auth] native sign-in rejected:", (e as Error).message);
+          return null;
+        }
+      },
+    }),
+
     // Email/Password credentials (stored in Supabase PostgreSQL)
     Credentials({
       name: "credentials",
@@ -46,8 +80,10 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
         const email = credentials.email as string;
         const password = credentials.password as string;
 
-        // Check if this is a Phantom wallet login (email ends with @phantom)
-        const isPhantomLogin = email.endsWith("@phantom");
+        // The old "Phantom login" used the wallet's PUBLIC key as the password, so
+        // anyone who knew an address could sign in as its owner. Refused.
+        if (email.endsWith("@phantom")) return null;
+        const isPhantomLogin = false;
 
         // Find user in database
         const user = await prisma.user.findUnique({
@@ -114,8 +150,8 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
       if (user) {
         token.id = user.id;
       }
-      if (account?.provider === "google") {
-        token.provider = "google";
+      if (account?.provider) {
+        token.provider = account.provider;
       }
 
       // Only fetch user data on sign-in or explicit update trigger
@@ -154,6 +190,9 @@ export const { handlers, signIn, signOut, auth } = NextAuth({
     strategy: "jwt",
   },
   trustHost: true,
+  // Only the check cookies are overridden (Apple's cross-site form POST needs
+  // SameSite=None); the session cookie keeps Auth.js defaults.
+  cookies: crossSiteCheckCookies(SECURE),
   // Let NextAuth handle cookies automatically - explicit config was causing signout issues
   // The old cookies without domain attribute conflicted with new domain-scoped cookies
 });

@@ -2,7 +2,8 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Mail, KeyRound, Users, Sun, Moon, ChevronRight, Fuel, ExternalLink, Vibrate, Volume2 } from "lucide-react";
+import { Mail, KeyRound, Users, Sun, Moon, ChevronRight, Fuel, ExternalLink, Vibrate, Volume2, Trash2 } from "lucide-react";
+import { signOut } from "next-auth/react";
 import { feel, feelPrefs } from "@/lib/feel";
 import { useThemeStore } from "@/stores/themeStore";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
@@ -28,13 +29,51 @@ export default function SettingsPage() {
   const [sounds, setSounds] = useState(true);
   useEffect(() => { setHaptics(feelPrefs.haptics()); setSounds(feelPrefs.sounds()); }, []);
 
+  const [signedIn, setSignedIn] = useState(false);
+  const [deleteStep, setDeleteStep] = useState<"idle" | "confirm" | "wallet" | "busy">("idle");
+  const [custodialWallet, setCustodialWallet] = useState<string | null>(null);
+  const [deleteError, setDeleteError] = useState("");
+
   useEffect(() => {
     try {
       const e = localStorage.getItem("polyx-email");
       setEmail(e && e.includes("@") ? e : null);
     } catch {}
     setTip(getPriorityFeeSol());
+    fetch("/api/auth/session").then((r) => r.json()).then((s) => setSignedIn(!!s?.user)).catch(() => {});
   }, [emailAuthOpen]);
+
+  const deleteAccount = async (confirmCustodialWallet: boolean) => {
+    setDeleteStep("busy"); setDeleteError("");
+    try {
+      let proofEmail = "", emailProof = "";
+      try {
+        proofEmail = localStorage.getItem("polyx-email") || "";
+        emailProof = localStorage.getItem("polyx-email-proof") || "";
+      } catch {}
+      const r = await fetch("/api/account/delete", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: proofEmail, emailProof, confirmCustodialWallet }),
+      });
+      const j = await r.json().catch(() => ({}));
+      if (j.needsWalletConfirm) {
+        setCustodialWallet(j.walletAddress || null);
+        setDeleteStep("wallet");
+        return;
+      }
+      if (!r.ok || !j.ok) throw new Error(j.error || "Could not delete the account.");
+      try {
+        localStorage.removeItem("polyx-email");
+        localStorage.removeItem("polyx-email-proof");
+        localStorage.removeItem("polyx-email-decision");
+      } catch {}
+      await signOut({ redirect: false }).catch(() => {});
+      setEmail(null); setSignedIn(false); setDeleteStep("idle");
+    } catch (e) {
+      setDeleteError(e instanceof Error ? e.message : "Could not delete the account.");
+      setDeleteStep("confirm");
+    }
+  };
 
   const card = `rounded-2xl border ${isDark ? "bg-white/[0.04] border-white/10" : "bg-white border-black/10"}`;
   const label = `text-[11px] font-semibold uppercase tracking-[0.14em] ${isDark ? "text-white/50" : "text-black/50"}`;
@@ -70,6 +109,44 @@ export default function SettingsPage() {
             <span className={`text-sm ${rowText}`}>Sign in with email</span>
             <ChevronRight className={`ml-auto h-4 w-4 ${subText}`} />
           </button>
+        )}
+        {(email || signedIn) && (
+          deleteStep === "idle" ? (
+            <button
+              onClick={() => setDeleteStep("confirm")}
+              className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl border transition-colors ${
+                isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5"
+              }`}
+            >
+              <Trash2 className="h-4 w-4 text-[#EF8A80]" />
+              <span className="text-sm text-[#EF8A80]">Delete account</span>
+            </button>
+          ) : (
+            <div className={`rounded-xl border px-3 py-3 space-y-3 ${isDark ? "border-[#EF8A80]/30" : "border-[#EF8A80]/40"}`}>
+              <p className={`text-sm ${rowText}`}>
+                {deleteStep === "wallet"
+                  ? `This also deletes the polyx.trade wallet${custodialWallet ? ` ${shortenAddress(custodialWallet, 4)}` : ""}. Funds in it are lost unless you exported its key.`
+                  : "Delete your Polyx account?"}
+              </p>
+              {deleteError && <p className="text-xs text-[#EF8A80]">{deleteError}</p>}
+              <div className="flex gap-2">
+                <button
+                  onClick={() => { setDeleteStep("idle"); setDeleteError(""); }}
+                  disabled={deleteStep === "busy"}
+                  className={`flex-1 py-2 rounded-lg text-sm border ${isDark ? "border-white/10 text-white/70" : "border-black/10 text-black/70"}`}
+                >
+                  Cancel
+                </button>
+                <button
+                  onClick={() => deleteAccount(deleteStep === "wallet" || !!custodialWallet)}
+                  disabled={deleteStep === "busy"}
+                  className="flex-1 py-2 rounded-lg text-sm font-semibold bg-[#EF8A80] text-black disabled:opacity-50"
+                >
+                  {deleteStep === "busy" ? "Deleting..." : "Delete"}
+                </button>
+              </div>
+            </div>
+          )
         )}
       </div>
 
