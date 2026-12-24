@@ -16,6 +16,14 @@
 			"launchShowDuration": 2000,
 			"backgroundColor": "#000000",
 			"showSpinner": false
+		},
+		"SocialLogin": {
+			"providers": {
+				"google": true,
+				"apple": true,
+				"facebook": false,
+				"twitter": false
+			}
 		}
 	},
 	"packageClassList": [
@@ -23,6 +31,7 @@
 		"HapticsPlugin",
 		"PushNotificationsPlugin",
 		"SplashScreenPlugin",
-		"NfcPlugin"
+		"NfcPlugin",
+		"SocialLoginPlugin"
 	]
 }

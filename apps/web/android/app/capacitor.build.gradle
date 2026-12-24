@@ -11,8 +11,10 @@ apply from: "../capacitor-cordova-android-plugins/cordova.variables.gradle"
 dependencies {
     implementation project(':capacitor-community-in-app-review')
     implementation project(':capacitor-haptics')
+    implementation project(':capacitor-push-notifications')
     implementation project(':capacitor-splash-screen')
     implementation project(':capgo-capacitor-nfc')
+    implementation project(':capgo-capacitor-social-login')
 
 }
 
