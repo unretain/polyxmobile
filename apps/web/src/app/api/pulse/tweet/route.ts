@@ -38,7 +38,10 @@ export interface Tweet {
 
 type Preview =
   | ({ kind: "tweet"; quoted?: Tweet } & Tweet)
-  | { kind: "profile"; handle: string; url: string; author?: string; avatar?: string; latest?: Tweet }
+  | {
+      kind: "profile"; handle: string; url: string; author?: string; avatar?: string; latest?: Tweet;
+      banner?: string; bio?: string; followers?: number; following?: number; joined?: string; verified?: boolean;
+    }
   | { kind: "link"; url: string };
 
 function decodeEntities(s: string): string {
@@ -147,6 +150,36 @@ async function fromOEmbed(url: string, handle: string): Promise<Preview | null> 
  * An X API bearer token would make this reliable and is the right fix if profiles
  * matter: GET /2/users/by/username/:handle?expansions=pinned_tweet_id.
  */
+/**
+ * The profile itself, the way X's own hover card shows it: name, avatar, banner,
+ * bio, follower counts. FxTwitter's public API serves this without a key.
+ */
+async function profileInfo(handle: string) {
+  try {
+    const r = await fetch(`https://api.fxtwitter.com/${encodeURIComponent(handle)}`, {
+      signal: AbortSignal.timeout(4000),
+      headers: { "user-agent": UA, accept: "application/json" },
+    });
+    if (!r.ok) return null;
+    const u = (await r.json())?.user;
+    if (!u?.screen_name) return null;
+    return {
+      handle: String(u.screen_name),
+      author: u.name ? String(u.name) : undefined,
+      // _normal is 48px; the card shows it bigger.
+      avatar: u.avatar_url ? String(u.avatar_url).replace("_normal.", "_200x200.") : undefined,
+      banner: u.banner_url ? String(u.banner_url) : undefined,
+      bio: u.description ? String(u.description) : undefined,
+      followers: Number(u.followers) || 0,
+      following: Number(u.following) || 0,
+      joined: u.joined ? String(u.joined) : undefined,
+      verified: !!u.verification?.verified,
+    };
+  } catch {
+    return null;
+  }
+}
+
 async function profileLatest(handle: string): Promise<Tweet | undefined> {
   try {
     const r = await fetch(
@@ -191,10 +224,10 @@ export async function GET(req: NextRequest) {
         headers: { "Cache-Control": "public, max-age=3600" },
       });
     }
-    const latest = await profileLatest(handle);
+    const [info, latest] = await Promise.all([profileInfo(handle), profileLatest(handle)]);
     return NextResponse.json(
-      { kind: "profile", handle, url: target.toString(), latest, avatar: latest?.avatar } as Preview,
-      { headers: { "Cache-Control": `public, max-age=${latest ? 900 : 300}` } }
+      { kind: "profile", url: target.toString(), latest, avatar: latest?.avatar, ...(info || {}), handle: info?.handle || handle } as Preview,
+      { headers: { "Cache-Control": `public, max-age=${info || latest ? 900 : 300}` } }
     );
   }
 
