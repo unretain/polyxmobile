@@ -4,11 +4,12 @@
  * outside coins, which have no fees or chart history.
  */
 
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { feedFetch } from "@/lib/feed";
 
-export async function GET() {
-  const feed = await feedFetch(`/api/feed/graduating?limit=20`);
+export async function GET(req: NextRequest) {
+  const limit = Math.min(Math.max(parseInt(req.nextUrl.searchParams.get("limit") || "20") || 20, 1), 100);
+  const feed = await feedFetch(`/api/feed/graduating?limit=${limit}`);
   if (feed && Array.isArray(feed.data)) {
     return NextResponse.json({ data: feed.data, sources: ["grpc"], realtime: true, solPrice: feed.solPrice ?? 0 });
   }

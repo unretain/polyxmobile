@@ -96,7 +96,15 @@ export function withRisk<T extends { address: string }>(rows: T[]): (T & Partial
  * Polyx coins trade on their own pool and are judged by it, not by this rule.
  */
 const MIN_POOL_SOL = 5;
-export function dropRugs<T extends { liquidity?: number; source?: string; launchpad?: string }>(rows: T[], solPrice: number): T[] {
+// A drained pool also prices the coin near zero. Requiring BOTH keeps a coin whose
+// liquidity we simply failed to read (0 SOL) but that still trades at a real cap.
+const MAX_RUG_MCAP_SOL = 50;
+export function dropRugs<T extends { liquidity?: number; marketCap?: number; source?: string; launchpad?: string }>(rows: T[], solPrice: number): T[] {
   if (!(solPrice > 0)) return rows;
-  return rows.filter((t) => t.launchpad === "polyx" || t.source === "polyx" || (Number(t.liquidity) || 0) / (2 * solPrice) >= MIN_POOL_SOL);
+  return rows.filter((t) => {
+    if (t.launchpad === "polyx" || t.source === "polyx") return true;
+    const poolSol = (Number(t.liquidity) || 0) / (2 * solPrice);
+    const mcapSol = (Number(t.marketCap) || 0) / solPrice;
+    return !(poolSol < MIN_POOL_SOL && mcapSol < MAX_RUG_MCAP_SOL);
+  });
 }
