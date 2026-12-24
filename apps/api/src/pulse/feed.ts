@@ -14,7 +14,7 @@ import bs58 from "bs58";
 import { createHash } from "crypto";
 // Dual-write persistence: this single decoder feeds ClickHouse too (no 2nd gRPC).
 import { recordToken, recordTrade, recordGraduation, recordPolyxLaunch, chDateTime } from "../clickhouse/writer";
-import { getGraduatingPairs as chGraduatingPairs, getGraduatedPairs as chGraduatedPairs, getNewPairs as chNewPairs, getTokensMissingImages, getTokensMissingSocials, getSocialsForMints, getFeesForMints, getPolyxLaunches } from "../clickhouse/queries";
+import { getGraduatingPairs as chGraduatingPairs, getGraduatedPairs as chGraduatedPairs, getNewPairs as chNewPairs, getTokensMissingImages, getTokensMissingSocials, getSocialsForMints, getFeesForMints, getPolyxLaunches, getTokenData } from "../clickhouse/queries";
 import { clickhouseEnabled } from "../clickhouse/client";
 import { memo, memoStale } from "../lib/memo";
 import { proxyImg } from "../lib/imgurl";
@@ -1794,8 +1794,11 @@ function polyxEventsInTx(tx: any): Buffer[] {
  * a mint that is not a Polyx coin. Concurrent callers share one rebuild.
  */
 export function ensurePolyxCoin(mint: string): Promise<boolean> {
-  if (anyToken(mint)) {
-    if (!devOf.has(mint)) fillPolyxCreator(mint).catch(() => {});
+  const known = anyToken(mint);
+  if (known) {
+    // In memory but restored without its tag (snapshot / ClickHouse row): the
+    // Polyx filter and withPolyx only see coins whose launchpad is set.
+    if (!devOf.has(mint) || known.launchpad !== "polyx") fillPolyxCreator(mint).catch(() => {});
     return Promise.resolve(true);
   }
   if (notPolyx.has(mint)) return Promise.resolve(false);
@@ -1822,6 +1825,37 @@ async function fillPolyxCreator(mint: string): Promise<void> {
 }
 
 const POLYX_MAX_HISTORY = 3000;
+
+/** Curve layout: disc 8 | mint 32 | creator 32 | v_tok | v_sol | real_tok | real_sol
+ *  | total_supply (u64s) | complete u8 | creator_fee_bps u16 | ... */
+async function restorePolyxFromCurve(mint: string, d: Buffer): Promise<void> {
+  if (d.length < 115 || !clickhouseEnabled()) return;
+  const row: any = await getTokenData(mint, state.solPrice);
+  if (!row?.symbol) return;
+  const creator = b58(d.subarray(40, 72));
+  const vTok = Number(d.readBigUInt64LE(72));
+  const vSol = Number(d.readBigUInt64LE(80));
+  const realTok = Number(d.readBigUInt64LE(88));
+  const realSol = Number(d.readBigUInt64LE(96));
+  const complete = d[112] === 1;
+  if (vTok <= 0 || anyToken(mint)) return;
+  const token = newToken(mint, String(row.name || ""), String(row.symbol || ""), "");
+  token.launchpad = "polyx";
+  token.source = "polyx";
+  token.creatorFeeBps = d.readUInt16LE(113);
+  token.createdAt = Number(row.createdAt) || Date.now();
+  token.logoUri = row.logoUri || null;
+  const priceSol = (vSol / 1e9) / (vTok / 1e6);
+  token.priceSol = priceSol;
+  token.marketCapSol = priceSol * supplyOf(token);
+  token.liquidity = ((realSol / 1e9) + ((realTok + CURVE_RESERVED_TOKEN_RAW) / 1e6) * priceSol) * state.solPrice;
+  token.progress = complete ? 100 : Math.max(0, Math.min(100, (1 - realTok / INITIAL_REAL_TOKEN_RAW) * 100));
+  token.complete = complete;
+  devOf.set(mint, creator);
+  notPolyx.delete(mint);
+  polyxMints.add(mint);
+  (complete ? state.graduatedTokens : token.progress >= FINAL_STRETCH_PROGRESS ? state.graduatingTokens : state.newTokens).set(mint, token);
+}
 
 async function rebuildPolyxCoin(mint: string): Promise<boolean> {
   let curve: PublicKey;
@@ -1870,6 +1904,10 @@ async function rebuildPolyxCoin(mint: string): Promise<boolean> {
     txFeeNow = p.fee; txJitoNow = 0;
     handlePolyxEvent(p.data, p.cx);
   }
+  // The free RPCs prune old history, so an older coin's launch may not be in it.
+  // Its curve account is still live: rebuild the coin from that plus the name,
+  // ticker and image ClickHouse kept when it launched.
+  if (!anyToken(mint)) await restorePolyxFromCurve(mint, info.data).catch(() => {});
   const ok = !!anyToken(mint);
   console.log(`[pulse] polyx rebuild ${mint.slice(0, 8)}: ${ordered.length} txs, ${trades} events, ${ok ? "ok" : "no create found"}`);
   return ok;
@@ -2262,6 +2300,10 @@ export function startPulseFeed() {
   setInterval(() => { backfillGraduatingFromCH().catch(() => {}); }, 180000);
   // Polyx coins live entirely on-chain, so rebuild them after every restart.
   setTimeout(() => { rebuildPolyxCoins().catch((e) => console.error("[pulse] polyx rebuild:", (e as Error).message)); }, 8000);
+  // The boot rebuild runs once; an RPC error or rate limit during it used to leave
+  // every Polyx coin missing until the next deploy. Coins already in memory are a
+  // no-op, so retrying is cheap.
+  setInterval(() => { rebuildPolyxCoins().catch(() => {}); }, 180_000);
 }
 
 export function isPulseConnected() { return state.connected; }

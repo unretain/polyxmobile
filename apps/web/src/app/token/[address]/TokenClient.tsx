@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { useKolBuys } from "@/lib/useKolBuys";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useDemoStore } from "@/stores/demoStore";
 import { useTradeLogStore } from "@/stores/tradeLogStore";
@@ -380,6 +381,13 @@ export default function TokenClient() {
   // The user's OWN buys/sells on this coin → B/S bubbles on the chart (Axiom-style).
   // In demo mode the paper trades live in the demo store; otherwise match the real
   // trade feed by the local wallet's pubkey.
+  // KOLs who bought this coin (24h), as avatar bubbles on the chart.
+  const kolBuysAll = useKolBuys(!!address);
+  const kolMarkers = useMemo(
+    () => (kolBuysAll[address] || []).map((k) => ({ time: Math.floor(k.at / 1000), name: k.name, avatar: k.avatar, sol: k.sol })),
+    [kolBuysAll, address]
+  );
+
   const userTradeMarkers = useMemo(() => {
     if (isDemo) {
       return demoTrades
@@ -1279,6 +1287,7 @@ export default function TokenClient() {
             chartType={chartType}
             supply={chartSupply}
             userTrades={userTradeMarkers}
+            kolTrades={kolMarkers}
             avgEntry={avgEntry}
             avgExit={avgExit}
           />
