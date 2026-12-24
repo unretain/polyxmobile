@@ -135,7 +135,7 @@ export async function startNfcScan(
     // (true) the scan session never drives that handler, so the sheet opens and
     // nothing is ever read. This matches the (working) write path.
     await CapacitorNfc.startScanning({
-      alertMessage: "Hold your ColdStick near the top of your phone",
+      alertMessage: "Hold your wallet near the top of your phone",
       invalidateAfterFirstRead: false,
     } as any);
 
