@@ -20,6 +20,7 @@ import { memo } from "../lib/memo";
 import { proxyImg } from "../lib/imgurl";
 import { prefetch } from "./imagecache";
 import { fetchMetadata } from "./ipfs";
+import { withRisk, dropRugs } from "./risk";
 
 const PUMP_FUN_PROGRAM = "6EF8rrecthR5Dkzon8Nwu78hRvfCKubJ14M5uBEwF6P";
 // PumpSwap (pump.fun's AMM) — where tokens trade AFTER graduation. Verified live.
@@ -507,12 +508,12 @@ async function resolveImage(mint: string, uri: string) {
     // tokens table is a ReplacingMergeTree, so re-inserting the same mint with the
     // image replaces the empty-image row on read.
     if (t) recordToken({
-      mint, name: t.name, symbol: t.symbol, uri, image: img, creator: "",
+      mint, name: t.name, symbol: t.symbol, uri, image: img, creator: devOf.get(mint) || "",
       // Socials ride along on the same write — otherwise the CH-served lists (which
       // is most rows) would never learn a coin has a Twitter, even though we just
       // read it out of the metadata two lines above.
       twitter: t.twitter || "", telegram: t.telegram || "", website: t.website || "",
-      created_at: chDateTime(t.createdAt), created_slot: 0,
+      created_at: chDateTime(t.createdAt), created_slot: createSlotOf.get(mint) || 0,
     });
   } catch {
     state.imageCache.delete(uri);
@@ -635,6 +636,8 @@ function takePlatform(pool: PlatformPool | undefined, tradeSol: number): number 
 // bundle signal. Bounded: 2000 wallets per coin, 3000 coins, oldest dropped.
 interface HolderBook { bal: Map<string, number>; first: Map<string, number>; curve?: number; pool?: number }
 const devOf = new Map<string, string>();
+/** Slot each coin was created in: block 0, for the sniper stat. Bounded like devOf. */
+const createSlotOf = new Map<string, number>();
 const books = new Map<string, HolderBook>();
 function bookOf(mint: string): HolderBook {
   let b = books.get(mint);
@@ -1018,9 +1021,13 @@ function handleTransaction(update: any) {
           devOf.set(mint, b58(data.slice(o + 96, o + 128)));
           if (devOf.size > 5000) devOf.delete(devOf.keys().next().value as string);
         }
+        if (slot) {
+          createSlotOf.set(mint, slot);
+          if (createSlotOf.size > 5000) createSlotOf.delete(createSlotOf.keys().next().value as string);
+        }
         state.newTokens.set(mint, token);
         state.lastCreateAt = Date.now();
-        recordToken({ mint, name: name.trim(), symbol: symbol.trim(), uri: uri.trim(), image: "", creator: "", created_at: chDateTime(Date.now()), created_slot: 0 });
+        recordToken({ mint, name: name.trim(), symbol: symbol.trim(), uri: uri.trim(), image: "", creator: devOf.get(mint) || "", created_at: chDateTime(Date.now()), created_slot: slot || 0 });
         if (uri.trim()) resolveImage(mint, uri.trim());
         if (state.newTokens.size > MAX_NEW_TOKENS) {
           // Evict the oldest coin that never got notable; keep the pumpers around.
@@ -2063,9 +2070,9 @@ async function backfillMissingImages() {
           if (t) { if (!t.logoUri) t.logoUri = img; applySocials(t, s); }
           recordToken({
             mint: r.mint, name: r.name || "", symbol: r.symbol || "",
-            uri: String(r.uri), image: img, creator: "",
+            uri: String(r.uri), image: img, creator: devOf.get(r.mint) || "",
             twitter: s.twitter || "", telegram: s.telegram || "", website: s.website || "",
-            created_at: chDateTime(Number(r.created_ms) || Date.now()), created_slot: 0,
+            created_at: chDateTime(Number(r.created_ms) || Date.now()), created_slot: createSlotOf.get(r.mint) || 0,
           });
           prefetch(img);
           fixed++;
@@ -2502,9 +2509,9 @@ export async function getSnapshotDurable() {
     } catch { /* CH blip — fall back to whatever memory has */ }
   }
   return {
-    newPairs: withPolyx(newPairs as PulseToken[], "new"),
-    graduating: withPolyx(graduating as PulseToken[], "final"),
-    graduated: withPolyx(graduated as PulseToken[], "migrated"),
+    newPairs: withRisk(withPolyx(newPairs as PulseToken[], "new")),
+    graduating: withRisk(withPolyx(graduating as PulseToken[], "final")),
+    graduated: withRisk(dropRugs(withPolyx(graduated as PulseToken[], "migrated"), sol)),
     solPrice: sol, authoritative,
   };
 }
