@@ -36,3 +36,20 @@ export async function memo<T>(key: string, ttlMs: number, fn: () => Promise<T>):
 export function memoInvalidate(prefix: string) {
   for (const k of store.keys()) if (k.startsWith(prefix)) store.delete(k);
 }
+
+/**
+ * memo, but never makes a caller wait once there is ANY value: an expired entry is
+ * served as-is and refreshed in the background. For the pulse lists, whose
+ * ClickHouse queries sometimes take longer than the web app's 4s timeout to the
+ * API; waiting on them turned a slow query into an empty column on screen.
+ * Entries older than maxStaleMs are waited on like a cold key.
+ */
+export async function memoStale<T>(key: string, ttlMs: number, fn: () => Promise<T>, maxStaleMs = 120_000): Promise<T> {
+  const hit = store.get(key) as Entry<T> | undefined;
+  const now = Date.now();
+  if (hit && hit.value !== undefined && now - hit.expires < maxStaleMs) {
+    if (hit.expires <= now && !hit.inflight) memo(key, ttlMs, fn).catch(() => { /* keep serving the last value */ });
+    return hit.value;
+  }
+  return memo(key, ttlMs, fn);
+}

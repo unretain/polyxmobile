@@ -16,7 +16,7 @@ import { createHash } from "crypto";
 import { recordToken, recordTrade, recordGraduation, recordPolyxLaunch, chDateTime } from "../clickhouse/writer";
 import { getGraduatingPairs as chGraduatingPairs, getGraduatedPairs as chGraduatedPairs, getNewPairs as chNewPairs, getTokensMissingImages, getTokensMissingSocials, getSocialsForMints, getFeesForMints, getPolyxLaunches } from "../clickhouse/queries";
 import { clickhouseEnabled } from "../clickhouse/client";
-import { memo } from "../lib/memo";
+import { memo, memoStale } from "../lib/memo";
 import { proxyImg } from "../lib/imgurl";
 import { prefetch } from "./imagecache";
 import { fetchMetadata } from "./ipfs";
@@ -2488,7 +2488,7 @@ export async function getSnapshotDurable() {
     try {
       // Memoised at 1s: this runs on the broadcast tick, so it is one query per
       // second for every connected client, not one per client.
-      if (!newPairs.length) newPairs = (await memo("ws:np", 1000, async () =>
+      if (!newPairs.length) newPairs = (await memoStale("ws:np", 1000, async () =>
         tagMayhem(await chNewPairs(60, sol, { maxAgeMin: NEW_PAIRS_MAX_AGE_MS / 60_000 })))) as any;
       // ALWAYS take final stretch from ClickHouse too, for the same reason migrated is
       // taken from there: memory only holds what has traded since THIS process started,
@@ -2497,13 +2497,13 @@ export async function getSnapshotDurable() {
       // fee floor wipe the whole column while the HTTP fetch — reading the durable
       // numbers — still had 23 coins above it. Socket and HTTP have to agree or a
       // filter's result depends on which arrived last.
-      const chGrad2 = (await memo("ws:gi", 1000, async () => tagMayhem(await chGraduatingPairs(60, sol)))) as any[];
+      const chGrad2 = (await memoStale("ws:gi", 1000, async () => tagMayhem(await chGraduatingPairs(60, sol)))) as any[];
       if (chGrad2?.length) graduating = chGrad2;
       // ALWAYS take migrated from ClickHouse, not just when memory is empty. Memory
       // only holds what has migrated since this process started, so the socket was
       // overwriting the client's fuller HTTP list with a short one every second —
       // which is what made coins disappear from the column after ~40 minutes.
-      const chGrad = (await memo("ws:ge", 1000, async () => tagMayhem(await chGraduatedPairs(60, sol)))) as any[];
+      const chGrad = (await memoStale("ws:ge", 1000, async () => tagMayhem(await chGraduatedPairs(60, sol)))) as any[];
       if (chGrad?.length) graduated = chGrad;
       authoritative = true;
     } catch { /* CH blip — fall back to whatever memory has */ }
