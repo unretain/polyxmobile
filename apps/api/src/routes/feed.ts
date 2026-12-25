@@ -353,10 +353,12 @@ feedRoutes.post("/wallet-buys", async (req, res) => {
 // whose trades never touch the custodial Postgres.
 feedRoutes.get("/wallet-trades/:address", async (req, res) => {
   const address = req.params.address;
+  if (!/^[1-9A-HJ-NP-Za-km-z]{32,44}$/.test(address)) return res.status(400).json({ error: "Invalid address" });
   const limit = Math.min(parseInt(String(req.query.limit)) || 2000, 5000);
   if (!clickhouseEnabled()) return res.json({ data: [], source: "none" });
   try {
-    const data = await memo(`f:wt:${address}:${limit}`, 2000, () => ch.getWalletTrades(address, limit));
+    const recent = req.query.recent === "1";
+    const data = await memo(`f:wt:${address}:${limit}:${recent ? 1 : 0}`, 2000, () => ch.getWalletTrades(address, limit, recent));
     res.json({ data, source: "clickhouse" });
   } catch (e) {
     console.error("[feed] wallet-trades:", (e as Error).message);

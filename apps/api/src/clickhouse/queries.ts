@@ -442,10 +442,11 @@ export async function getTrades(mint: string, limit: number, solPrice: number) {
 
 // All on-chain trades for a single wallet (across every token), oldest first, so
 // a client-side (mobile) wallet's portfolio/PnL can be reconstructed from the feed.
-export async function getWalletTrades(trader: string, limit: number) {
+/** recent=true: the newest `limit` trades, newest first (the trader sheet). */
+export async function getWalletTrades(trader: string, limit: number, recent = false) {
   const rows = await q<any>(
     `SELECT mint, toUnixTimestamp64Milli(ts) AS timestamp, is_buy, sol_amount, token_amount, price_sol
-     FROM trades WHERE trader = {trader:String} ORDER BY ts ASC LIMIT {limit:UInt32}`,
+     FROM trades WHERE trader = {trader:String} ORDER BY ts ${recent ? "DESC" : "ASC"} LIMIT {limit:UInt32}`,
     { trader, limit }
   );
   return rows.map((r) => ({

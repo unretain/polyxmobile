@@ -90,16 +90,9 @@ function tone(freq: number, at: number, dur: number, gain: number, type: Oscilla
   osc.stop(t + dur + 0.02);
 }
 
-// Clicks wander a little in pitch so a run of taps doesn't sound like one sample on
-// repeat: a random step from a pentatonic set, never the same step twice in a row.
-const STEPS = [-5, -3, 0, 2, 4, 7];
-let lastStep = 0;
-function vary(freq: number) {
-  let step = lastStep;
-  while (step === lastStep) step = STEPS[Math.floor(Math.random() * STEPS.length)];
-  lastStep = step;
-  return freq * Math.pow(2, step / 12);
-}
+// Clicks wobble a few percent in pitch so a run of taps doesn't sound like one
+// sample on repeat, without ever sounding like different notes.
+const vary = (freq: number) => freq * (0.96 + Math.random() * 0.08);
 
 export function sound(kind: Feel) {
   if (!feelPrefs.sounds() || !ctx || ctx.state !== "running") return;

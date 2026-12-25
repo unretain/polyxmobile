@@ -20,7 +20,8 @@ export function WalletTradeToasts() {
       const t = (e as CustomEvent).detail;
       if (!t?.trader) return;
       const tracked = getTrackedWallets().find((w) => w.address === t.trader);
-      const who = tracked?.label || shortenAddress(t.trader, 4);
+      if (tracked?.notify === false) return; // tracked for the chart only
+      const who = [tracked?.emoji, tracked?.label || shortenAddress(t.trader, 4)].filter(Boolean).join(" ");
       const verb = t.type === "buy" ? "bought" : "sold";
       const msg = `${who} ${verb} ${Number(t.solAmount).toFixed(2)} SOL of ${t.symbol}`;
       showToast(msg, t.type === "buy" ? "success" : "error");

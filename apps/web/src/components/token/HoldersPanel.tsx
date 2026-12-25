@@ -1,6 +1,8 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { TraderSheet } from "./TraderSheet";
+import { useTrackedWallets } from "@/lib/useTracked";
 
 interface Holder {
   owner: string;
@@ -66,6 +68,8 @@ export function HoldersPanel({ address, isDark = true }: { address: string; isDa
 }
 
 function HolderList({ data, box, muted, isDark }: { data: HoldersData; box: string; muted: string; isDark: boolean }) {
+  const [open, setOpen] = useState<string | null>(null);
+  const tracked = useTrackedWallets();
   const top10 = data.holders.filter((h) => !h.tag || h.tag === "dev").slice(0, 10).reduce((s, h) => s + h.pct, 0);
   const dev = data.holders.find((h) => h.tag === "dev");
   return (
@@ -86,12 +90,12 @@ function HolderList({ data, box, muted, isDark }: { data: HoldersData; box: stri
       </div>
       <div className="flex-1 min-h-0 overflow-y-auto">
         {data.holders.map((h, i) => (
-          <a
+          <button
+            type="button"
             key={h.owner}
-            href={h.tag === "curve" || h.tag === "pool" ? undefined : `https://solscan.io/account/${h.owner}`}
-            target="_blank"
-            rel="noreferrer"
-            className={`flex items-center gap-3 px-4 py-2 text-sm ${isDark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.03]"}`}
+            disabled={h.tag === "curve" || h.tag === "pool"}
+            onClick={() => setOpen(h.owner)}
+            className={`flex w-full items-center gap-3 px-4 py-2 text-left text-sm disabled:cursor-default ${isDark ? "enabled:hover:bg-white/[0.04]" : "enabled:hover:bg-black/[0.03]"}`}
           >
             <span className={`w-5 text-[11px] tabular-nums ${muted}`}>{i + 1}</span>
             <span
@@ -100,7 +104,10 @@ function HolderList({ data, box, muted, isDark }: { data: HoldersData; box: stri
             />
             <span className="flex-1 min-w-0 flex items-center gap-2">
               <span className="min-w-0 truncate font-mono text-[13px]">
-                {h.tag === "curve" || h.tag === "pool" ? <Tag h={h} /> : short(h.owner)}
+                {h.tag === "curve" || h.tag === "pool" ? <Tag h={h} /> : (() => {
+                  const t = tracked.find((w) => w.address === h.owner);
+                  return t ? <>{t.emoji && !t.image ? `${t.emoji} ` : ""}<span className="font-sans">{t.label || short(h.owner)}</span></> : short(h.owner);
+                })()}
               </span>
               {h.tag === "dev" && <span className="shrink-0 text-[11px]" style={{ color: ORANGE }}>Dev</span>}
             </span>
@@ -110,9 +117,10 @@ function HolderList({ data, box, muted, isDark }: { data: HoldersData; box: stri
               </span>
             </span>
             <span className="w-14 text-right tabular-nums">{pctFmt(h.pct)}</span>
-          </a>
+          </button>
         ))}
       </div>
+      {open && <TraderSheet wallet={open} isDark={isDark} onClose={() => setOpen(null)} />}
     </div>
   );
 }
