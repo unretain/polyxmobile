@@ -77,10 +77,10 @@ export function Candlestick3D({
   const lowerWickY = bodyBottom - lowerWickHeight / 2;
 
   // Colors
-  const upColor = new THREE.Color("#22c55e");
-  const downColor = new THREE.Color("#ef4444");
+  const upColor = new THREE.Color("#7FD39B");
+  const downColor = new THREE.Color("#EF8A80");
   const color = isUp ? upColor : downColor;
-  const emissiveIntensity = isLatest ? 0.4 : 0;
+  const emissiveIntensity = 0;
 
   // Animate latest candle only - skip useFrame for non-latest candles to save GPU
   useFrame(
@@ -105,8 +105,8 @@ export function Candlestick3D({
           color={color}
           emissive={color}
           emissiveIntensity={emissiveIntensity}
-          metalness={0.4}
-          roughness={0.3}
+          metalness={0}
+          roughness={0.85}
         />
       </mesh>
 
@@ -114,7 +114,7 @@ export function Candlestick3D({
       {upperWickHeight > 0 && (
         <mesh position={[0, upperWickY, 0]}>
           <boxGeometry args={[wickWidth, upperWickHeight, wickWidth]} />
-          <meshStandardMaterial color={color} metalness={0.3} roughness={0.4} />
+          <meshStandardMaterial color={color} metalness={0} roughness={0.85} />
         </mesh>
       )}
 
@@ -122,12 +122,12 @@ export function Candlestick3D({
       {lowerWickHeight > 0 && (
         <mesh position={[0, lowerWickY, 0]}>
           <boxGeometry args={[wickWidth, lowerWickHeight, wickWidth]} />
-          <meshStandardMaterial color={color} metalness={0.3} roughness={0.4} />
+          <meshStandardMaterial color={color} metalness={0} roughness={0.85} />
         </mesh>
       )}
 
       {/* Glow effect for latest candle */}
-      {isLatest && (
+      {false && isLatest && (
         <mesh ref={glowRef} position={[0, bodyY, 0]}>
           <boxGeometry args={[bodyWidth * 1.3, bodyHeight * 1.2, bodyDepth * 1.3]} />
           <meshBasicMaterial

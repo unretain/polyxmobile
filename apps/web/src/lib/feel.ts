@@ -31,7 +31,7 @@ const loadHaptics = () => (hapticsMod ??= import("@capacitor/haptics"));
 
 const VIBRATE: Record<Feel, number | number[]> = {
   tap: 6,
-  select: 4,
+  select: 8,
   press: 12,
   success: [10, 60, 18],
   warning: [14, 80, 14],
@@ -48,7 +48,9 @@ export async function haptic(kind: Feel) {
     const { Haptics, ImpactStyle, NotificationType } = await loadHaptics();
     switch (kind) {
       case "tap": return Haptics.impact({ style: ImpactStyle.Light });
-      case "select": return Haptics.selectionChanged();
+      // A light impact, not selectionChanged(): the selection tick was too faint to
+      // feel while scrubbing a chart (and is dropped entirely without selectionStart()).
+      case "select": return Haptics.impact({ style: ImpactStyle.Light });
       case "press": return Haptics.impact({ style: ImpactStyle.Medium });
       case "success": return Haptics.notification({ type: NotificationType.Success });
       case "warning": return Haptics.notification({ type: NotificationType.Warning });
@@ -88,12 +90,16 @@ function tone(freq: number, at: number, dur: number, gain: number, type: Oscilla
   osc.stop(t + dur + 0.02);
 }
 
+// Clicks wobble a few percent in pitch so a run of taps doesn't sound like one
+// sample on repeat, without ever sounding like different notes.
+const vary = (freq: number) => freq * (0.96 + Math.random() * 0.08);
+
 export function sound(kind: Feel) {
   if (!feelPrefs.sounds() || !ctx || ctx.state !== "running") return;
   switch (kind) {
-    case "tap": return tone(1900, 0, 0.025, 0.018, "triangle");
-    case "select": return tone(1400, 0, 0.03, 0.02, "triangle");
-    case "press": return tone(520, 0, 0.07, 0.04, "sine", 380);
+    case "tap": return tone(vary(1900), 0, 0.025, 0.018, "triangle");
+    case "select": return tone(vary(1400), 0, 0.03, 0.02, "triangle");
+    case "press": { const f = vary(520); return tone(f, 0, 0.07, 0.04, "sine", f * 0.73); }
     case "success":
       tone(784, 0, 0.12, 0.05);
       tone(1175, 0.08, 0.18, 0.05);
@@ -148,8 +154,9 @@ export function noteTrade() {
 export async function maybeAskForReview() {
   if (!native()) return;
   const s = rateState();
-  const week = 7 * 86_400_000;
-  const earned = s.days.length >= 4 && Date.now() - s.firstSeen >= week && (s.trades >= 3 || s.days.length >= 8);
+  // Two days in, and either two trades or three separate days of use. iOS itself
+  // caps the sheet at three showings a year, so asking a bit early costs nothing.
+  const earned = Date.now() - s.firstSeen >= 2 * 86_400_000 && (s.trades >= 2 || s.days.length >= 3);
   const recentlyAsked = s.askedAt !== null && Date.now() - s.askedAt < 120 * 86_400_000;
   if (!earned || recentlyAsked) return;
   try {

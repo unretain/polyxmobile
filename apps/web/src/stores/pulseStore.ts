@@ -8,7 +8,15 @@ let _pulseSocket: Socket | null = null;
 // ---- Wallet tracking --------------------------------------------------------
 // The tracked list lives in localStorage; the server matches trades against it
 // and pushes "wallet:trade" events down this same socket.
-export interface TrackedWallet { address: string; label?: string }
+export interface TrackedWallet {
+  address: string;
+  label?: string;
+  /** Shown in their chart bubble: an emoji, or a small photo (data URL, kept on this device). */
+  emoji?: string;
+  image?: string;
+  /** Toast / notify on their trades. Default on. */
+  notify?: boolean;
+}
 const TRACKED_KEY = "polyx-tracked-wallets";
 
 export function getTrackedWallets(): TrackedWallet[] {
@@ -22,6 +30,20 @@ export function getTrackedWallets(): TrackedWallet[] {
 export function saveTrackedWallets(list: TrackedWallet[]): void {
   try { localStorage.setItem(TRACKED_KEY, JSON.stringify(list.slice(0, 25))); } catch {}
   syncTrackedWallets();
+  if (typeof window !== "undefined") window.dispatchEvent(new Event("polyx:tracked"));
+}
+
+/** Add or update one tracked wallet (merged into its existing entry). */
+export function upsertTrackedWallet(w: TrackedWallet): void {
+  const list = getTrackedWallets();
+  const i = list.findIndex((x) => x.address === w.address);
+  if (i >= 0) list[i] = { ...list[i], ...w };
+  else list.unshift({ notify: true, ...w });
+  saveTrackedWallets(list);
+}
+
+export function untrackWallet(address: string): void {
+  saveTrackedWallets(getTrackedWallets().filter((w) => w.address !== address));
 }
 
 /** Push the current tracked list to the server (called on connect + on change). */

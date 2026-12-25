@@ -10,14 +10,17 @@ const config: CapacitorConfig = {
     cleartext: false,
   },
   ios: {
-    contentInset: "automatic",
+    // Dark behind the web view, so no white flash while the site loads.
+    backgroundColor: "#0a0a0a",
+    // Edge to edge: the site pads for the notch and home bar itself (env(safe-area-inset-*)).
+    contentInset: "never",
     preferredContentMode: "mobile",
     scheme: "Polyx",
   },
   plugins: {
     SplashScreen: {
       launchShowDuration: 2000,
-      backgroundColor: "#000000",
+      backgroundColor: "#0a0a0a",
       showSpinner: false,
     },
     SocialLogin: {

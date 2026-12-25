@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
+import { askForPush } from "@/lib/push";
 
 interface AuthGuardProps {
   children: React.ReactNode;
@@ -24,6 +25,13 @@ export function AuthGuard({ children }: AuthGuardProps) {
       router.push("/");
     }
   }, [wallet, isHydrated, router]);
+
+  // Has a wallet, so they are past onboarding: a good moment for the notification prompt.
+  useEffect(() => {
+    if (!isHydrated || !wallet) return;
+    const t = setTimeout(() => askForPush(), 4000);
+    return () => clearTimeout(t);
+  }, [wallet, isHydrated]);
 
   // Show loading while hydrating
   if (!isHydrated) {

@@ -155,7 +155,7 @@ export function ChartAxis({
         <Text
           key={`price-${index}`}
           position={position}
-          fontSize={0.32}
+          fontSize={0.5}
           color={labelColor}
           anchorX="right"
           anchorY="middle"
@@ -188,7 +188,7 @@ export function ChartAxis({
       {/* Axis labels */}
       <Text
         position={[-5, chartHeight / 2, 0]}
-        fontSize={0.35}
+        fontSize={0.5}
         color={axisLabelColor}
         anchorX="center"
         anchorY="middle"

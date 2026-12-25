@@ -451,7 +451,8 @@ interface KLineChartProps {
   /** The user's own buys/sells on this coin, rendered as B/S bubbles on the chart. */
   userTrades?: { time: number; type: "buy" | "sell"; dev?: boolean }[];
   /** KOL buys on this coin (seconds), drawn as their avatars above the candle. */
-  kolTrades?: { time: number; name: string; avatar: string | null; sol: number }[];
+  /** Avatar bubbles: KOL buys, and tracked wallets' trades (with their emoji / photo). */
+  kolTrades?: { time: number; name: string; avatar: string | null; sol: number; emoji?: string; type?: "buy" | "sell"; tracked?: boolean }[];
   /** Volume-weighted average entry, in the same units as the y-axis (market cap USD). */
   avgEntry?: number | null;
   /** Volume-weighted average exit, same units. */
@@ -514,7 +515,8 @@ export function KLineChart({
   const { isDark } = useThemeStore();
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<Chart | null>(null);
-  const [bubbles, setBubbles] = useState<{ x: number; y: number; type: "buy" | "sell"; dev?: boolean; kol?: { name: string; avatar: string | null; sol: number } }[]>([]);
+  const axisDrag = useRef<{ x: number; space: number; step: number } | null>(null);
+  const [bubbles, setBubbles] = useState<{ x: number; y: number; type: "buy" | "sell"; dev?: boolean; kol?: { name: string; avatar: string | null; sol: number; emoji?: string; tracked?: boolean } }[]>([]);
   // Line-mode scrubber: where the dot sits, what it reads, and the chart width for
   // keeping the tooltip on screen.
   const [scrub, setScrub] = useState<{ x: number; y: number; value: number; ts: number; w: number } | null>(null);
@@ -822,10 +824,10 @@ export function KLineChart({
 
     const compute = () => {
       const cands = barsRef.current;
-      const out: { x: number; y: number; type: "buy" | "sell"; dev?: boolean; kol?: { name: string; avatar: string | null; sol: number } }[] = [];
-      const marks: { time: number; type: "buy" | "sell"; dev?: boolean; kol?: { name: string; avatar: string | null; sol: number } }[] = [
+      const out: { x: number; y: number; type: "buy" | "sell"; dev?: boolean; kol?: { name: string; avatar: string | null; sol: number; emoji?: string; tracked?: boolean } }[] = [];
+      const marks: { time: number; type: "buy" | "sell"; dev?: boolean; kol?: { name: string; avatar: string | null; sol: number; emoji?: string; tracked?: boolean } }[] = [
         ...(userTrades || []),
-        ...(kolTrades || []).map((k) => ({ time: k.time, type: "buy" as const, kol: { name: k.name, avatar: k.avatar, sol: k.sol } })),
+        ...(kolTrades || []).map((k) => ({ time: k.time, type: k.type ?? ("buy" as const), kol: { name: k.name, avatar: k.avatar, sol: k.sol, emoji: k.emoji, tracked: k.tracked } })),
       ];
       if (cands.length) {
         const first = cands[0].timestamp / 1000;
@@ -1175,6 +1177,30 @@ export function KLineChart({
       {/* Chart container, always mounted so the chart can attach even before data */}
       <div ref={containerRef} className="h-full w-full" />
 
+      {/* Phones: the time axis is a thin strip the chart barely registers, so give it a
+          wide touch target of its own. Drag right to zoom in, left to zoom out. */}
+      <div
+        className="absolute inset-x-0 bottom-0 z-20 h-11 [@media(hover:hover)]:hidden"
+        style={{ touchAction: "none" }}
+        onPointerDown={(e) => {
+          const chart = chartRef.current;
+          if (!chart || e.pointerType === "mouse") return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          axisDrag.current = { x: e.clientX, space: chart.getBarSpace().bar, step: 0 };
+        }}
+        onPointerMove={(e) => {
+          const d = axisDrag.current;
+          const chart = chartRef.current;
+          if (!d || !chart) return;
+          const dx = e.clientX - d.x;
+          chart.setBarSpace(Math.max(1, Math.min(60, d.space * Math.exp(dx / 90))));
+          const step = Math.trunc(dx / 24);
+          if (step !== d.step) { d.step = step; haptic("select"); }
+        }}
+        onPointerUp={() => { axisDrag.current = null; }}
+        onPointerCancel={() => { axisDrag.current = null; }}
+      />
+
       {/* Line-mode scrubber: dot on the line under the finger, market cap + time above. */}
       {scrub && chartType === "line" && (
         <div className="absolute inset-0 z-30 pointer-events-none overflow-hidden">
@@ -1219,11 +1245,17 @@ export function KLineChart({
         {bubbles.map((b, i) => b.kol ? (
           <div
             key={i}
-            title={`${b.kol.name} · ${b.kol.sol.toFixed(2)} SOL`}
+            title={`${b.kol.name} ${b.type === "sell" ? "sold" : "bought"} ${b.kol.sol.toFixed(2)} SOL`}
             className="pointer-events-auto absolute overflow-hidden rounded-full bg-[#262626]"
-            style={{ left: `${b.x}px`, top: `${b.y}px`, width: 22, height: 22, transform: "translate(-50%, -50%)", border: "1.5px solid #D4785A" }}
+            style={{
+              left: `${b.x}px`, top: `${b.y}px`, width: 22, height: 22, transform: "translate(-50%, -50%)",
+              // KOLs in orange; tracked wallets show which way they traded.
+              border: `1.5px solid ${b.kol.tracked ? (b.type === "sell" ? DOWN : UP) : "#D4785A"}`,
+            }}
           >
-            {b.kol.avatar ? (
+            {b.kol.emoji ? (
+              <span className="flex h-full w-full items-center justify-center text-[13px] leading-none">{b.kol.emoji}</span>
+            ) : b.kol.avatar ? (
               // eslint-disable-next-line @next/next/no-img-element
               <img src={b.kol.avatar} alt={b.kol.name} className="h-full w-full object-cover" />
             ) : (

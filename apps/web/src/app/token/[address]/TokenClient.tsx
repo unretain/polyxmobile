@@ -31,6 +31,11 @@ const KLineChart = dynamic(
   { ssr: false, loading: () => <ChartLoadingSpinner /> }
 );
 
+const Chart3D = dynamic(
+  () => import("@/components/charts/Chart3D").then((mod) => mod.Chart3D),
+  { ssr: false, loading: () => <ChartLoadingSpinner /> }
+);
+
 function ChartLoadingSpinner() {
   return (
     <div className="h-full w-full flex items-center justify-center">
@@ -43,6 +48,8 @@ import { CandlestickChart, LineChart, Check } from "lucide-react";
 import { SwapWidget } from "@/components/trading";
 import { SwapPanel } from "@/components/trading/SwapPanel";
 import { HoldersPanel, BubblemapsFrame } from "@/components/token/HoldersPanel";
+import { TraderSheet } from "@/components/token/TraderSheet";
+import { useTrackedWallets } from "@/lib/useTracked";
 import { Socket } from "socket.io-client";
 import { ensureRealtimeSocket } from "@/stores/pulseStore";
 import { imgSrc } from "@/lib/imgSrc";
@@ -250,6 +257,7 @@ function formatTokenAmount(amount: string | number): string {
 
 // Trades Table Component
 function TradesTable({ trades, isLoading, symbol, isDark = true }: { trades: Trade[]; isLoading: boolean; symbol: string; isDark?: boolean }) {
+  const [openWallet, setOpenWallet] = useState<string | null>(null);
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-48">
@@ -308,14 +316,13 @@ function TradesTable({ trades, isLoading, symbol, isDark = true }: { trades: Tra
                 </span>
               </td>
               <td className="py-2 pr-4">
-                <a
-                  href={`https://solscan.io/account/${trade.wallet}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
+                <button
+                  type="button"
+                  onClick={() => trade.wallet && setOpenWallet(trade.wallet)}
                   className="text-[#D4785A] hover:underline font-mono text-xs"
                 >
                   {shortenAddress(trade.wallet, 4)}
-                </a>
+                </button>
               </td>
               <td className="py-2">
                 <a
@@ -331,6 +338,7 @@ function TradesTable({ trades, isLoading, symbol, isDark = true }: { trades: Tra
           ))}
         </tbody>
       </table>
+      {openWallet && <TraderSheet wallet={openWallet} isDark={isDark} onClose={() => setOpenWallet(null)} />}
     </div>
   );
 }
@@ -383,10 +391,27 @@ export default function TokenClient() {
   // trade feed by the local wallet's pubkey.
   // KOLs who bought this coin (24h), as avatar bubbles on the chart.
   const kolBuysAll = useKolBuys(!!address);
-  const kolMarkers = useMemo(
-    () => (kolBuysAll[address] || []).map((k) => ({ time: Math.floor(k.at / 1000), name: k.name, avatar: k.avatar, sol: k.sol })),
-    [kolBuysAll, address]
-  );
+  const trackedList = useTrackedWallets();
+  const kolMarkers = useMemo(() => {
+    const kols = (kolBuysAll[address] || []).map((k) => ({ time: Math.floor(k.at / 1000), name: k.name, avatar: k.avatar, sol: k.sol }));
+    // Tracked wallets that have a face (emoji or photo) get an avatar bubble with it.
+    const faces = new Map(trackedList.filter((w) => w.emoji || w.image).map((w) => [w.address, w]));
+    const mine = trades
+      .filter((t) => t.wallet && faces.has(t.wallet))
+      .map((t) => {
+        const w = faces.get(t.wallet)!;
+        return {
+          time: Math.floor(t.timestamp / 1000),
+          name: w.label || `${t.wallet.slice(0, 4)}…${t.wallet.slice(-4)}`,
+          avatar: w.image || null,
+          emoji: w.image ? undefined : w.emoji,
+          sol: Number(t.otherAmount) || 0,
+          type: t.type as "buy" | "sell",
+          tracked: true,
+        };
+      });
+    return [...kols, ...mine];
+  }, [kolBuysAll, address, trackedList, trades]);
 
   const userTradeMarkers = useMemo(() => {
     if (isDemo) {
@@ -406,7 +431,8 @@ export default function TokenClient() {
       : [];
     // Tracked wallets' trades on this coin get the same B/S bubbles, watching
     // a wallet means seeing where it hit the chart, not just a toast.
-    const trackedSet = new Set(getTrackedWallets().map((w) => w.address));
+    // (Tracked wallets with an emoji or photo are drawn as avatar bubbles instead, see kolMarkers.)
+    const trackedSet = new Set(trackedList.filter((w) => !w.emoji && !w.image).map((w) => w.address));
     const tracked = trades
       .filter((t) => t.wallet && t.wallet !== userWallet && trackedSet.has(t.wallet))
       .map((t) => ({ time: Math.floor(t.timestamp / 1000), type: t.type as "buy" | "sell", sig: t.txHash }));
@@ -431,9 +457,18 @@ export default function TokenClient() {
       seen.add(k);
       return true;
     }).map(({ sig: _sig, ...m }) => m);
-  }, [isDemo, demoTrades, address, trades, userWallet, loggedTrades, pulseToken]);
+  }, [isDemo, demoTrades, address, trades, userWallet, loggedTrades, pulseToken, trackedList]);
   const [tradesLoading, setTradesLoading] = useState(false);
   const [chartType, setChartType] = useState<ChartType>("candle");
+  // 2D (klinecharts) or 3D, remembered across coins and visits.
+  const [view, setView] = useState<"2d" | "3d">("2d");
+  useEffect(() => {
+    try { if (localStorage.getItem("polyx-chart-view") === "3d") setView("3d"); } catch {}
+  }, []);
+  const pickView = (v: "2d" | "3d") => {
+    setView(v);
+    try { localStorage.setItem("polyx-chart-view", v); } catch {}
+  };
   const [chartPeriod, setChartPeriod] = useState<string | null>(null); // Loaded from localStorage
   const [majorQuote, setMajorQuote] = useState<MajorQuote | null>(null);
   const [solUsd, setSolUsd] = useState(0);
@@ -1280,6 +1315,19 @@ export default function TokenClient() {
 
         {/* Chart: big, edge to edge on phones, nothing on top of it */}
         <div className="mt-4 -mx-4 sm:mx-0 h-[50dvh] min-h-[300px] max-h-[560px] md:h-[58vh] md:max-h-[720px]">
+          {view === "3d" ? (
+            <Chart3D
+              data={ohlcv}
+              isLoading={chartLoading && ohlcv.length === 0}
+              showMarketCap={!major}
+              marketCap={major ? undefined : token?.marketCap}
+              price={token?.price}
+              timeframe={major ? MAJOR_AXIS_TF[majorRange] : (chartPeriod || "1h")}
+              theme={isDark ? "dark" : "light"}
+              showDrawingTools={false}
+              bare
+            />
+          ) : (
           <KLineChart
             data={ohlcv}
             isLoading={chartLoading && ohlcv.length === 0}
@@ -1291,6 +1339,7 @@ export default function TokenClient() {
             avgEntry={avgEntry}
             avgExit={avgExit}
           />
+          )}
         </div>
 
         {/* Timeframes, and the one chart switch: candles or a line */}
@@ -1310,13 +1359,28 @@ export default function TokenClient() {
               </button>
             ))}
           </div>
-          <button
+          <div className={`flex rounded-lg p-0.5 ${isDark ? "bg-white/[0.06]" : "bg-black/[0.05]"}`}>
+            {(["2d", "3d"] as const).map((v) => (
+              <button
+                key={v}
+                onClick={() => pickView(v)}
+                className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                  view === v
+                    ? "bg-[#D4785A]/15 text-[#D4785A]"
+                    : isDark ? "text-white/45 hover:text-white/80" : "text-black/45 hover:text-black/80"
+                }`}
+              >
+                {v.toUpperCase()}
+              </button>
+            ))}
+          </div>
+          {view === "2d" && <button
             onClick={() => setChartType((c) => (c === "candle" ? "line" : "candle"))}
             aria-label={chartType === "candle" ? "Show line" : "Show candles"}
             className={`p-1.5 rounded-lg transition-colors ${isDark ? "text-white/45 hover:text-white/80" : "text-black/45 hover:text-black/80"}`}
           >
             {chartType === "candle" ? <CandlestickChart className="h-4 w-4" /> : <LineChart className="h-4 w-4" />}
-          </button>
+          </button>}
         </div>
 
         {/* A few numbers, no boxes */}
