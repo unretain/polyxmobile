@@ -373,7 +373,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
       {/* Full-page onboarding, the app IS this flow until a wallet exists */}
       <div className="relative mx-auto w-full max-w-md min-h-dvh flex flex-col justify-center pb-16">
         {/* Content - pt-safe accounts for iOS notch/status bar */}
-        <div className="p-6 pt-16 sm:pt-6" style={{ paddingTop: 'max(4rem, env(safe-area-inset-top, 1rem) + 1rem)' }}>
+        <div className="p-6 pt-16 sm:pt-6" style={{ paddingTop: 'max(4rem, var(--sat) + 1rem)' }}>
           {/* Choose: Create or Import */}
           {step === "signup" && (
             <div className="flex min-h-[70vh] flex-col justify-center space-y-8">
@@ -877,7 +877,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
 
       {/* Progress dots */}
       <div className="pointer-events-none fixed bottom-0 left-0 right-0 z-10 flex justify-center pb-6"
-        style={{ paddingBottom: "max(env(safe-area-inset-bottom), 24px)" }}>
+        style={{ paddingBottom: "max(var(--sab), 24px)" }}>
         <div className="flex items-center gap-2">
           {ONBOARDING_STAGES.map((group, i) => {
             const active = ONBOARDING_STAGES.findIndex((g) => g.includes(step));

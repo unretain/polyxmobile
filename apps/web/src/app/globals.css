@@ -438,6 +438,14 @@
    and double-tap zoom by touch-action below. Once zoomed, iOS often will not zoom
    back out, which left the app stuck at an unusable scale.
    --------------------------------------------------------------------------- */
+/* Notch / home-bar insets. iOS gives them through env(); Capacitor on Android passes
+   them as --safe-area-inset-* variables (its WebView reports env() as 0 on older
+   versions). Use var(--sat) / var(--sab) everywhere instead of env() directly. */
+:root {
+  --sat: var(--safe-area-inset-top, env(safe-area-inset-top, 0px));
+  --sab: var(--safe-area-inset-bottom, env(safe-area-inset-bottom, 0px));
+}
+
 html {
   /* Stop iOS inflating text when the device rotates. */
   -webkit-text-size-adjust: 100%;

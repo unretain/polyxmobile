@@ -17,7 +17,7 @@ export default function DocsPage() {
   return (
     <div className="min-h-screen bg-[#0a0a0a] text-white">
       {/* Header */}
-      <header className="border-b border-white/10 bg-[#0a0a0a]/80 backdrop-blur-xl sticky top-0 z-50" style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}>
+      <header className="border-b border-white/10 bg-[#0a0a0a]/80 backdrop-blur-xl sticky top-0 z-50" style={{ paddingTop: "var(--sat)" }}>
         <div className="max-w-6xl mx-auto px-6 py-4 flex items-center justify-between">
           <Link href="/" className="text-xl font-bold">
             [poly<span className="text-[#D4785A]">x</span>]
