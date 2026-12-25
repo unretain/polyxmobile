@@ -7,14 +7,15 @@
 		"cleartext": false
 	},
 	"ios": {
-		"contentInset": "automatic",
+		"backgroundColor": "#0a0a0a",
+		"contentInset": "never",
 		"preferredContentMode": "mobile",
 		"scheme": "Polyx"
 	},
 	"plugins": {
 		"SplashScreen": {
 			"launchShowDuration": 2000,
-			"backgroundColor": "#000000",
+			"backgroundColor": "#0a0a0a",
 			"showSpinner": false
 		},
 		"SocialLogin": {

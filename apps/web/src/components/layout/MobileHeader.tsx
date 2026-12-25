@@ -42,7 +42,7 @@ export function MobileHeader() {
 
   return (
     <>
-      <header className="fixed top-0 left-0 right-0 z-50 px-4 py-3">
+      <header className="fixed top-0 left-0 right-0 z-50 px-4 py-3" style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 0.75rem)" }}>
         <div className="flex items-center justify-between">
           {/* Logo */}
           <Link href="/" className={`flex items-center px-3 py-1.5 rounded-full border backdrop-blur-sm ${

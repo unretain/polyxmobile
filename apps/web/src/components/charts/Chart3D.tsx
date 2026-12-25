@@ -192,6 +192,7 @@ interface Chart3DProps {
   showWatermark?: boolean; // Show embedded watermark in the 3D scene (for free tier)
   theme?: "dark" | "light"; // Override global theme (for embed previews)
   timeframe?: string; // Current timeframe (1s, 1m, 5m, etc.) - used to detect timeframe switches
+  bare?: boolean; // No overlays (price, range, hints): the page shows those itself
 }
 
 // 3D Watermark component rendered in Three.js scene
@@ -269,7 +270,7 @@ function Watermark3D({ chartWidth, chartHeight }: { chartWidth: number; chartHei
   );
 }
 
-export function Chart3D({ data, isLoading, showMarketCap, marketCap, price, onLoadMore, hasMoreData = true, isLoadingMore = false, showDrawingTools = true, renderToolbar, showWatermark = false, theme, timeframe }: Chart3DProps) {
+export function Chart3D({ data, isLoading, showMarketCap, marketCap, price, onLoadMore, hasMoreData = true, isLoadingMore = false, showDrawingTools = true, renderToolbar, showWatermark = false, theme, timeframe, bare = false }: Chart3DProps) {
   const { isDark: globalIsDark } = useThemeStore();
   const isDark = theme ? theme === "dark" : globalIsDark;
 
@@ -586,14 +587,15 @@ export function Chart3D({ data, isLoading, showMarketCap, marketCap, price, onLo
 
   // Chart layout constants
   const CHART_WIDTH = 60; // Viewport width (what camera sees)
-  const PRICE_HEIGHT = 10;
+  // Taller than before: at 10 the chart read as a flat strip from the default camera.
+  const PRICE_HEIGHT = bare ? 18 : 10;
   const VOLUME_HEIGHT = 3;
   const VOLUME_Z_OFFSET = 4;
 
   // FIXED candle size - like TradingView, candles never change size
-  const FIXED_SPACING = 0.4;
-  const spacing = FIXED_SPACING;
-  const candleWidth = FIXED_SPACING * 0.8; // 80% of spacing for slight gap
+  // Candles share the full width (as the drawing layer assumes), never wider than 1.5.
+  const spacing = Math.min(1.5, CHART_WIDTH / Math.max(1, visibleData.length));
+  const candleWidth = spacing * 0.72;
   const candleDepth = candleWidth;
 
   // Calculate price bounds from visible data (auto-adjusts Y-axis)
@@ -694,7 +696,7 @@ export function Chart3D({ data, isLoading, showMarketCap, marketCap, price, onLo
 
   // Camera position
   const cameraPosition = useMemo(() => {
-    return [CHART_WIDTH / 2, PRICE_HEIGHT * 0.8, 45] as [number, number, number];
+    return [CHART_WIDTH / 2 - 1.5, PRICE_HEIGHT * 0.75, 40] as [number, number, number];
   }, []);
 
   const targetPosition = useMemo(() => {
@@ -702,12 +704,13 @@ export function Chart3D({ data, isLoading, showMarketCap, marketCap, price, onLo
   }, []);
 
   // Normalize price to 0-PRICE_HEIGHT range
-  // NOTE: No clamping - prices outside bounds are allowed to extend beyond grid
-  // This prevents "flattening" when extreme prices occur
+  // Outliers (left out of the range) may poke a little past the grid, never far:
+  // an unclamped launch wick used to run off the bottom of the card.
   const normalizePrice = (price: number) => {
     if (!isFinite(price)) return PRICE_HEIGHT / 2;
     if (bounds.priceRange === 0) return PRICE_HEIGHT / 2;
-    return ((price - bounds.minPrice) / bounds.priceRange) * PRICE_HEIGHT;
+    const y = ((price - bounds.minPrice) / bounds.priceRange) * PRICE_HEIGHT;
+    return Math.min(PRICE_HEIGHT * 1.08, Math.max(-PRICE_HEIGHT * 0.08, y));
   };
 
   // Normalize volume to 0-VOLUME_HEIGHT range
@@ -1045,11 +1048,11 @@ export function Chart3D({ data, isLoading, showMarketCap, marketCap, price, onLo
   return (
     <div
       ref={containerRef}
-      className={`relative h-full w-full select-none flex ${renderToolbar ? "flex-row" : "flex-row"} ${renderToolbar ? '' : (isDark ? 'bg-[#0a0a0a]' : 'bg-gray-50')}`}
+      className={`relative h-full w-full select-none flex flex-row ${renderToolbar || bare ? '' : (isDark ? 'bg-[#0a0a0a]' : 'bg-gray-50')}`}
       onDoubleClick={handleDoubleClick}
     >
       {/* Coral swirl background - only show when not using custom toolbar (landing page has its own) */}
-      {!renderToolbar && (
+      {!renderToolbar && !bare && (
         <div className="absolute inset-0 overflow-hidden pointer-events-none">
           <div className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[600px] h-[600px]">
             <div className={`absolute inset-0 bg-gradient-conic from-[#D4785A]/30 via-[#DE8A6E]/15 via-[#D4785A]/20 to-[#D4785A]/30 blur-[80px] animate-slow-spin ${isDark ? '' : 'opacity-50'}`} />
@@ -1097,7 +1100,7 @@ export function Chart3D({ data, isLoading, showMarketCap, marketCap, price, onLo
       <div className="flex-1 flex flex-col min-w-0 relative">
         {/* Price/Market Cap display - HIDDEN on mobile to prevent overlap with candles */}
         {/* When renderToolbar is used or showDrawingTools is false, hide the price display */}
-        {!renderToolbar && showDrawingTools && (
+        {!bare && !renderToolbar && showDrawingTools && (
           <div className="hidden md:block absolute top-4 left-4 z-10">
             {showMarketCap && marketCap ? (
               <>
@@ -1116,7 +1119,7 @@ export function Chart3D({ data, isLoading, showMarketCap, marketCap, price, onLo
         )}
 
         {/* Price change percentage display - HIDDEN on mobile */}
-        {!renderToolbar && showDrawingTools && !isFlyMode && (
+        {!bare && !renderToolbar && showDrawingTools && !isFlyMode && (
           <div className="hidden md:block absolute top-4 z-10 text-right" style={{ right: "200px" }}>
             <div className={`text-sm font-medium ${priceChange.isPositive ? "text-up" : "text-down"}`}>
               {priceChange.isPositive ? "+" : ""}${formatPrice(priceChange.value)} ({priceChange.isPositive ? "+" : ""}{priceChange.percent.toFixed(2)}%)
@@ -1294,7 +1297,7 @@ export function Chart3D({ data, isLoading, showMarketCap, marketCap, price, onLo
       )}
 
       {/* Fly mode hint - shown above chart when not in fly mode (only when drawing tools visible), HIDDEN on mobile */}
-      {showDrawingTools && !isFlyMode && (
+      {!bare && showDrawingTools && !isFlyMode && (
         <div className="hidden md:block absolute top-4 right-4 z-10">
           <div className={`border px-3 py-1.5 text-xs ${isDark ? 'bg-[#D4785A]/10 border-[#D4785A]/30' : 'bg-[#D4785A]/10 border-[#D4785A]/40'}`}>
             <span className="text-[#D4785A] font-medium">Shift+Enter</span>
@@ -1330,7 +1333,7 @@ export function Chart3D({ data, isLoading, showMarketCap, marketCap, price, onLo
       )}
 
       {/* Controls hint - only shown when drawing tools visible, HIDDEN on mobile */}
-      {showDrawingTools && (
+      {!bare && showDrawingTools && (
         <div className={`hidden md:block absolute bottom-14 left-4 backdrop-blur-md border px-3 py-1.5 text-xs ${
           isDark ? 'bg-white/5 border-white/10 text-white/50' : 'bg-black/5 border-black/10 text-gray-500'
         }`}>

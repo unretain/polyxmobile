@@ -31,6 +31,11 @@ const KLineChart = dynamic(
   { ssr: false, loading: () => <ChartLoadingSpinner /> }
 );
 
+const Chart3D = dynamic(
+  () => import("@/components/charts/Chart3D").then((mod) => mod.Chart3D),
+  { ssr: false, loading: () => <ChartLoadingSpinner /> }
+);
+
 function ChartLoadingSpinner() {
   return (
     <div className="h-full w-full flex items-center justify-center">
@@ -434,6 +439,15 @@ export default function TokenClient() {
   }, [isDemo, demoTrades, address, trades, userWallet, loggedTrades, pulseToken]);
   const [tradesLoading, setTradesLoading] = useState(false);
   const [chartType, setChartType] = useState<ChartType>("candle");
+  // 2D (klinecharts) or 3D, remembered across coins and visits.
+  const [view, setView] = useState<"2d" | "3d">("2d");
+  useEffect(() => {
+    try { if (localStorage.getItem("polyx-chart-view") === "3d") setView("3d"); } catch {}
+  }, []);
+  const pickView = (v: "2d" | "3d") => {
+    setView(v);
+    try { localStorage.setItem("polyx-chart-view", v); } catch {}
+  };
   const [chartPeriod, setChartPeriod] = useState<string | null>(null); // Loaded from localStorage
   const [majorQuote, setMajorQuote] = useState<MajorQuote | null>(null);
   const [solUsd, setSolUsd] = useState(0);
@@ -1280,6 +1294,19 @@ export default function TokenClient() {
 
         {/* Chart: big, edge to edge on phones, nothing on top of it */}
         <div className="mt-4 -mx-4 sm:mx-0 h-[50dvh] min-h-[300px] max-h-[560px] md:h-[58vh] md:max-h-[720px]">
+          {view === "3d" ? (
+            <Chart3D
+              data={ohlcv}
+              isLoading={chartLoading && ohlcv.length === 0}
+              showMarketCap={!major}
+              marketCap={major ? undefined : token?.marketCap}
+              price={token?.price}
+              timeframe={major ? MAJOR_AXIS_TF[majorRange] : (chartPeriod || "1h")}
+              theme={isDark ? "dark" : "light"}
+              showDrawingTools={false}
+              bare
+            />
+          ) : (
           <KLineChart
             data={ohlcv}
             isLoading={chartLoading && ohlcv.length === 0}
@@ -1291,6 +1318,7 @@ export default function TokenClient() {
             avgEntry={avgEntry}
             avgExit={avgExit}
           />
+          )}
         </div>
 
         {/* Timeframes, and the one chart switch: candles or a line */}
@@ -1310,13 +1338,28 @@ export default function TokenClient() {
               </button>
             ))}
           </div>
-          <button
+          <div className={`flex rounded-lg p-0.5 ${isDark ? "bg-white/[0.06]" : "bg-black/[0.05]"}`}>
+            {(["2d", "3d"] as const).map((v) => (
+              <button
+                key={v}
+                onClick={() => pickView(v)}
+                className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                  view === v
+                    ? "bg-[#D4785A]/15 text-[#D4785A]"
+                    : isDark ? "text-white/45 hover:text-white/80" : "text-black/45 hover:text-black/80"
+                }`}
+              >
+                {v.toUpperCase()}
+              </button>
+            ))}
+          </div>
+          {view === "2d" && <button
             onClick={() => setChartType((c) => (c === "candle" ? "line" : "candle"))}
             aria-label={chartType === "candle" ? "Show line" : "Show candles"}
             className={`p-1.5 rounded-lg transition-colors ${isDark ? "text-white/45 hover:text-white/80" : "text-black/45 hover:text-black/80"}`}
           >
             {chartType === "candle" ? <CandlestickChart className="h-4 w-4" /> : <LineChart className="h-4 w-4" />}
-          </button>
+          </button>}
         </div>
 
         {/* A few numbers, no boxes */}

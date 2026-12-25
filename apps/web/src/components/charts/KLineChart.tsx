@@ -514,6 +514,7 @@ export function KLineChart({
   const { isDark } = useThemeStore();
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<Chart | null>(null);
+  const axisDrag = useRef<{ x: number; space: number; step: number } | null>(null);
   const [bubbles, setBubbles] = useState<{ x: number; y: number; type: "buy" | "sell"; dev?: boolean; kol?: { name: string; avatar: string | null; sol: number } }[]>([]);
   // Line-mode scrubber: where the dot sits, what it reads, and the chart width for
   // keeping the tooltip on screen.
@@ -1174,6 +1175,30 @@ export function KLineChart({
 
       {/* Chart container, always mounted so the chart can attach even before data */}
       <div ref={containerRef} className="h-full w-full" />
+
+      {/* Phones: the time axis is a thin strip the chart barely registers, so give it a
+          wide touch target of its own. Drag right to zoom in, left to zoom out. */}
+      <div
+        className="absolute inset-x-0 bottom-0 z-20 h-11 [@media(hover:hover)]:hidden"
+        style={{ touchAction: "none" }}
+        onPointerDown={(e) => {
+          const chart = chartRef.current;
+          if (!chart || e.pointerType === "mouse") return;
+          e.currentTarget.setPointerCapture(e.pointerId);
+          axisDrag.current = { x: e.clientX, space: chart.getBarSpace().bar, step: 0 };
+        }}
+        onPointerMove={(e) => {
+          const d = axisDrag.current;
+          const chart = chartRef.current;
+          if (!d || !chart) return;
+          const dx = e.clientX - d.x;
+          chart.setBarSpace(Math.max(1, Math.min(60, d.space * Math.exp(dx / 90))));
+          const step = Math.trunc(dx / 24);
+          if (step !== d.step) { d.step = step; haptic("select"); }
+        }}
+        onPointerUp={() => { axisDrag.current = null; }}
+        onPointerCancel={() => { axisDrag.current = null; }}
+      />
 
       {/* Line-mode scrubber: dot on the line under the finger, market cap + time above. */}
       {scrub && chartType === "line" && (

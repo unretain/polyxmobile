@@ -38,6 +38,10 @@ const VIBRATE: Record<Feel, number | number[]> = {
   error: [24, 60, 24, 60, 24],
 };
 
+// iOS only ticks selectionChanged() on a generator made by selectionStart(); without
+// it every scrub tick was silently dropped. Start once and keep it (never end it).
+let selectionStarted = false;
+
 export async function haptic(kind: Feel) {
   if (!feelPrefs.haptics()) return;
   if (!native()) {
@@ -48,7 +52,9 @@ export async function haptic(kind: Feel) {
     const { Haptics, ImpactStyle, NotificationType } = await loadHaptics();
     switch (kind) {
       case "tap": return Haptics.impact({ style: ImpactStyle.Light });
-      case "select": return Haptics.selectionChanged();
+      case "select":
+        if (!selectionStarted) { selectionStarted = true; await Haptics.selectionStart(); }
+        return Haptics.selectionChanged();
       case "press": return Haptics.impact({ style: ImpactStyle.Medium });
       case "success": return Haptics.notification({ type: NotificationType.Success });
       case "warning": return Haptics.notification({ type: NotificationType.Warning });
@@ -148,8 +154,9 @@ export function noteTrade() {
 export async function maybeAskForReview() {
   if (!native()) return;
   const s = rateState();
-  const week = 7 * 86_400_000;
-  const earned = s.days.length >= 4 && Date.now() - s.firstSeen >= week && (s.trades >= 3 || s.days.length >= 8);
+  // Two days in, and either two trades or three separate days of use. iOS itself
+  // caps the sheet at three showings a year, so asking a bit early costs nothing.
+  const earned = Date.now() - s.firstSeen >= 2 * 86_400_000 && (s.trades >= 2 || s.days.length >= 3);
   const recentlyAsked = s.askedAt !== null && Date.now() - s.askedAt < 120 * 86_400_000;
   if (!earned || recentlyAsked) return;
   try {

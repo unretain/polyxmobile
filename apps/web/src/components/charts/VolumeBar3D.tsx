@@ -24,8 +24,8 @@ export function VolumeBar3D({
   const barWidth = width;
   const barDepth = depth;
 
-  const upColor = new THREE.Color("#22c55e");
-  const downColor = new THREE.Color("#ef4444");
+  const upColor = new THREE.Color("#7FD39B");
+  const downColor = new THREE.Color("#EF8A80");
   const color = isUp ? upColor : downColor;
 
   const xPosition = index * spacing;
