@@ -386,7 +386,11 @@ export default function ThreeXWalletPage() {
   return (
     <div className={`min-h-screen ${bgClass}`}>
       {/* Header */}
-      <div className={`sticky top-0 z-50 backdrop-blur-xl border-b ${isDark ? "border-white/10 bg-black/50" : "border-black/10 bg-white/70"}`}>
+      {/* Clears the notch: the app runs edge to edge, so without this the back arrow sat under the status bar. */}
+      <div
+        className={`sticky top-0 z-50 backdrop-blur-xl border-b ${isDark ? "border-white/10 bg-black/50" : "border-black/10 bg-white/70"}`}
+        style={{ paddingTop: "env(safe-area-inset-top, 0px)" }}
+      >
         <div className="flex items-center justify-between px-4 py-3">
           {step !== "home" ? (
             <button
@@ -409,7 +413,10 @@ export default function ThreeXWalletPage() {
       </div>
 
       {/* Centered in the screen on tablets instead of hugging the top. */}
-      <div className="p-4 max-w-md md:max-w-lg mx-auto space-y-6 md:min-h-[calc(100dvh-4rem)] md:flex md:flex-col md:justify-center">
+      <div
+        className="p-4 max-w-md md:max-w-lg mx-auto space-y-6 md:min-h-[calc(100dvh-4rem)] md:flex md:flex-col md:justify-center"
+        style={{ paddingBottom: "max(env(safe-area-inset-bottom, 0px), 1rem)" }}
+      >
         {/* Error display */}
         {error && (
           <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-4">
