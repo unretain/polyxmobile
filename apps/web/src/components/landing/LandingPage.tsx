@@ -227,7 +227,7 @@ export function LandingPage() {
       <MobileHeader />
 
       {/* One screen tall: the active panel stretches down to the footer. */}
-      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto flex flex-col pt-20 md:pt-24 pb-4 px-4 md:px-8">
+      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto flex flex-col pt-[calc(env(safe-area-inset-top,0px)_+_5rem)] md:pt-[calc(env(safe-area-inset-top,0px)_+_6rem)] pb-4 px-4 md:px-8">
         <div className={`${sidePanel ? "max-w-6xl gap-4 flex-row" : "max-w-3xl flex-col"} w-full mx-auto flex-1 min-h-0 flex`}>
         <section className="flex-1 min-w-0 min-h-0 flex flex-col">
           {/* Brand + tabs on one line */}

@@ -31,16 +31,12 @@ const loadHaptics = () => (hapticsMod ??= import("@capacitor/haptics"));
 
 const VIBRATE: Record<Feel, number | number[]> = {
   tap: 6,
-  select: 4,
+  select: 8,
   press: 12,
   success: [10, 60, 18],
   warning: [14, 80, 14],
   error: [24, 60, 24, 60, 24],
 };
-
-// iOS only ticks selectionChanged() on a generator made by selectionStart(); without
-// it every scrub tick was silently dropped. Start once and keep it (never end it).
-let selectionStarted = false;
 
 export async function haptic(kind: Feel) {
   if (!feelPrefs.haptics()) return;
@@ -52,9 +48,9 @@ export async function haptic(kind: Feel) {
     const { Haptics, ImpactStyle, NotificationType } = await loadHaptics();
     switch (kind) {
       case "tap": return Haptics.impact({ style: ImpactStyle.Light });
-      case "select":
-        if (!selectionStarted) { selectionStarted = true; await Haptics.selectionStart(); }
-        return Haptics.selectionChanged();
+      // A light impact, not selectionChanged(): the selection tick was too faint to
+      // feel while scrubbing a chart (and is dropped entirely without selectionStart()).
+      case "select": return Haptics.impact({ style: ImpactStyle.Light });
       case "press": return Haptics.impact({ style: ImpactStyle.Medium });
       case "success": return Haptics.notification({ type: NotificationType.Success });
       case "warning": return Haptics.notification({ type: NotificationType.Warning });
@@ -94,12 +90,23 @@ function tone(freq: number, at: number, dur: number, gain: number, type: Oscilla
   osc.stop(t + dur + 0.02);
 }
 
+// Clicks wander a little in pitch so a run of taps doesn't sound like one sample on
+// repeat: a random step from a pentatonic set, never the same step twice in a row.
+const STEPS = [-5, -3, 0, 2, 4, 7];
+let lastStep = 0;
+function vary(freq: number) {
+  let step = lastStep;
+  while (step === lastStep) step = STEPS[Math.floor(Math.random() * STEPS.length)];
+  lastStep = step;
+  return freq * Math.pow(2, step / 12);
+}
+
 export function sound(kind: Feel) {
   if (!feelPrefs.sounds() || !ctx || ctx.state !== "running") return;
   switch (kind) {
-    case "tap": return tone(1900, 0, 0.025, 0.018, "triangle");
-    case "select": return tone(1400, 0, 0.03, 0.02, "triangle");
-    case "press": return tone(520, 0, 0.07, 0.04, "sine", 380);
+    case "tap": return tone(vary(1900), 0, 0.025, 0.018, "triangle");
+    case "select": return tone(vary(1400), 0, 0.03, 0.02, "triangle");
+    case "press": { const f = vary(520); return tone(f, 0, 0.07, 0.04, "sine", f * 0.73); }
     case "success":
       tone(784, 0, 0.12, 0.05);
       tone(1175, 0.08, 0.18, 0.05);
