@@ -1349,7 +1349,7 @@ export default function TokenClient() {
               <button
                 key={t.value}
                 onClick={() => pickTf(t.value)}
-                className={`px-2 sm:px-2.5 py-1.5 rounded-lg text-xs font-medium tabular-nums transition-colors ${
+                className={`px-1.5 sm:px-2.5 py-1.5 rounded-lg text-xs font-medium tabular-nums transition-colors ${
                   activeTf === t.value
                     ? "bg-[#D4785A]/15 text-[#D4785A]"
                     : isDark ? "text-white/45 hover:text-white/80" : "text-black/45 hover:text-black/80"
@@ -1359,12 +1359,12 @@ export default function TokenClient() {
               </button>
             ))}
           </div>
-          <div className={`flex rounded-lg p-0.5 ${isDark ? "bg-white/[0.06]" : "bg-black/[0.05]"}`}>
+          <div className={`flex shrink-0 rounded-lg p-0.5 ${isDark ? "bg-white/[0.06]" : "bg-black/[0.05]"}`}>
             {(["2d", "3d"] as const).map((v) => (
               <button
                 key={v}
                 onClick={() => pickView(v)}
-                className={`px-2 py-1 rounded-md text-[11px] font-semibold transition-colors ${
+                className={`px-1.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
                   view === v
                     ? "bg-[#D4785A]/15 text-[#D4785A]"
                     : isDark ? "text-white/45 hover:text-white/80" : "text-black/45 hover:text-black/80"
