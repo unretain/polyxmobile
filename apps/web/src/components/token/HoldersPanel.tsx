@@ -125,16 +125,17 @@ function HolderList({ data, box, muted, isDark }: { data: HoldersData; box: stri
   );
 }
 
-/** InsightX bubble map. The embed id is public by design (it sits in the iframe src);
- *  InsightX ties it to our domains. */
-const INSIGHTX_EMBED_ID = process.env.NEXT_PUBLIC_INSIGHTX_EMBED_ID || "925ca950-787d-40b5-ae25-e1ebdbc1a84f";
+/** Bubblemaps' own map. The partner id is public by design (it sits in the iframe src);
+ *  Bubblemaps only serves it to whitelisted domains (polyx.trade, *.polyx.trade, the
+ *  Railway web domain). Anywhere else, including localhost, the map won't load. */
+const BUBBLEMAPS_PARTNER_ID = process.env.NEXT_PUBLIC_BUBBLEMAPS_PARTNER_ID || "06Sc9I8hJESQMnB4gJiS";
 
 export function BubblemapsFrame({ address, isDark = true }: { address: string; isDark?: boolean }) {
   return (
     <div className={`rounded-2xl border overflow-hidden h-[600px] ${isDark ? "border-white/10 bg-white/[0.02]" : "border-black/10 bg-white"}`}>
       <iframe
         key={address}
-        src={`https://app.insightx.network/bubblemaps/solana/${address}?embed_id=${INSIGHTX_EMBED_ID}`}
+        src={`https://iframe.bubblemaps.io/map?chain=solana&address=${address}&partnerId=${BUBBLEMAPS_PARTNER_ID}`}
         allow="clipboard-write"
         className="h-full w-full border-0"
         title="Bubblemaps"
