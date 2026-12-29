@@ -28,7 +28,7 @@ export function AppShell({ children, guard = true }: AppShellProps) {
       <main
         className="relative z-10 flex-1 overflow-auto px-4 sm:px-6"
         // Full-screen in the app: the header clears the notch, so content starts below both.
-        style={{ paddingTop: "calc(env(safe-area-inset-top, 0px) + 5rem)", paddingBottom: "max(env(safe-area-inset-bottom), 24px)" }}
+        style={{ paddingTop: "calc(var(--sat) + 5rem)", paddingBottom: "max(var(--sab), 24px)" }}
       >
         {children}
       </main>

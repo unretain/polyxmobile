@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { TradeStatus } from "@prisma/client";
 import { config } from "@/lib/config";
 import { feedFetch } from "@/lib/feed";
+import { gzipped } from "@/lib/gzip";
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const MORALIS_API_URL = "https://solana-gateway.moralis.io";
@@ -149,7 +150,7 @@ interface Position {
 }
 
 // GET /api/trading/pnl
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   try {
     const session = await auth();
     const { searchParams } = req.nextUrl;
@@ -635,3 +636,5 @@ export async function GET(req: NextRequest) {
     );
   }
 }
+
+export const GET = gzipped(getHandler);

@@ -2,9 +2,10 @@ import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { TradeStatus } from "@prisma/client";
+import { gzipped } from "@/lib/gzip";
 
 // GET /api/trading/history
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   try {
     const session = await auth();
 
@@ -75,3 +76,5 @@ export async function GET(req: NextRequest) {
     );
   }
 }
+
+export const GET = gzipped(getHandler);

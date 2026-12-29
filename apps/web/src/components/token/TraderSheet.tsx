@@ -107,7 +107,7 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
       <div className={`absolute inset-0 backdrop-blur-sm ${isDark ? "bg-black/60" : "bg-black/40"}`} onClick={onClose} />
       <div
         className={`relative w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-2xl border p-5 ${isDark ? "bg-[#111] border-white/10 text-white" : "bg-white border-black/10 text-black"}`}
-        style={{ paddingBottom: "max(env(safe-area-inset-bottom), 20px)" }}
+        style={{ paddingBottom: "max(var(--sab), 20px)" }}
       >
         <div className="flex items-start gap-3">
           <WalletFace image={tracked?.image} emoji={tracked?.emoji} label={label} isDark={isDark} />

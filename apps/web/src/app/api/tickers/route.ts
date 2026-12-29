@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { cachedUpstream } from "@/lib/upstreamCache";
+import { gzipped } from "@/lib/gzip";
 
 const COINS = [
   { id: "bitcoin", symbol: "BTC", logo: "https://assets.coingecko.com/coins/images/1/small/bitcoin.png" },
@@ -19,7 +20,7 @@ export interface Ticker {
 // last good answer if CoinGecko is having a bad minute.
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function getHandler() {
   const data =
     (await cachedUpstream<Record<string, { usd?: number; usd_24h_change?: number }>>("tickers", 60_000, async () => {
       const res = await fetch(
@@ -41,3 +42,5 @@ export async function GET() {
     headers: { "Cache-Control": "public, s-maxage=60, stale-while-revalidate=120" },
   });
 }
+
+export const GET = gzipped(getHandler);

@@ -2,13 +2,14 @@ import { NextRequest, NextResponse } from "next/server";
 import { MAJORS, MAJOR_RANGES } from "@/lib/majors";
 import { cachedUpstream } from "@/lib/upstreamCache";
 import type { OHLCV } from "@/stores/pulseStore";
+import { gzipped } from "@/lib/gzip";
 
 export const dynamic = "force-dynamic";
 
 // Candles from CoinGecko's free OHLC endpoint, `?days=` one of MAJOR_RANGES
 // (default 1). Held five minutes per coin and range; a failed refresh keeps
 // serving the last good series.
-export async function GET(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
+async function getHandler(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const major = MAJORS.find((m) => m.symbol === id.toUpperCase());
   if (!major) return NextResponse.json({ error: "Unknown major" }, { status: 404 });
@@ -31,3 +32,5 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ id: 
     headers: { "Cache-Control": candles ? "public, s-maxage=300, stale-while-revalidate=600" : "no-store" },
   });
 }
+
+export const GET = gzipped(getHandler);

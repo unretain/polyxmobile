@@ -1,11 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
 import { feedFetch } from "@/lib/feed";
 import { fallbackOHLCV } from "@/lib/fallback";
+import { gzipped } from "@/lib/gzip";
 
 const SOLANA_ADDRESS_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 const VALID_TIMEFRAMES = new Set(["1s", "1m", "1min", "5m", "5min", "15m", "1h", "4h", "1d", "1w", "1M"]);
 
-export async function GET(
+async function getHandler(
   req: NextRequest,
   { params }: { params: Promise<{ address: string }> }
 ) {
@@ -44,3 +45,5 @@ export async function GET(
     return NextResponse.json([], { status: 200 });
   }
 }
+
+export const GET = gzipped(getHandler);

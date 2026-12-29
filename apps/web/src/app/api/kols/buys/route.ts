@@ -8,10 +8,11 @@ import { fetchInternalApi } from "@/lib/config";
 import { kolDirectory } from "@/lib/kolscan";
 import { cachedUpstream } from "@/lib/upstreamCache";
 import type { KolBuy } from "@/lib/useKolBuys";
+import { gzipped } from "@/lib/gzip";
 
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+async function getHandler() {
   const buys = await cachedUpstream<Record<string, KolBuy[]>>("kol-buys", 15_000, async () => {
     const kols = await kolDirectory();
     if (!kols.size) return null;
@@ -34,3 +35,5 @@ export async function GET() {
 
   return NextResponse.json({ buys: buys || {} }, { headers: { "Cache-Control": "no-store" } });
 }
+
+export const GET = gzipped(getHandler);

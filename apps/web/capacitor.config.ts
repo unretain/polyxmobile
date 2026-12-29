@@ -17,6 +17,9 @@ const config: CapacitorConfig = {
     preferredContentMode: "mobile",
     scheme: "Polyx",
   },
+  android: {
+    backgroundColor: "#0a0a0a",
+  },
   plugins: {
     SplashScreen: {
       launchShowDuration: 2000,

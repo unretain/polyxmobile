@@ -4,6 +4,7 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { gzipped } from "@/lib/gzip";
 
 // gRPC config
 const GRPC_ENDPOINT = process.env.GRPC_ENDPOINT || "";
@@ -201,7 +202,7 @@ function updateCandles(mint: string, trades: Trade[]) {
   candleCache.set(mint, candles.sort((a, b) => b.timestamp - a.timestamp));
 }
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const mint = req.nextUrl.searchParams.get("mint");
   const limit = parseInt(req.nextUrl.searchParams.get("limit") || "100");
 
@@ -233,3 +234,5 @@ export async function GET(req: NextRequest) {
     tradeCount: tradeCache.get(mint)?.length || 0,
   });
 }
+
+export const GET = gzipped(getHandler);

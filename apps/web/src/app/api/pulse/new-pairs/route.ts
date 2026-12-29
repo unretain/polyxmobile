@@ -5,8 +5,9 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { feedFetch } from "@/lib/feed";
+import { gzipped } from "@/lib/gzip";
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const limit = parseInt(req.nextUrl.searchParams.get("limit") || "50");
   const feed = await feedFetch(`/api/feed/new-pairs?limit=${limit}`);
   if (feed && Array.isArray(feed.data)) {
@@ -20,3 +21,5 @@ export async function GET(req: NextRequest) {
   }
   return NextResponse.json({ data: [], sources: [], realtime: false, solPrice: 0, tokenCount: 0 });
 }
+
+export const GET = gzipped(getHandler);
