@@ -13,6 +13,7 @@ import {
   Repeat,
 } from "lucide-react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
+import { useDemoStore } from "@/stores/demoStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { shortenAddress } from "@/lib/wallet";
 import { executeClientWithdraw } from "@/lib/mobileSwap";
@@ -129,6 +130,17 @@ export default function WalletPage() {
     setError(null);
     setSuccess(null);
     try {
+      // Demo (App Review account): the paper wallet pays it out; nothing is signed.
+      const demo = useDemoStore.getState();
+      if (demo.isDemo) {
+        const isSol = selectedToken === SOL_MINT;
+        if (!demo.paperWithdraw(isSol ? null : selectedToken, parseFloat(amount))) throw new Error("Not enough balance");
+        setSuccess("Withdrawal successful!");
+        setAmount("");
+        setDestinationAddress("");
+        fetchBalance();
+        return;
+      }
       // Non-custodial: sign the transfer on this device. The server never holds keys.
       const mnemonic = await useMobileWalletStore.getState().getMnemonic();
       if (mnemonic) {

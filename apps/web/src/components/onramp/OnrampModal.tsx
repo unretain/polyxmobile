@@ -13,6 +13,9 @@ import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { shortenAddress } from "@/lib/wallet";
 import { cn } from "@/lib/utils";
+import { useDemoStore } from "@/stores/demoStore";
+import { getSolPrice } from "@/lib/solana-data";
+import { USDC_MINT } from "@/lib/jupiter";
 
 const PRESETS = ["25", "50", "100", "250"];
 const TX_KEY = "polyx-onramp-tx";
@@ -101,6 +104,23 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
       setError("No wallet found. Create a wallet first.");
       return;
     }
+    // Demo (App Review account): no card is charged. The USDC lands in the paper
+    // wallet at once, valued at the live SOL price, and shows on the success screen.
+    const demo = useDemoStore.getState();
+    if (demo.isDemo) {
+      const usd = Number(effectiveAmount);
+      if (!(usd > 0)) { setError("Enter an amount."); return; }
+      setIsCreating(true);
+      setError("");
+      const solUsd = await getSolPrice().catch(() => 0);
+      demo.paperDeposit(USDC_MINT, "USDC", usd, solUsd > 0 ? usd / solUsd : 0);
+      setDelivered(usd);
+      setChainTx(null);
+      setStep("success");
+      setIsCreating(false);
+      return;
+    }
+
     setIsCreating(true);
     setError("");
     try {

@@ -40,6 +40,10 @@ interface DemoState {
   exitDemo: () => void;
   paperBuy: (mint: string, symbol: string, solSpent: number, tokensReceived: number, capUsd?: number) => void;
   paperSell: (mint: string, solReceived: number, tokensSold: number, capUsd?: number) => void;
+  /** A card purchase in demo: tokens arrive without spending paper SOL. */
+  paperDeposit: (mint: string, symbol: string, uiAmount: number, costSol: number) => void;
+  /** A withdrawal in demo: SOL or tokens leave the paper wallet. False if not enough. */
+  paperWithdraw: (mint: string | null, uiAmount: number) => boolean;
 }
 
 export const useDemoStore = create<DemoState>()(
@@ -61,6 +65,30 @@ export const useDemoStore = create<DemoState>()(
         }),
 
       exitDemo: () => set({ isDemo: false, solBalance: 0, positions: {}, trades: [] }),
+
+      paperDeposit: (mint, symbol, uiAmount, costSol) =>
+        set((s) => {
+          const prev = s.positions[mint] || { mint, symbol, uiAmount: 0, costSol: 0 };
+          return { positions: { ...s.positions, [mint]: { ...prev, symbol, uiAmount: prev.uiAmount + uiAmount, costSol: prev.costSol + costSol } } };
+        }),
+
+      paperWithdraw: (mint, uiAmount) => {
+        const s = useDemoStore.getState();
+        if (!(uiAmount > 0)) return false;
+        if (!mint) {
+          if (uiAmount > s.solBalance + 1e-9) return false;
+          set({ solBalance: Math.max(0, s.solBalance - uiAmount) });
+          return true;
+        }
+        const p = s.positions[mint];
+        if (!p || uiAmount > p.uiAmount + 1e-6) return false;
+        const left = Math.max(0, p.uiAmount - uiAmount);
+        const positions = { ...s.positions };
+        if (left <= 1e-6) delete positions[mint];
+        else positions[mint] = { ...p, uiAmount: left, costSol: p.costSol * (left / p.uiAmount) };
+        set({ positions });
+        return true;
+      },
 
       paperBuy: (mint, symbol, solSpent, tokensReceived, capUsd) =>
         set((s) => {

@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { ArrowDown, Loader2, RefreshCw } from "lucide-react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
+import { useDemoStore } from "@/stores/demoStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { useToast } from "@/components/ui/Toast";
 import { getSwapQuote, executeSwap, getPriorityFeeSol } from "@/lib/mobileSwap";
@@ -141,6 +142,24 @@ export function SwapPanel() {
     setSwapping(true);
     setError(null);
     try {
+      // Demo (App Review account): fill at the live quote on the paper wallet.
+      const demo = useDemoStore.getState();
+      if (demo.isDemo) {
+        if (!quote || !(quote.out > 0)) throw new Error("No price yet, try again in a moment.");
+        if (inputToken.mint === SOL.mint) demo.paperBuy(outputToken.mint, outputToken.symbol, n, quote.out);
+        else if (outputToken.mint === SOL.mint) demo.paperSell(inputToken.mint, quote.out, n);
+        else {
+          const p = demo.positions[inputToken.mint];
+          const cost = p && p.uiAmount > 0 ? p.costSol * (n / p.uiAmount) : 0;
+          if (!demo.paperWithdraw(inputToken.mint, n)) throw new Error(`Not enough ${inputToken.symbol}.`);
+          demo.paperDeposit(outputToken.mint, outputToken.symbol, quote.out, cost);
+        }
+        showToast(`Swapped ${n} ${inputToken.symbol} for ${outputToken.symbol}`, "success");
+        setAmount("");
+        setQuote(null);
+        setTimeout(fetchBalances, 300);
+        return;
+      }
       const mnemonic = await useMobileWalletStore.getState().getMnemonic();
       if (!mnemonic) throw new Error("Wallet locked. Re-import your recovery phrase to swap.");
       const raw = Math.round(n * 10 ** inputToken.decimals).toString();
