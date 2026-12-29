@@ -75,7 +75,10 @@ app.get("/health", (req, res) => {
 // host and refusing private targets (isPublicHttpUrl) rather than by a fixed host
 // allowlist — the old 13-host list 400'd ~40% of real logos, because every launchpad
 // ships its own CDN and the list could never keep up.
-app.get("/img", async (req, res) => {
+// /i/<sha1>.webp?u=… is the same image under a path Cloudflare will cache (its default
+// cache keys off a file extension; /img has none, so every view reached Railway and
+// cost egress). proxyImg emits this form when IMG_PUBLIC_BASE is set.
+app.get(["/img", "/i/:file"], async (req, res) => {
   const u = String(req.query.u || "");
   try {
     // Cache hit short-circuits the DNS check: we already vetted it when we stored it.
