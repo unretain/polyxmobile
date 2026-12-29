@@ -4,10 +4,11 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { feedFetch } from "@/lib/feed";
+import { gzipped } from "@/lib/gzip";
 
 const SOLANA_ADDRESS_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
-export async function GET(
+async function getHandler(
   _req: NextRequest,
   { params }: { params: Promise<{ address: string }> }
 ) {
@@ -19,3 +20,5 @@ export async function GET(
   if (!Array.isArray(feed?.data)) return NextResponse.json({ error: "Feed unavailable" }, { status: 502 });
   return NextResponse.json({ data: feed.data }, { headers: { "Cache-Control": "no-store" } });
 }
+
+export const GET = gzipped(getHandler);

@@ -3,10 +3,11 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { feedFetch } from "@/lib/feed";
+import { gzipped } from "@/lib/gzip";
 
 const SOLANA_ADDRESS_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
-export async function GET(
+async function getHandler(
   req: NextRequest,
   { params }: { params: Promise<{ address: string }> }
 ) {
@@ -25,3 +26,5 @@ export async function GET(
     { headers: { "Cache-Control": "no-store" } }
   );
 }
+
+export const GET = gzipped(getHandler);

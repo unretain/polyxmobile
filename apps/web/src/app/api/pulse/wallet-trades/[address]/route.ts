@@ -3,12 +3,13 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { feedFetch } from "@/lib/feed";
+import { gzipped } from "@/lib/gzip";
 
 const SOLANA_ADDRESS_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
 interface Row { mint: string; timestamp: number; isBuy: boolean; solAmount: number; tokenAmount: number }
 
-export async function GET(_req: NextRequest, { params }: { params: Promise<{ address: string }> }) {
+async function getHandler(_req: NextRequest, { params }: { params: Promise<{ address: string }> }) {
   const { address } = await params;
   if (!SOLANA_ADDRESS_REGEX.test(address)) {
     return NextResponse.json({ error: "Invalid address" }, { status: 400 });
@@ -43,3 +44,5 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ add
     { headers: { "Cache-Control": "no-store" } }
   );
 }
+
+export const GET = gzipped(getHandler);

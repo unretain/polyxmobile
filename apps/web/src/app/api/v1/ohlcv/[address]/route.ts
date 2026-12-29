@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import crypto from "crypto";
 import { prisma } from "@/lib/prisma";
 import { fetchInternalApi } from "@/lib/config";
+import { gzipped } from "@/lib/gzip";
 
 const LICENSE_SECRET = process.env.LICENSE_SECRET;
 
@@ -82,7 +83,7 @@ function verifyOldFormat(licenseKey: string): string | null {
 }
 
 // GET /api/v1/ohlcv/[address] - Authenticated OHLCV API for BUSINESS tier
-export async function GET(
+async function getHandler(
   req: NextRequest,
   { params }: { params: Promise<{ address: string }> }
 ) {
@@ -276,3 +277,5 @@ export async function GET(
     );
   }
 }
+
+export const GET = gzipped(getHandler);

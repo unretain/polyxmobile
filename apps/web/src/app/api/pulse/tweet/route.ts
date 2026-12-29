@@ -14,6 +14,7 @@
  * Nothing third-party is returned as markup; the client renders plain fields.
  */
 import { NextRequest, NextResponse } from "next/server";
+import { gzipped } from "@/lib/gzip";
 
 // Hosts we will act on. The url comes from on-chain token metadata, i.e. from anyone
 // who can pay to deploy a coin — without this it's an open proxy.
@@ -228,7 +229,7 @@ async function profileLatest(handle: string): Promise<Tweet | undefined> {
   }
 }
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const raw = req.nextUrl.searchParams.get("url") || "";
   let target: URL;
   try {
@@ -277,3 +278,5 @@ export async function GET(req: NextRequest) {
     return NextResponse.json(fallback, { headers: { "Cache-Control": "public, max-age=60" } });
   }
 }
+
+export const GET = gzipped(getHandler);

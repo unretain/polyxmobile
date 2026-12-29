@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { feedFetch } from "@/lib/feed";
+import { gzipped } from "@/lib/gzip";
 
 // Solana address validation
 const SOLANA_ADDRESS_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -19,7 +20,7 @@ async function dexTrades(address: string, limit: number) {
 }
 
 // Proxy to internal API - protects Moralis API key
-export async function GET(
+async function getHandler(
   req: NextRequest,
   { params }: { params: Promise<{ address: string }> }
 ) {
@@ -61,3 +62,5 @@ export async function GET(
     );
   }
 }
+
+export const GET = gzipped(getHandler);

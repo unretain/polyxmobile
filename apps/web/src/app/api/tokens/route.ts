@@ -1,8 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { feedFetch } from "@/lib/feed";
 import { fallbackTrendingTokens } from "@/lib/fallback";
+import { gzipped } from "@/lib/gzip";
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const limit = req.nextUrl.searchParams.get("limit") || "100";
 
   const feed = await feedFetch(`/api/tokens?limit=${limit}`);
@@ -26,3 +27,5 @@ export async function GET(req: NextRequest) {
     );
   }
 }
+
+export const GET = gzipped(getHandler);

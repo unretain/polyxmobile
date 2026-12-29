@@ -2,6 +2,7 @@
 import { NextResponse } from "next/server";
 import { feedFetch } from "@/lib/feed";
 import { kolBoard } from "@/lib/kolscan";
+import { gzipped } from "@/lib/gzip";
 
 export const dynamic = "force-dynamic";
 
@@ -20,7 +21,7 @@ async function solPrice(): Promise<number | null> {
   }
 }
 
-export async function GET() {
+async function getHandler() {
   try {
     const [b, sol] = await Promise.all([kolBoard(), solPrice()]);
     return NextResponse.json(
@@ -31,3 +32,5 @@ export async function GET() {
     return NextResponse.json({ day: [], week: [], month: [], solPrice: null }, { status: 502 });
   }
 }
+
+export const GET = gzipped(getHandler);

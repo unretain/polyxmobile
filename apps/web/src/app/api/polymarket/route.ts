@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
+import { gzipped } from "@/lib/gzip";
 
 // Polymarket Gamma API endpoint
 const GAMMA_API = "https://gamma-api.polymarket.com";
@@ -102,7 +103,7 @@ function detectCategory(tags: string[], question?: string): string {
   return "Other";
 }
 
-export async function GET(request: Request) {
+async function getHandler(request: Request) {
   const { searchParams } = new URL(request.url);
   const action = searchParams.get("action") || "markets";
   const tokenId = searchParams.get("tokenId");
@@ -599,3 +600,5 @@ function getMockMarkets() {
     },
   ];
 }
+
+export const GET = gzipped(getHandler);

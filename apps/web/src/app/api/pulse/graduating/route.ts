@@ -6,8 +6,9 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { feedFetch } from "@/lib/feed";
+import { gzipped } from "@/lib/gzip";
 
-export async function GET(req: NextRequest) {
+async function getHandler(req: NextRequest) {
   const limit = Math.min(Math.max(parseInt(req.nextUrl.searchParams.get("limit") || "20") || 20, 1), 100);
   const feed = await feedFetch(`/api/feed/graduating?limit=${limit}`);
   if (feed && Array.isArray(feed.data)) {
@@ -15,3 +16,5 @@ export async function GET(req: NextRequest) {
   }
   return NextResponse.json({ data: [], sources: [], realtime: false, solPrice: 0 });
 }
+
+export const GET = gzipped(getHandler);
