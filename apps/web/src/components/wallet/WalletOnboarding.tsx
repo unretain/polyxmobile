@@ -7,6 +7,10 @@ import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { feel } from "@/lib/feel";
 import { generateWalletWithMnemonic, formatMnemonicForDisplay, deriveKeypairFromMnemonic, validateMnemonic } from "@/lib/mobileWallet";
 import { socialSignIn, sessionEmailProof, appleAvailable, socialAvailable, isNativeApp, type SocialProvider } from "@/lib/socialSignIn";
+import { useDemoStore } from "@/stores/demoStore";
+
+// Watch-only address for the review demo: public key only, nothing can sign for it.
+const DEMO_PK = "CqWUWE5smRkbhASVhozg6BYJ7NirBYoP4xM6P1vrgg4B";
 
 interface WalletOnboardingProps {
   isOpen: boolean;
@@ -52,7 +56,22 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
   // Wallets already registered under this email but not on this device.
   const [knownWallets, setKnownWallets] = useState<string[]>([]);
 
+  // Apple App Review account: "apple" in the email box asks for a password, and
+  // "apple123" opens paper-trading demo mode on a watch-only address (no key, can't
+  // sign). Every other entry is a normal email sign-in.
+  const [demoAsk, setDemoAsk] = useState(false);
+  const [demoPass, setDemoPass] = useState("");
+  const isDemoUser = (v: string) => v.trim().toLowerCase() === "apple";
+  const enterDemoLogin = () => {
+    if (demoPass !== "apple123") { setEmailError("Wrong password."); return; }
+    setWallet({ publicKey: DEMO_PK, hasBackedUp: true, createdAt: Date.now() });
+    useDemoStore.getState().enterDemo();
+    try { localStorage.setItem(EMAIL_DECISION_KEY, "demo"); } catch {}
+    onClose();
+  };
+
   const sendCode = async () => {
+    if (isDemoUser(email)) { setDemoAsk(true); setEmailError(""); return; }
     const addr = email.trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(addr)) { setEmailError("Enter a valid email."); return; }
     setEmailBusy(true); setEmailError("");
@@ -420,28 +439,37 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
                 <input
                   type="email"
                   value={email}
-                  onChange={(e) => setEmail(e.target.value)}
+                  onChange={(e) => {
+                    setEmail(e.target.value);
+                    if (demoAsk && !isDemoUser(e.target.value)) { setDemoAsk(false); setDemoPass(""); setEmailError(""); }
+                  }}
                   onKeyDown={(e) => { if (e.key === "Enter") sendCode(); }}
                   placeholder="you@email.com"
                   autoCapitalize="none"
                   autoCorrect="off"
                   className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3.5 text-white placeholder-white/30 outline-none focus:border-[#D4785A]/50 transition-colors"
                 />
+                {demoAsk && (
+                  <input
+                    type="password"
+                    value={demoPass}
+                    onChange={(e) => { setDemoPass(e.target.value); setEmailError(""); }}
+                    onKeyDown={(e) => { if (e.key === "Enter") enterDemoLogin(); }}
+                    placeholder="Password"
+                    autoFocus
+                    autoCapitalize="none"
+                    autoCorrect="off"
+                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-3.5 text-white placeholder-white/30 outline-none focus:border-[#D4785A]/50 transition-colors"
+                  />
+                )}
                 {emailError && <p className="text-sm text-down">{emailError}</p>}
                 <button
-                  onClick={sendCode}
+                  onClick={demoAsk ? enterDemoLogin : sendCode}
                   disabled={emailBusy}
                   type="button"
                   className="w-full bg-[#D4785A] hover:bg-[#DE8A6E] text-white font-semibold py-4 rounded-xl transition-colors disabled:opacity-50 touch-manipulation"
                 >
-                  {emailBusy ? "Sending code..." : "Continue with email"}
-                </button>
-                <button
-                  onClick={() => setStep("skip-warn")}
-                  type="button"
-                  className="w-full text-white/40 hover:text-white/70 text-sm py-2 transition-colors touch-manipulation"
-                >
-                  Skip for now
+                  {emailBusy ? "Sending code..." : demoAsk ? "Sign in" : "Continue with email"}
                 </button>
               </div>
             </div>
