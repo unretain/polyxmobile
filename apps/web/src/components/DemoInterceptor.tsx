@@ -1,6 +1,7 @@
 "use client";
 
 import { useDemoStore, DemoPosition, DemoTrade } from "@/stores/demoStore";
+import { buyOut, curveFor, demoCandles, demoTokenJson, demoTradeRows, priceSol, sellOut } from "@/lib/demoCoin";
 
 /**
  * Apple App Review demo mode ONLY. While `isDemo` is true, this intercepts the
@@ -9,7 +10,8 @@ import { useDemoStore, DemoPosition, DemoTrade } from "@/stores/demoStore";
  * and /portfolio (PnL, volume, win rate, streaks, daily chart, positions) all
  * reflect what was actually traded. No fabricated numbers.
  *
- * No-ops unless demo mode is on; restores fetch on cleanup; only /api/trading/*.
+ * No-ops unless demo mode is on. Answers /api/trading/* and, for coins launched
+ * in demo (which exist only on this device), their token, chart, trades and quotes.
  */
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 
@@ -106,6 +108,50 @@ if (typeof window !== "undefined") {
     if (!demo.isDemo) return original(input, init);
     const url =
       typeof input === "string" ? input : input instanceof URL ? input.href : (input as Request).url;
+
+    // Coins launched in demo exist only here: answer every read about them locally.
+    const launches = demo.launches || {};
+    if (Object.keys(launches).length) {
+      let u: URL | null = null;
+      try { u = new URL(url, "http://x"); } catch { /* not a URL */ }
+      const path = u?.pathname || "";
+      const m = path.match(/^\/api\/(?:pulse\/token|tokens|pulse\/ohlcv|pulse\/trades|v1\/ohlcv)\/([1-9A-HJ-NP-Za-km-z]{32,44})(\/ohlcv)?$/);
+      const l = m ? launches[m[1]] : undefined;
+      if (l && u) {
+        const tf = u.searchParams.get("timeframe") || "1min";
+        if (path.startsWith("/api/pulse/trades/")) return json({ address: l.mint, trades: demoTradeRows(l, demo.trades), data: [], total: 0 });
+        if (path.startsWith("/api/pulse/ohlcv/") || path.startsWith("/api/v1/ohlcv/")) {
+          return json({ address: l.mint, timeframe: tf, data: demoCandles(l, demo.trades, tf), source: "demo" });
+        }
+        if (m?.[2]) return json(demoCandles(l, demo.trades, tf));
+        return json(demoTokenJson(l, demo.trades));
+      }
+      if (path === "/api/trading/pump-quote" || path === "/api/trading/quote") {
+        const inMint = u?.searchParams.get("inputMint") || "";
+        const outMint = u?.searchParams.get("outputMint") || "";
+        const coin = launches[outMint] || launches[inMint];
+        if (coin) {
+          const isBuy = !!launches[outMint];
+          const raw = Number(u?.searchParams.get("amount") || 0);
+          const amt = raw / (isBuy ? 1e9 : 1e6);
+          const c = curveFor(coin.mint, demo.trades);
+          const out = isBuy ? buyOut(c, amt) : sellOut(c, Math.min(amt, c.vTok));
+          const outRaw = Math.max(0, Math.floor(out * (isBuy ? 1e6 : 1e9)));
+          const slip = Number(u?.searchParams.get("slippage") || 100);
+          const spot = isBuy ? amt / priceSol(c) : amt * priceSol(c);
+          return json({
+            inputMint: inMint,
+            outputMint: outMint,
+            inAmount: String(raw),
+            outAmount: String(outRaw),
+            outAmountMin: String(Math.floor(outRaw * (1 - slip / 10000))),
+            priceImpactPct: spot > 0 ? Math.max(0, (1 - out / spot) * 100) : 0,
+            slippageBps: slip,
+            routePlan: [{ label: "pump.fun", percent: 100 }],
+          });
+        }
+      }
+    }
 
     if (url.includes("/api/trading/balance")) {
         return json({

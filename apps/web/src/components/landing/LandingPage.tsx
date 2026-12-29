@@ -231,7 +231,7 @@ export function LandingPage() {
         <div className={`${sidePanel ? "max-w-6xl gap-4 flex-row" : "max-w-3xl flex-col"} w-full mx-auto flex-1 min-h-0 flex`}>
         <section className="flex-1 min-w-0 min-h-0 flex flex-col">
           {/* Brand + tabs on one line */}
-          <div className={`mb-4 px-1 flex items-center ${sidePanel ? "justify-start" : "justify-between"}`}>
+          <div className={`mb-4 px-1 flex items-center gap-3 ${sidePanel ? "justify-start" : "justify-between"}`}>
             {/* The wallet's balance once there is one; the wordmark until then.
                 With the side panel the balance lives there instead. */}
             {sidePanel ? null : wallet?.publicKey ? (
@@ -243,7 +243,7 @@ export function LandingPage() {
                 <span className={isDark ? 'text-white' : 'text-black'}>]</span>
               </h1>
             )}
-            <div className={`flex items-center p-0.5 rounded-xl border ${
+            <div className={`shrink-0 flex items-center p-0.5 rounded-xl border ${
               isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
             }`}>
               {tabs.map((t) => (

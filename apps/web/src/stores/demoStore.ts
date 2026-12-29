@@ -31,8 +31,25 @@ export interface DemoTrade {
   capUsd?: number;
 }
 
+/** A coin "launched" in demo: never on chain, only in this device's demo store. */
+export interface DemoLaunch {
+  mint: string;
+  name: string;
+  symbol: string;
+  image?: string; // small data URL
+  description?: string;
+  twitter?: string;
+  telegram?: string;
+  website?: string;
+  dev: string;
+  solUsd: number; // SOL price at launch, so the coin's USD figures stay steady
+  createdAt: number;
+}
+
 interface DemoState {
   isDemo: boolean;
+  launches: Record<string, DemoLaunch>;
+  addLaunch: (l: DemoLaunch) => void;
   solBalance: number;
   positions: Record<string, DemoPosition>;
   trades: DemoTrade[];
@@ -50,6 +67,7 @@ export const useDemoStore = create<DemoState>()(
   persist(
     (set) => ({
       isDemo: false,
+      launches: {},
       solBalance: 0,
       positions: {},
       trades: [],
@@ -62,9 +80,12 @@ export const useDemoStore = create<DemoState>()(
           solBalance: DEMO_START_SOL,
           positions: {},
           trades: [],
+          launches: {},
         }),
 
-      exitDemo: () => set({ isDemo: false, solBalance: 0, positions: {}, trades: [] }),
+      exitDemo: () => set({ isDemo: false, solBalance: 0, positions: {}, trades: [], launches: {} }),
+
+      addLaunch: (l) => set((s) => ({ launches: { ...s.launches, [l.mint]: l } })),
 
       paperDeposit: (mint, symbol, uiAmount, costSol) =>
         set((s) => {

@@ -7,6 +7,7 @@ import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { RentBanner } from "@/components/wallet/RentBanner";
 import { PumpCashbackCard } from "@/components/portfolio/PumpCashbackCard";
 import { useTradeLogStore, type LoggedTrade } from "@/stores/tradeLogStore";
+import { useDemoStore } from "@/stores/demoStore";
 import { tokenPnl } from "@/lib/portfolio";
 import { PnlLine, type PnlPoint } from "@/components/charts/PnlLine";
 import { imgSrc } from "@/lib/imgSrc";
@@ -253,8 +254,18 @@ export default function PortfolioPage() {
     return () => { alive = false; clearInterval(id); };
   }, [wallet?.publicKey]);
 
-  const myTrades = useMemo(() => {
+  const isDemo = useDemoStore((s) => s.isDemo);
+  const demoTrades = useDemoStore((s) => s.trades);
+  const demoLaunches = useDemoStore((s) => s.launches);
+  const myTrades = useMemo<LoggedTrade[]>(() => {
     if (!wallet?.publicKey) return [];
+    // Demo: the paper trades are the history, priced live like real ones.
+    if (isDemo) {
+      return demoTrades.map((t) => ({
+        mint: t.mint, symbol: t.symbol, side: t.side, solAmount: t.solAmount, tokenAmount: t.tokenAmount,
+        ts: t.ts, wallet: wallet.publicKey, image: demoLaunches?.[t.mint]?.image,
+      }));
+    }
     const logged = loggedTrades.filter((t) => t.wallet === wallet.publicKey);
     if (!chainTrades.length) return logged;
     // Same signature in both: the chain's amounts are exact, the log's are the
@@ -267,7 +278,7 @@ export default function PortfolioPage() {
     const loggedSigs = new Set(logged.map((t) => t.signature).filter(Boolean));
     for (const c of chainTrades) if (!loggedSigs.has(c.signature)) merged.push(c);
     return merged;
-  }, [loggedTrades, chainTrades, wallet?.publicKey]);
+  }, [loggedTrades, chainTrades, wallet?.publicKey, isDemo, demoTrades, demoLaunches]);
   const mints = useMemo(() => [...new Set(myTrades.map((t) => t.mint))], [myTrades]);
   const mintsKey = mints.join(",");
 
@@ -1184,6 +1195,20 @@ function LaunchedSection({ isDark }: { isDark: boolean }) {
   const load = useCallback(async () => {
     const id = ++reqId.current;
     if (!owner) { setCoins([]); return; }
+    // Demo: the coins launched on this device, nothing on chain.
+    const demo = useDemoStore.getState();
+    if (demo.isDemo) {
+      setCoins(
+        Object.values(demo.launches || {})
+          .sort((a, b) => b.createdAt - a.createdAt)
+          .map((l) => ({
+            mint: l.mint, name: l.name, symbol: l.symbol, image: l.image || null, graduated: false,
+            curveFees: BigInt(0), poolSolFees: BigInt(0), poolTokenFees: BigInt(0),
+            decimals: 6, pool: null, tokenProgram: "",
+          }))
+      );
+      return;
+    }
     try {
       const list = await getLaunchedCoins(owner);
       if (id === reqId.current) setCoins(list);

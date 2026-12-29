@@ -14,7 +14,7 @@ import { useThemeStore } from "@/stores/themeStore";
 import { shortenAddress } from "@/lib/wallet";
 import { cn } from "@/lib/utils";
 import { useDemoStore } from "@/stores/demoStore";
-import { getSolPrice } from "@/lib/solana-data";
+import { demoSolUsd } from "@/lib/demoCoin";
 import { USDC_MINT } from "@/lib/jupiter";
 
 const PRESETS = ["25", "50", "100", "250"];
@@ -112,7 +112,7 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
       if (!(usd > 0)) { setError("Enter an amount."); return; }
       setIsCreating(true);
       setError("");
-      const solUsd = await getSolPrice().catch(() => 0);
+      const solUsd = await demoSolUsd();
       demo.paperDeposit(USDC_MINT, "USDC", usd, solUsd > 0 ? usd / solUsd : 0);
       setDelivered(usd);
       setChainTx(null);

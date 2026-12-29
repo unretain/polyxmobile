@@ -1049,6 +1049,23 @@ export default function TokenClient() {
     };
   }, [address, chartPeriod, fromPulse, major]);
 
+  // A coin launched in demo has no socket feed: redraw its candles and trades
+  // locally after each paper trade on it.
+  const isDemoCoin = useDemoStore((s) => s.isDemo && !!s.launches?.[address]);
+  const demoCoinTradeCount = isDemoCoin ? demoTrades.filter((t) => t.mint === address).length : 0;
+  useEffect(() => {
+    if (!isDemoCoin || !chartPeriod || !demoCoinTradeCount) return;
+    const tf = getChartConfig("candle", chartPeriod, fromPulse).interval;
+    fetch(`/api/pulse/ohlcv/${address}?timeframe=${tf}`)
+      .then((r) => r.json())
+      .then((j) => { if (j?.data?.length) setOhlcv(j.data); })
+      .catch(() => {});
+    fetch(`/api/pulse/trades/${address}?limit=50`)
+      .then((r) => r.json())
+      .then((j) => setTrades(j?.trades || []))
+      .catch(() => {});
+  }, [isDemoCoin, demoCoinTradeCount, address, chartPeriod, fromPulse]);
+
   // Seed recent trades ONCE from REST; live trades arrive over the WebSocket
   // ("trade" events) and accumulate. Do NOT poll/replace, that was overwriting
   // the socket-accumulated list every 2s and clearing it back to 1-2 rows.
