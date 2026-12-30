@@ -55,7 +55,9 @@ type OrderResult =
   | { ok: false; error: string };
 
 function titleCase(s: string): string {
-  return s.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  // networkFee / network_fee -> "Network fee"
+  const words = s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]/g, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** Pull a human-usable quote out of Crossmint's order object, defensively. */

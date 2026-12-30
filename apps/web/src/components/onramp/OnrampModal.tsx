@@ -260,7 +260,7 @@ export function OnrampModal({ isOpen, onClose }: OnrampModalProps) {
                 <div className="text-sm text-down bg-down/10 border border-down/20 rounded-xl px-3 py-2">{error}</div>
               )}
 
-              <div className="min-h-[360px]">
+              <div className="w-full min-h-[520px] [&_iframe]:!w-full [&_iframe]:!min-w-full [&_iframe]:min-h-[520px] [&>div]:w-full">
                 <CrossmintCheckout
                   apiKey={CLIENT_API_KEY}
                   orderId={order.orderId}
