@@ -37,7 +37,7 @@ export interface WalletValue {
 /** USD price 24h ago from hourly candles; the first open for a coin younger than that. */
 async function price24hAgo(mint: string): Promise<number | null> {
   try {
-    const r = await fetch(`/api/pulse/ohlcv/${mint}?timeframe=1h`, { cache: "no-store" });
+    const r = await fetch(`/api/pulse/ohlcv/${mint}?timeframe=1h`, { cache: "no-store", signal: AbortSignal.timeout(5000) });
     if (!r.ok) return null;
     const bars: Bar[] = (await r.json())?.data || [];
     if (!bars.length) return null;
@@ -54,7 +54,7 @@ interface TokenInfo { symbol?: string; name?: string; logoUri?: string; price?: 
 
 async function tokenInfo(mint: string): Promise<TokenInfo> {
   try {
-    const r = await fetch(`/api/pulse/token/${mint}`, { cache: "no-store" });
+    const r = await fetch(`/api/pulse/token/${mint}`, { cache: "no-store", signal: AbortSignal.timeout(5000) });
     return r.ok ? await r.json() : {};
   } catch {
     return {};
@@ -67,6 +67,7 @@ export function useWalletValue(address: string | null | undefined): WalletValue 
   useEffect(() => {
     if (!address) { setView(null); return; }
     let alive = true;
+    let shown = false;
     const load = async () => {
       try {
         const [balRes, tickRes] = await Promise.all([
@@ -89,6 +90,10 @@ export function useWalletValue(address: string | null | undefined): WalletValue 
           mint: SOL_MINT, symbol: "SOL", name: "Solana", logo: SOL_LOGO,
           amount: solAmt, valueUsd: solUsd, changePct: sol?.change24h ?? null,
         }];
+
+        // First load: show the SOL balance now; pricing every coin a KOL holds can
+        // take a while, and the sheet sat on grey boxes until the slowest finished.
+        if (!shown && alive) { shown = true; setView({ usd, change, holdings: [...holdings] }); }
 
         // The candles price every bar at TODAY's SOL rate, so a coin's USD price 24h
         // ago also has to come back through SOL's own move since then.
