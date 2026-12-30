@@ -1,0 +1,118 @@
+# Build the iOS app on a GitHub macOS runner, upload it to App Store Connect, and
+# (optionally) submit it for review. Run from the Actions tab -> "iOS release".
+#
+# Repo secrets (Settings -> Secrets and variables -> Actions):
+#   ASC_KEY_ID      App Store Connect API key id (e.g. 2623F662XB)
+#   ASC_ISSUER_ID   Issuer ID shown above the keys list in App Store Connect
+#   ASC_KEY_P8      the full text of AuthKey_<id>.p8 (BEGIN/END lines included)
+#   APPLE_TEAM_ID   10-character Team ID (developer.apple.com -> Membership)
+#
+# Signing is cloud-managed through the API key (-allowProvisioningUpdates), so the
+# key needs the Admin role. The key is written to the runner's temp dir only.
+name: iOS release
+
+on:
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "App version (must be higher than the live one, e.g. 1.0.1)"
+        required: true
+      submit:
+        description: "Submit for App Review after upload"
+        type: boolean
+        default: true
+      notes:
+        description: "What's New text"
+        default: "Bug fixes and improvements."
+
+concurrency: ios-release
+
+jobs:
+  release:
+    runs-on: macos-15
+    timeout-minutes: 60
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      VERSION: ${{ inputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install
+        run: npm ci --ignore-scripts
+
+      - name: Sync native project (no web bundle, checks for key/seed code)
+        working-directory: apps/web
+        run: npm run ios:sync
+
+      - name: API key
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/asc"
+          printf '%s\n' "$ASC_KEY_P8" > "$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8"
+          echo "KEY_PATH=$RUNNER_TEMP/asc/AuthKey_$ASC_KEY_ID.p8" >> "$GITHUB_ENV"
+          # Build numbers only go up: the last hand-made build was 103.
+          echo "BUILD=$((103 + ${{ github.run_number }}))" >> "$GITHUB_ENV"
+
+      - name: Archive
+        run: |
+          xcodebuild -project apps/web/ios/App/App.xcodeproj -scheme App \
+            -configuration Release -destination 'generic/platform=iOS' \
+            -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            DEVELOPMENT_TEAM="$TEAM_ID" MARKETING_VERSION="$VERSION" CURRENT_PROJECT_VERSION="$BUILD" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID" \
+            archive | xcbeautify || exit ${PIPESTATUS[0]}
+
+      - name: Upload to App Store Connect
+        run: |
+          cat > "$RUNNER_TEMP/ExportOptions.plist" <<EOF
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>upload</string>
+            <key>teamID</key><string>$TEAM_ID</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+          </dict></plist>
+          EOF
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/App.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions.plist" -exportPath "$RUNNER_TEMP/export" \
+            -allowProvisioningUpdates \
+            -authenticationKeyPath "$KEY_PATH" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID"
+
+      - name: Submit for review
+        if: ${{ inputs.submit }}
+        env:
+          NOTES: ${{ inputs.notes }}
+        run: |
+          # fastlane's API-key file wants the key inline.
+          node -e '
+            const fs = require("fs");
+            fs.writeFileSync(process.env.RUNNER_TEMP + "/asc/key.json", JSON.stringify({
+              key_id: process.env.ASC_KEY_ID, issuer_id: process.env.ASC_ISSUER_ID,
+              key: fs.readFileSync(process.env.KEY_PATH, "utf8"), in_house: false,
+            }));
+            fs.mkdirSync("rn/en-US", { recursive: true });
+            fs.writeFileSync("rn/en-US/release_notes.txt", process.env.NOTES || "Bug fixes and improvements.");
+          '
+          fastlane deliver \
+            --api_key_path "$RUNNER_TEMP/asc/key.json" \
+            --app_identifier trader.polyx.app \
+            --app_version "$VERSION" --build_number "$BUILD" \
+            --metadata_path rn --skip_screenshots true --skip_app_version_update false \
+            --submit_for_review true --automatic_release true --force true \
+            --run_precheck_before_submit false \
+            --submission_information '{"add_id_info_uses_idfa": false, "export_compliance_uses_encryption": false}'
+
+      - name: Remove key
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/asc"
