@@ -756,15 +756,12 @@ async function classifyMints() {
   if (!todo.length) return;
   const rpcUrl = process.env.SOLANA_RPC_URL || "https://solana-rpc.publicnode.com";
   const conn = new Connection(rpcUrl, "confirmed");
-  // 100 is the getMultipleAccounts ceiling; a couple of batches per tick is plenty.
-  for (const batch of [todo.slice(0, 100), todo.slice(100, 200)]) {
-    if (!batch.length) continue;
+  {
+    const batch = todo.slice(0, 200);
     try {
-      const infos = await conn.getMultipleParsedAccounts(
-        batch.map((m) => new PublicKey(m)),
-        { commitment: "confirmed" }
-      );
-      infos.value.forEach((info, i) => {
+      const infos = await getParsedMints(conn, batch);
+      infos.forEach((info, i) => {
+        if (info === undefined) return; // that chunk errored; retried next tick
         const mint = batch[i];
         const t = anyToken(mint);
         if (!t) return;
@@ -792,6 +789,30 @@ async function classifyMints() {
       return; // transient RPC trouble; try again next tick
     }
   }
+}
+
+/**
+ * getMultipleParsedAccounts in chunks of 10, aligned with `mints`.
+ * publicnode (our SOLANA_RPC_URL) rejects more than 10 accounts per call; asking for
+ * 100 at once failed every time, silently, so no supply was ever read and older
+ * coins served from ClickHouse were never tagged Mayhem. A chunk that errors leaves
+ * `undefined` (retry later); a missing account is `null`.
+ */
+async function getParsedMints(conn: Connection, mints: string[]): Promise<(any | null | undefined)[]> {
+  const CHUNK = 10, PARALLEL = 4;
+  const out: (any | null | undefined)[] = new Array(mints.length).fill(undefined);
+  const starts: number[] = [];
+  for (let i = 0; i < mints.length; i += CHUNK) starts.push(i);
+  for (let k = 0; k < starts.length; k += PARALLEL) {
+    await Promise.all(starts.slice(k, k + PARALLEL).map(async (i) => {
+      try {
+        const part = mints.slice(i, i + CHUNK);
+        const r = await conn.getMultipleParsedAccounts(part.map((m) => new PublicKey(m)), { commitment: "confirmed" });
+        r.value.forEach((v, j) => { out[i + j] = v ?? null; });
+      } catch { /* leave undefined */ }
+    }));
+  }
+  return out;
 }
 
 function newToken(mint: string, name: string, symbol: string, uri: string): PulseToken {
@@ -2339,10 +2360,9 @@ export async function tagMayhem<T extends { address: string; source?: string }>(
   if (unknown.length) {
     try {
       const rpcUrl = process.env.SOLANA_RPC_URL || "https://solana-rpc.publicnode.com";
-      const infos = await new Connection(rpcUrl, "confirmed").getMultipleParsedAccounts(
-        unknown.map((m) => new PublicKey(m)), { commitment: "confirmed" }
-      );
-      infos.value.forEach((info, i) => {
+      const infos = await getParsedMints(new Connection(rpcUrl, "confirmed"), unknown);
+      infos.forEach((info, i) => {
+        if (info === undefined) return; // chunk errored: untagged this round, retried next call
         const parsed: any = info?.data && "parsed" in (info.data as any) ? (info.data as any).parsed : null;
         const dec = Number(parsed?.info?.decimals);
         const raw = Number(parsed?.info?.supply);
