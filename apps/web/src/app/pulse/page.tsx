@@ -5,7 +5,7 @@ import Image from "next/image";
 import { FiltersPanel } from "@/components/pulse/FiltersPanel";
 import { WalletTracker } from "@/components/pulse/WalletTracker";
 import { SocialIcons } from "@/components/pulse/TweetHover";
-import { PulseFilters, EMPTY_FILTERS, loadFilters, saveFilters, applyFilter, activeCount } from "@/lib/pulseFilters";
+import { PulseFilters, DEFAULT_FILTERS, loadFilters, saveFilters, applyFilter, activeCount } from "@/lib/pulseFilters";
 import { instantBuy, useInstantBuyAmounts } from "@/lib/instantBuy";
 import { imgSrc } from "@/lib/imgSrc";
 import { useToast } from "@/components/ui/Toast";
@@ -349,7 +349,7 @@ export default function PulsePage() {
   const [isFiltersOpen, setIsFiltersOpen] = useState(false);
   // Start empty and hydrate from localStorage after mount, reading storage during
   // render would mismatch the server-rendered markup.
-  const [filters, setFilters] = useState<PulseFilters>(EMPTY_FILTERS);
+  const [filters, setFilters] = useState<PulseFilters>(DEFAULT_FILTERS);
   // Source toggle: everything on pump.fun, or only coins launched through Polyx
   // (/launch tags the mint in the feed, which serves them as source:"polyx").
   const [sourceFilter, setSourceFilter] = useState<"all" | "polyx">("all");

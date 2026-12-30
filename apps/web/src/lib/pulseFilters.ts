@@ -31,6 +31,8 @@ export interface PulseFilter {
   mayhem: boolean;
   /** Avatars of KOLs who bought the coin, on its row. ON by default. */
   kols: boolean;
+  /** Only coins with at least one social (X, Telegram or website). OFF by default. */
+  socials: boolean;
 }
 
 export type TabKey = "new" | "final" | "migrated";
@@ -41,6 +43,7 @@ export const EMPTY_FILTER: PulseFilter = {
   liquidity: {}, volume: {}, marketCap: {}, curve: {}, fees: {}, age: {}, txns: {}, buys: {}, sells: {},
   mayhem: false,
   kols: true,
+  socials: false,
 };
 
 export const EMPTY_FILTERS: PulseFilters = {
@@ -49,22 +52,54 @@ export const EMPTY_FILTERS: PulseFilters = {
   migrated: { ...EMPTY_FILTER },
 };
 
-const KEY = "polyx.pulse.filters.v1";
+/**
+ * What each tab starts with: New Pairs needs some trading ($1+ volume), Final
+ * Stretch 0.2 SOL and Migrated 0.5 SOL of fees actually paid. "Reset tab" goes
+ * back to these; "Clear all" empties everything.
+ */
+export const DEFAULT_FILTERS: PulseFilters = {
+  new: { ...EMPTY_FILTER, volume: { min: 1 } },
+  final: { ...EMPTY_FILTER, fees: { min: 0.2 } },
+  migrated: { ...EMPTY_FILTER, fees: { min: 0.5 } },
+};
+
+const KEY = "polyx.pulse.filters.v2";
+const OLD_KEY = "polyx.pulse.filters.v1";
+
+const isEmptyRange = (r?: Range) => !r || (r.min === undefined && r.max === undefined);
 
 export function loadFilters(): PulseFilters {
-  if (typeof window === "undefined") return EMPTY_FILTERS;
+  if (typeof window === "undefined") return DEFAULT_FILTERS;
   try {
     const raw = window.localStorage.getItem(KEY);
-    if (!raw) return EMPTY_FILTERS;
-    const parsed = JSON.parse(raw);
-    // Merge over defaults so a saved set from an older build can't drop new fields.
-    return {
-      new: { ...EMPTY_FILTER, ...(parsed.new || {}) },
-      final: { ...EMPTY_FILTER, ...(parsed.final || {}) },
-      migrated: { ...EMPTY_FILTER, ...(parsed.migrated || {}) },
-    };
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      // Merge over the empty set so a saved set from an older build can't drop new fields.
+      return {
+        new: { ...EMPTY_FILTER, ...(parsed.new || {}) },
+        final: { ...EMPTY_FILTER, ...(parsed.final || {}) },
+        migrated: { ...EMPTY_FILTER, ...(parsed.migrated || {}) },
+      };
+    }
+    // Saved before the defaults existed: keep what was set, add each default only
+    // where that field was left empty.
+    const old = window.localStorage.getItem(OLD_KEY);
+    if (old) {
+      const parsed = JSON.parse(old);
+      const merge = (tab: TabKey): PulseFilter => {
+        const mine: PulseFilter = { ...EMPTY_FILTER, ...(parsed[tab] || {}) };
+        const def = DEFAULT_FILTERS[tab];
+        return {
+          ...mine,
+          volume: isEmptyRange(mine.volume) ? def.volume : mine.volume,
+          fees: isEmptyRange(mine.fees) ? def.fees : mine.fees,
+        };
+      };
+      return { new: merge("new"), final: merge("final"), migrated: merge("migrated") };
+    }
+    return DEFAULT_FILTERS;
   } catch {
-    return EMPTY_FILTERS;
+    return DEFAULT_FILTERS;
   }
 }
 
@@ -78,6 +113,7 @@ export function activeCount(f: PulseFilter): number {
   if (f.search.trim()) n++;
   if (f.exclude.trim()) n++;
   if (f.mayhem) n++;
+  if (f.socials) n++;
   for (const k of ["liquidity", "volume", "marketCap", "curve", "fees", "age", "txns", "buys", "sells"] as const) {
     const r = f[k];
     if (r?.min !== undefined) n++;
@@ -108,6 +144,7 @@ const inRange = (v: number | undefined | null, r: Range) => {
 export function matchesFilter(t: any, f: PulseFilter): boolean {
   // Mayhem coins are hidden unless the toggle is on.
   if (!f.mayhem && t.source === "mayhem") return false;
+  if (f.socials && !(t.twitter || t.telegram || t.website)) return false;
   const hay = `${t.name || ""} ${t.symbol || ""}`.toLowerCase();
   const inc = words(f.search);
   if (inc.length && !inc.some((w) => hay.includes(w))) return false;
