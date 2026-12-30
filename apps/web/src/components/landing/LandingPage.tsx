@@ -237,8 +237,9 @@ export function LandingPage() {
       <StarBackground isDark={isDark} />
       <MobileHeader />
 
-      {/* One screen tall: the active panel stretches down to the footer. */}
-      <main className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col pt-[calc(var(--sat)_+_5rem)] md:pt-[calc(var(--sat)_+_6rem)] pb-4 px-4 md:px-8" style={pageScroll ? { paddingBottom: "calc(var(--tabbar, 0px) + 12px)" } : wallet?.publicKey ? { paddingBottom: "calc(var(--sab) + 12px)" } : undefined}>
+      {/* One screen tall. The scroll area starts BELOW the fixed header (margin, not
+          padding), so rows never slide up under the logo and settings. */}
+      <main className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col mt-[calc(var(--sat)_+_4rem)] pt-4 md:pt-8 pb-4 px-4 md:px-8" style={pageScroll ? { paddingBottom: "calc(var(--tabbar, 0px) + 12px)" } : wallet?.publicKey ? { paddingBottom: "calc(var(--sab) + 12px)" } : undefined}>
         <div className={`${sidePanel ? "max-w-6xl gap-4 flex-row" : "max-w-3xl flex-col"} w-full mx-auto flex-1 ${pageScroll ? "" : "min-h-0"} flex`}>
         <section className={`flex-1 min-w-0 ${pageScroll ? "" : "min-h-0"} flex flex-col`}>
           {/* Balance + Deposit on top, tabs under them. Without a wallet (or with the
