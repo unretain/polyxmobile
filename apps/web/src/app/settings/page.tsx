@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import Link from "next/link";
-import { Mail, KeyRound, Users, Sun, Moon, ChevronRight, Fuel, ExternalLink, Vibrate, Volume2, Trash2 } from "lucide-react";
+import { Mail, KeyRound, Users, Sun, Moon, ChevronRight, Fuel, Vibrate, Volume2, Trash2 } from "lucide-react";
 import { signOut } from "next-auth/react";
 import { feel, feelPrefs } from "@/lib/feel";
 import { useThemeStore } from "@/stores/themeStore";
@@ -12,11 +12,6 @@ import { getPriorityFeeSol, setPriorityFeeSol } from "@/lib/mobileSwap";
 import { shortenAddress } from "@/lib/wallet";
 
 const TIP_PRESETS = [0, 0.0001, 0.001];
-
-const SOCIALS = [
-  { handle: "@tradeonpolyx", href: "https://x.com/tradeonpolyx", note: "Polyx on X" },
-  { handle: "@unretains", href: "https://x.com/unretains", note: "Founder" },
-];
 
 export default function SettingsPage() {
   const { isDark, toggleTheme } = useThemeStore();
@@ -186,7 +181,7 @@ export default function SettingsPage() {
                 onClick={() => { setTip(v); setPriorityFeeSol(v); }}
                 className={`px-2.5 py-1 rounded-full text-xs border transition-colors ${
                   tip === v
-                    ? "border-[#D4785A]/40 text-[#D4785A] bg-[#D4785A]/10"
+                    ? "border-[#D4785A] text-white bg-[#D4785A]"
                     : isDark ? "border-white/10 text-white/40" : "border-black/10 text-black/40"
                 }`}
               >
@@ -232,27 +227,6 @@ export default function SettingsPage() {
               <span className={`block h-4 w-4 rounded-full bg-white transition-transform ${r.on ? "translate-x-4" : ""}`} />
             </span>
           </button>
-        ))}
-      </div>
-
-      {/* Community */}
-      <div className={`${card} p-4 space-y-2`}>
-        <p className={label}>Community</p>
-        {SOCIALS.map((s) => (
-          <a
-            key={s.handle}
-            href={s.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`flex items-center gap-3 px-3 py-3 rounded-xl border transition-colors ${
-              isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5"
-            }`}
-          >
-            <span className="h-4 w-4 flex items-center justify-center text-[13px] font-bold text-[#D4785A]">𝕏</span>
-            <span className={`text-sm ${rowText}`}>{s.handle}</span>
-            <span className={`text-xs ${subText}`}>{s.note}</span>
-            <ExternalLink className={`ml-auto h-4 w-4 ${subText}`} />
-          </a>
         ))}
       </div>
 

@@ -2,6 +2,21 @@ import { NextRequest, NextResponse } from "next/server";
 import { feedFetch } from "@/lib/feed";
 import { fallbackTokenInfo } from "@/lib/fallback";
 import { gzipped } from "@/lib/gzip";
+import { jupToken } from "@/lib/geckoTrades";
+
+/** Fill a missing logo and fix decimals from Jupiter's token list. */
+async function enrich(token: any, address: string) {
+  if (!token || typeof token !== "object") return token;
+  const jup = await jupToken(address);
+  if (!jup) return token;
+  return {
+    ...token,
+    logoUri: token.logoUri || jup.icon || undefined,
+    decimals: Number.isFinite(jup.decimals) ? jup.decimals : token.decimals,
+    name: token.name || jup.name,
+    symbol: token.symbol || jup.symbol,
+  };
+}
 
 const SOLANA_ADDRESS_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -17,7 +32,7 @@ async function getHandler(
 
   const feed = await feedFetch(`/api/tokens/${encodeURIComponent(address)}`);
   if (feed) {
-    return NextResponse.json(feed, {
+    return NextResponse.json(await enrich(feed, address), {
       headers: { "Cache-Control": "public, max-age=10" },
     });
   }
@@ -25,7 +40,7 @@ async function getHandler(
   try {
     const token = await fallbackTokenInfo(address);
     if (token) {
-      return NextResponse.json(token, {
+      return NextResponse.json(await enrich(token, address), {
         headers: { "Cache-Control": "public, max-age=10" },
       });
     }

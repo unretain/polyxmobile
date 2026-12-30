@@ -178,7 +178,7 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
   const muted = isDark ? "text-white/40" : "text-black/40";
   const card = `rounded-2xl border ${isDark ? "border-white/10 bg-white/[0.03]" : "border-black/10 bg-black/[0.02]"}`;
   const toggle = (on: boolean) =>
-    `p-1.5 rounded-md transition-colors ${on ? "bg-[#D4785A]/15 text-[#D4785A]" : isDark ? "text-white/50 hover:text-white/80" : "text-black/50 hover:text-black/80"}`;
+    `p-1.5 rounded-md transition-colors ${on ? "bg-[#D4785A] text-white" : isDark ? "text-white/50 hover:text-white/80" : "text-black/50 hover:text-black/80"}`;
 
   const copy = async () => {
     try {

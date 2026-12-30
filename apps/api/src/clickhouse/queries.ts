@@ -127,13 +127,13 @@ async function activePairs(limit: number, solPrice: number, f: PairFilters = {})
        lt.real_tok AS real_tok, lt.real_sol AS real_sol, lt.last_price_sol AS last_price_sol,
        if(lt.first_price_sol > 0, (lt.last_price_sol - lt.first_price_sol) / lt.first_price_sol * 100, 0) AS priceChange24h,
        greatest(0, least(100, (1 - coalesce(lt.real_tok, {init:Float64}) / {init:Float64}) * 100)) AS progress
-     FROM (SELECT * FROM tokens FINAL WHERE created_at > now() - INTERVAL {maxAge:UInt16} DAY ORDER BY created_at DESC LIMIT {scan:UInt32}) t
+     FROM (SELECT * FROM tokens FINAL WHERE created_at > now() - INTERVAL {maxAge:UInt16} DAY${f.beforeMs ? " AND created_at < fromUnixTimestamp64Milli(toInt64({beforeMs:Float64}))" : ""} ORDER BY created_at DESC LIMIT {scan:UInt32}) t
      LEFT JOIN (${TRADE_AGG}) lt ON t.mint = lt.mint
      WHERE t.mint NOT IN (SELECT mint FROM graduations) ${where}
      ORDER BY t.created_at DESC
      LIMIT {scan:UInt32}
      SETTINGS join_use_nulls = 1`,
-    { scan: Math.max(limit * 3, 150), init: INITIAL_REAL_TOKEN_RAW, initMcSol: INITIAL_MC_SOL, sol: solPrice, maxAge: MAX_AGE_DAYS, ...params }
+    { scan: Math.max(limit * 3, 150), init: INITIAL_REAL_TOKEN_RAW, initMcSol: INITIAL_MC_SOL, sol: solPrice, maxAge: MAX_AGE_DAYS, ...(f.beforeMs ? { beforeMs: f.beforeMs } : {}), ...params }
   );
   return rows.map((r) => shapePair(r, solPrice));
 }
@@ -199,6 +199,7 @@ export interface PairFilters {
   minSells?: number; maxSells?: number;
   maxAgeHours?: number;   // migrated: how far back to keep
   activeMins?: number;    // must have traded within N minutes
+  beforeMs?: number;      // new pairs paging: only coins created before this (unix ms)
 }
 
 const kw = (v?: string) =>

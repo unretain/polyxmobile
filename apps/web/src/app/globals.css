@@ -553,3 +553,19 @@ input[type="number"]::-webkit-inner-spin-button {
   100% { transform: scale(1); }
 }
 .kol-pop { animation: kol-pop 0.35s ease-out; }
+
+/* Buy sheet amount: each new digit rises out of a blur; over the max it shakes. */
+@keyframes digit-in {
+  0% { opacity: 0; transform: translateY(0.45em) scale(0.85); filter: blur(10px); }
+  60% { filter: blur(0); }
+  100% { opacity: 1; transform: none; filter: blur(0); }
+}
+.digit-in { display: inline-block; animation: digit-in 380ms cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes amount-shake {
+  0%, 100% { transform: translateX(0); }
+  20% { transform: translateX(-8px); }
+  40% { transform: translateX(7px); }
+  60% { transform: translateX(-5px); }
+  80% { transform: translateX(3px); }
+}
+.amount-shake { animation: amount-shake 320ms ease; }

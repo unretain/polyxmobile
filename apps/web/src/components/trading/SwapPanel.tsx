@@ -4,9 +4,13 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
 import { ArrowDown, Loader2, RefreshCw } from "lucide-react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
+import { useDemoStore } from "@/stores/demoStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { useToast } from "@/components/ui/Toast";
 import { getSwapQuote, executeSwap, getPriorityFeeSol } from "@/lib/mobileSwap";
+import { feeRate } from "@/lib/platformFee";
+
+const SOL_FEE_MINT = "So11111111111111111111111111111111111111112";
 import { cn } from "@/lib/utils";
 
 /**
@@ -106,7 +110,9 @@ export function SwapPanel() {
         const q = await getSwapQuote(inputToken.mint, outputToken.mint, raw, 100);
         if (seq !== quoteSeq.current) return;
         setQuote({
-          out: Number(q.outAmount) / 10 ** outputToken.decimals,
+          // What actually arrives: the 1% fee comes off whichever side is SOL.
+          out: (Number(q.outAmount) / 10 ** outputToken.decimals) *
+            (inputToken.mint === SOL_FEE_MINT || outputToken.mint === SOL_FEE_MINT ? 1 - feeRate() : 1),
           impact: Number(q.priceImpactPct) || 0,
         });
         setError(null);
@@ -141,6 +147,24 @@ export function SwapPanel() {
     setSwapping(true);
     setError(null);
     try {
+      // Demo (App Review account): fill at the live quote on the paper wallet.
+      const demo = useDemoStore.getState();
+      if (demo.isDemo) {
+        if (!quote || !(quote.out > 0)) throw new Error("No price yet, try again in a moment.");
+        if (inputToken.mint === SOL.mint) demo.paperBuy(outputToken.mint, outputToken.symbol, n, quote.out);
+        else if (outputToken.mint === SOL.mint) demo.paperSell(inputToken.mint, quote.out, n);
+        else {
+          const p = demo.positions[inputToken.mint];
+          const cost = p && p.uiAmount > 0 ? p.costSol * (n / p.uiAmount) : 0;
+          if (!demo.paperWithdraw(inputToken.mint, n)) throw new Error(`Not enough ${inputToken.symbol}.`);
+          demo.paperDeposit(outputToken.mint, outputToken.symbol, quote.out, cost);
+        }
+        showToast(`Swapped ${n} ${inputToken.symbol} for ${outputToken.symbol}`, "success");
+        setAmount("");
+        setQuote(null);
+        setTimeout(fetchBalances, 300);
+        return;
+      }
       const mnemonic = await useMobileWalletStore.getState().getMnemonic();
       if (!mnemonic) throw new Error("Wallet locked. Re-import your recovery phrase to swap.");
       const raw = Math.round(n * 10 ** inputToken.decimals).toString();

@@ -54,6 +54,7 @@ function parseFilters(q: any): ch.PairFilters {
     minSells: n(q.minSells), maxSells: n(q.maxSells),
     maxAgeHours: n(q.maxAgeHours),
     activeMins: n(q.activeMins),
+    beforeMs: n(q.before),
   };
 }
 

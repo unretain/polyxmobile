@@ -1,0 +1,19 @@
+{
+  "name": "@polyx/capacitor-pay",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Opens Polyx checkout in an in-app sheet whose web view has no injected scripts, so WebKit allows Apple Pay in it.",
+  "license": "UNLICENSED",
+  "files": [
+    "Package.swift",
+    "ios/Sources"
+  ],
+  "peerDependencies": {
+    "@capacitor/core": ">=8.0.0"
+  },
+  "capacitor": {
+    "ios": {
+      "src": "ios"
+    }
+  }
+}

@@ -36,7 +36,7 @@ const MIN_MCAP_USD = 10_000;
  *  A $34K coin needs ≥1.7 ◎, size has to be backed by proportional fee burn. */
 const MIN_FEES_SOL_PER_10K = 0.5;
 /** Below this many rows the fee bar is dropped: see the filter below. */
-const MIN_ROWS = 5;
+const MIN_ROWS = 20;
 const FRESH_MS = 15 * 60 * 1000;
 
 function trendingScore(t: PulseToken): number {
@@ -104,7 +104,7 @@ export function TrendingRow({ token, isDark, onOpen }: {
         <div className="flex items-center gap-1.5">
           <span className={`font-semibold text-sm leading-tight break-all ${isDark ? 'text-white' : 'text-gray-900'}`}>{token.symbol}</span>
           {token.source === "polyx" && (
-            <span className="shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold uppercase tracking-wide text-[#D4785A] bg-[#D4785A]/10">
+            <span className="shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold uppercase tracking-wide text-white bg-[#D4785A]">
               polyx
             </span>
           )}
@@ -166,11 +166,13 @@ interface TrendingListProps {
   heightClass?: string;
   /** Stretch to the parent's height instead of a fixed one. */
   fill?: boolean;
+  /** Grow with the rows (the PAGE scrolls) instead of scrolling inside the box. */
+  grow?: boolean;
   /** Called when a row is tapped but no wallet exists yet. */
   onNeedWallet?: () => void;
 }
 
-export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = false, onNeedWallet }: TrendingListProps) {
+export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = false, grow = false, onNeedWallet }: TrendingListProps) {
   const router = useRouter();
   const { isDark } = useThemeStore();
   const [age, setAge] = useState<AgeFilter>("all");
@@ -197,14 +199,21 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
     // field at all) every coin reads near-zero fees and the bar wipes the whole
     // page. Quality is a preference, not a reason to show nothing: fall back to
     // the market-cap floor alone when too few coins clear it.
-    const base = strict.length >= MIN_ROWS ? strict : inWindow.filter(passesMcapFloor);
-    return base.sort((a, b) => trendingScore(b) - trendingScore(a)).slice(0, limit);
+    // Coins that clear the quality bar first; then top up with the market-cap floor
+    // alone so the list is never just a handful of rows.
+    const byScore = (a: PulseToken, b: PulseToken) => trendingScore(b) - trendingScore(a);
+    const top = strict.sort(byScore);
+    if (top.length < MIN_ROWS) {
+      const have = new Set(top.map((t) => t.address));
+      top.push(...inWindow.filter((t) => !have.has(t.address) && passesMcapFloor(t)).sort(byScore).slice(0, MIN_ROWS - top.length));
+    }
+    return top.slice(0, limit);
   }, [newPairs, graduatingPairs, graduatedPairs, age, limit]);
 
   const openToken = (address: string) => router.push(`/token/${address}?source=pulse`);
 
   return (
-    <div className={fill ? "flex-1 min-h-0 flex flex-col" : undefined}>
+    <div className={grow ? "flex-1 flex flex-col" : fill ? "flex-1 min-h-0 flex flex-col" : undefined}>
       <div className="flex items-center justify-between gap-3 mb-2 px-1">
         <h2 className={`text-[11px] font-semibold uppercase tracking-[0.14em] ${isDark ? 'text-white/70' : 'text-black/60'}`}>
           Trending
@@ -218,7 +227,7 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
               onClick={() => setAge(f.id)}
               className={`px-2.5 py-1 rounded-[10px] text-xs font-medium transition-colors ${
                 age === f.id
-                  ? 'bg-[#D4785A]/15 text-[#D4785A]'
+                  ? 'bg-[#D4785A] text-white'
                   : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
               }`}
             >
@@ -229,10 +238,10 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
       </div>
 
       {/* Fixed-height box with internal scroll, the page itself never grows. */}
-      <div className={`rounded-2xl border overflow-hidden ${fill ? "flex-1 min-h-0 flex flex-col" : ""} ${
+      <div className={`rounded-2xl border overflow-hidden ${grow ? "flex-1 flex flex-col" : fill ? "flex-1 min-h-0 flex flex-col" : ""} ${
         isDark ? 'border-white/10 bg-white/[0.04]' : 'border-black/10 bg-white'
       }`}>
-        <div className={`${fill ? "flex-1 min-h-0" : heightClass} trend-list overflow-y-auto overscroll-contain p-1.5 space-y-0.5`}>
+        <div className={`${grow ? "flex-1 p-1.5 space-y-0.5" : `${fill ? "flex-1 min-h-0" : heightClass} trend-list overflow-y-auto overscroll-contain p-1.5 space-y-0.5`}`}>
           {trending.length === 0 ? (
             <div className={`flex flex-col items-center justify-center h-full ${isDark ? 'text-white/40' : 'text-gray-400'}`}>
               <Activity className="h-8 w-8 mb-2 opacity-40" />

@@ -4,6 +4,8 @@ import { MobileHeader } from "@/components/layout/MobileHeader";
 import { WalletTradeToasts } from "@/components/layout/WalletTradeToasts";
 import { AuthGuard } from "@/components/auth/AuthGuard";
 import { useThemeStore } from "@/stores/themeStore";
+import { useMobileWalletStore } from "@/stores/mobileWalletStore";
+import { TAB_BAR_SPACE } from "@/components/layout/TabBar";
 
 interface AppShellProps {
   children: React.ReactNode;
@@ -19,6 +21,7 @@ interface AppShellProps {
  */
 export function AppShell({ children, guard = true }: AppShellProps) {
   const { isDark } = useThemeStore();
+  const wallet = useMobileWalletStore((s) => s.wallet);
 
   const frame = (
     <div className={`flex h-dvh flex-col ${isDark ? "bg-[#0a0a0a]" : "bg-gray-50"}`}>
@@ -26,9 +29,9 @@ export function AppShell({ children, guard = true }: AppShellProps) {
       <MobileHeader />
       <WalletTradeToasts />
       <main
-        className="relative z-10 flex-1 overflow-auto px-4 sm:px-6"
+        className="relative flex-1 overflow-auto px-4 sm:px-6"
         // Full-screen in the app: the header clears the notch, so content starts below both.
-        style={{ paddingTop: "calc(var(--sat) + 5rem)", paddingBottom: "max(var(--sab), 24px)" }}
+        style={{ paddingTop: "calc(var(--sat) + 5rem)", paddingBottom: wallet ? TAB_BAR_SPACE : "max(var(--sab), 24px)" }}
       >
         {children}
       </main>

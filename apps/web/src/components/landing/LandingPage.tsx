@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
@@ -11,6 +12,11 @@ import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { TrendingList } from "@/components/trending/TrendingList";
 import { PolyxCoinPanel } from "@/components/landing/PolyxCoinPanel";
 import { WalletBalance } from "@/components/landing/WalletBalance";
+import { FeaturedCoin } from "@/components/landing/FeaturedCoin";
+import { OnrampModal } from "@/components/onramp/OnrampModal";
+import { createPortal } from "react-dom";
+
+const CARD_BUY_ON = !!process.env.NEXT_PUBLIC_CROSSMINT_CLIENT_API_KEY;
 import { WalletPanel, Label } from "@/components/landing/WalletPanel";
 import { WatchlistPanel } from "@/components/landing/WatchlistPanel";
 import { PerpsChart } from "@/components/landing/PerpsChart";
@@ -111,7 +117,7 @@ function MajorsPanel({ isDark, onOpen }: { isDark: boolean; onOpen: (address: st
         <MiniCandlestickChart data={data ?? []} isLoading={!data} />
       </div>
 
-      <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain border-t p-1.5 ${isDark ? 'border-white/10' : 'border-black/10'}`}>
+      <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain border-t p-1.5 pb-[calc(var(--tabbar,0px)_+_0.375rem)] ${isDark ? 'border-white/10' : 'border-black/10'}`}>
         {MAJORS.map((m) => {
           const q = quotes[m.symbol];
           const positive = (q?.change24h ?? 0) >= 0;
@@ -191,6 +197,7 @@ export function LandingPage() {
   const router = useRouter();
   const { wallet, _hasHydrated } = useMobileWalletStore();
   const [isWalletOnboardingOpen, setIsWalletOnboardingOpen] = useState(false);
+  const [buyOpen, setBuyOpen] = useState(false);
   const [tabPick, setTab] = useState<"polyx" | "trending" | "watchlist" | "majors" | "kols">(SHOW_POLYX_TAB ? "polyx" : "trending");
   const wide = useIsWide();
   const sidePanel = wide && !!wallet?.publicKey;
@@ -221,38 +228,71 @@ export function LandingPage() {
     router.push(`/token/${address}?source=pulse`);
   };
 
+  // Trending on a phone: the whole page scrolls (featured coin scrolls away) and the
+  // list is as tall as its rows, instead of a short box squeezed under the header.
+  const pageScroll = tab === "trending" && !sidePanel;
+
   return (
     <div className={`h-[100dvh] flex flex-col overflow-hidden transition-colors duration-300 ${isDark ? 'text-white' : 'text-black'}`}>
       <StarBackground isDark={isDark} />
       <MobileHeader />
 
       {/* One screen tall: the active panel stretches down to the footer. */}
-      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto flex flex-col pt-[calc(var(--sat)_+_5rem)] md:pt-[calc(var(--sat)_+_6rem)] pb-4 px-4 md:px-8">
-        <div className={`${sidePanel ? "max-w-6xl gap-4 flex-row" : "max-w-3xl flex-col"} w-full mx-auto flex-1 min-h-0 flex`}>
-        <section className="flex-1 min-w-0 min-h-0 flex flex-col">
-          {/* Brand + tabs on one line */}
-          <div className={`mb-4 px-1 flex items-center ${sidePanel ? "justify-start" : "justify-between"}`}>
-            {/* The wallet's balance once there is one; the wordmark until then.
-                With the side panel the balance lives there instead. */}
-            {sidePanel ? null : wallet?.publicKey ? (
+      <main className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col pt-[calc(var(--sat)_+_5rem)] md:pt-[calc(var(--sat)_+_6rem)] pb-4 px-4 md:px-8" style={pageScroll ? { paddingBottom: "calc(var(--tabbar, 0px) + 12px)" } : wallet?.publicKey ? { paddingBottom: "calc(var(--sab) + 12px)" } : undefined}>
+        <div className={`${sidePanel ? "max-w-6xl gap-4 flex-row" : "max-w-3xl flex-col"} w-full mx-auto flex-1 ${pageScroll ? "" : "min-h-0"} flex`}>
+        <section className={`flex-1 min-w-0 ${pageScroll ? "" : "min-h-0"} flex flex-col`}>
+          {/* Balance + Deposit on top, tabs under them. Without a wallet (or with the
+              side panel) the wordmark/tabs share one line as before. */}
+          {!sidePanel && wallet?.publicKey && (
+            <div className="mb-4 px-1 flex items-center justify-between gap-3">
               <WalletBalance address={wallet.publicKey} isDark={isDark} />
-            ) : (
+              {CARD_BUY_ON ? (
+                <button
+                  onClick={() => setBuyOpen(true)}
+                  className={`shrink-0 px-6 py-3 rounded-full text-[15px] font-semibold transition-transform active:scale-95 ${
+                    isDark ? "bg-[#F2F0EB] text-black" : "bg-black text-white"
+                  }`}
+                >
+                  Deposit
+                </button>
+              ) : (
+                <Link
+                  href="/wallet?panel=deposit"
+                  className={`shrink-0 px-6 py-3 rounded-full text-[15px] font-semibold transition-transform active:scale-95 ${
+                    isDark ? "bg-[#F2F0EB] text-black" : "bg-black text-white"
+                  }`}
+                >
+                  Deposit
+                </Link>
+              )}
+            </div>
+          )}
+          <FeaturedCoin
+            isDark={isDark}
+            onNeedWallet={() => {
+              if (wallet) return false;
+              setIsWalletOnboardingOpen(true);
+              return true;
+            }}
+          />
+          <div className={`mb-4 px-1 flex items-center gap-3 ${sidePanel || wallet?.publicKey ? "justify-start" : "justify-between"}`}>
+            {sidePanel || wallet?.publicKey ? null : (
               <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
                 <span className={isDark ? 'text-white' : 'text-black'}>[poly</span>
                 <span className="text-[#D4785A]">x</span>
                 <span className={isDark ? 'text-white' : 'text-black'}>]</span>
               </h1>
             )}
-            <div className={`flex items-center p-0.5 rounded-xl border ${
+            <div className={`${wallet?.publicKey && !sidePanel ? "flex-1" : "shrink-0"} flex items-center p-0.5 rounded-xl border ${
               isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
             }`}>
               {tabs.map((t) => (
                 <button
                   key={t}
                   onClick={() => setTab(t)}
-                  className={`px-3 py-1.5 rounded-[10px] text-xs font-medium transition-colors ${
+                  className={`${wallet?.publicKey && !sidePanel ? "flex-1 flex justify-center" : ""} px-3 py-1.5 rounded-[10px] text-xs font-medium transition-colors ${
                     tab === t
-                      ? 'bg-[#D4785A]/15 text-[#D4785A]'
+                      ? 'bg-[#D4785A] text-white'
                       : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
                   }`}
                 >
@@ -272,15 +312,15 @@ export function LandingPage() {
             </div>
           </div>
 
-          <div className={`${sidePanel ? "flex-[1_1_0]" : "flex-1"} flex flex-col ${tab !== "polyx" ? "min-h-0" : ""}`}>
+          <div className={`${sidePanel ? "flex-[1_1_0]" : "flex-1"} flex flex-col ${tab !== "polyx" && !pageScroll ? "min-h-0" : ""}`}>
             {tab === "polyx" ? (
               <PolyxCoinPanel isDark={isDark} />
             ) : tab === "trending" ? (
-              <TrendingList fill />
+              <TrendingList fill grow={pageScroll} />
             ) : tab === "watchlist" ? (
               <WatchlistPanel isDark={isDark} onOpen={openToken} />
             ) : tab === "kols" ? (
-              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain">
+              <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain pb-[var(--tabbar,0px)]">
                 <KolList isDark={isDark} count={50} />
               </div>
             ) : (
@@ -318,8 +358,9 @@ export function LandingPage() {
         </div>
       </main>
 
-      {/* Footer: one row. Ticker takes the slack and scrolls; links stay pinned right. */}
-      <footer className={`relative z-10 border-t px-4 md:px-8 ${isDark ? 'border-white/5' : 'border-black/10'}`}>
+      {/* Footer: one row. Ticker takes the slack and scrolls; links stay pinned right.
+          With a wallet the tab bar takes the bottom of the screen instead. */}
+      <footer className={`relative z-10 border-t px-4 md:px-8 ${wallet?.publicKey ? "hidden" : ""} ${isDark ? 'border-white/5' : 'border-black/10'}`}>
         <div className={`${sidePanel ? "max-w-6xl" : "max-w-3xl"} mx-auto h-11 flex items-center gap-4 text-xs ${isDark ? 'text-white/40' : 'text-black/40'}`}>
           <a
             href="https://x.com/solana"
@@ -340,6 +381,9 @@ export function LandingPage() {
           </div>
         </div>
       </footer>
+
+      {buyOpen && typeof document !== "undefined" &&
+        createPortal(<OnrampModal isOpen onClose={() => setBuyOpen(false)} />, document.body)}
 
       <WalletOnboarding
         isOpen={isWalletOnboardingOpen}

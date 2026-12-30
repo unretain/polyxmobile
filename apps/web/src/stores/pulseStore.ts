@@ -138,7 +138,7 @@ interface PulseStore {
  * fee/buys/sells bound could never exclude anything, no matter how correct the API
  * was. Spreading means a new server field arrives intact instead of vanishing here.
  */
-const mapTokenData = (token: any): PulseToken => ({
+export const mapTokenData = (token: any): PulseToken => ({
   ...token,
   address: token.address,
   symbol: token.symbol,

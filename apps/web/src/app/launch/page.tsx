@@ -13,6 +13,9 @@ import {
   MAX_CREATOR_FEE_BPS,
 } from "@/lib/polyxLaunchpad";
 import { shortenAddress } from "@/lib/wallet";
+import { Keypair } from "@solana/web3.js";
+import { useDemoStore } from "@/stores/demoStore";
+import { buyOut, demoSolUsd, freshCurve, priceSol, shrinkImage, DEMO_SUPPLY } from "@/lib/demoCoin";
 
 type Phase = "form" | "uploading" | "signing" | "done";
 
@@ -20,6 +23,7 @@ export default function LaunchPage() {
   const router = useRouter();
   const { isDark } = useThemeStore();
   const { wallet } = useMobileWalletStore();
+  const isDemo = useDemoStore((s) => s.isDemo);
 
   const [name, setName] = useState("");
   const [symbol, setSymbol] = useState("");
@@ -69,6 +73,45 @@ export default function LaunchPage() {
       return;
     }
     const creatorFeeBps = Math.round(feePct * 100);
+
+    // Demo (App Review): the coin goes through end to end, but only on this device.
+    // Nothing is uploaded, signed or sent; the demo store holds the coin.
+    const demo = useDemoStore.getState();
+    if (demo.isDemo) {
+      if (buy > demo.solBalance + 1e-9) {
+        setError(`Insufficient balance, you have ${demo.solBalance.toFixed(3)} SOL`);
+        return;
+      }
+      setPhase("signing");
+      const mint = Keypair.generate().publicKey.toBase58();
+      const sym = symbol.trim().toUpperCase();
+      const [img, solUsd] = await Promise.all([
+        shrinkImage(image),
+        demoSolUsd(),
+      ]);
+      const usdPerSol = solUsd > 0 ? solUsd : 150;
+      demo.addLaunch({
+        mint,
+        name: name.trim(),
+        symbol: sym,
+        image: img,
+        description: description.trim() || undefined,
+        twitter: twitter.trim() || undefined,
+        telegram: telegram.trim() || undefined,
+        website: website.trim() || undefined,
+        dev: wallet.publicKey,
+        solUsd: usdPerSol,
+        createdAt: Date.now(),
+      });
+      const c = freshCurve();
+      const tokens = buyOut(c, buy);
+      const after = { vSol: c.vSol + buy, vTok: c.vTok - tokens };
+      demo.paperBuy(mint, sym, buy, tokens, priceSol(after) * DEMO_SUPPLY * usdPerSol);
+      setResult({ mint, explorerUrl: "" });
+      setPhase("done");
+      router.push(`/token/${mint}?source=pulse`);
+      return;
+    }
 
     try {
       setPhase("uploading");
@@ -138,8 +181,8 @@ export default function LaunchPage() {
         <h1 className="text-lg md:text-2xl font-semibold">Launch</h1>
       </div>
 
-      {!configured && (
-        <div className="rounded-xl border border-[#D4785A]/30 bg-[#D4785A]/5 px-3.5 py-2.5 text-sm text-[#D4785A]">
+      {!configured && !isDemo && (
+        <div className="rounded-xl border border-[#D4785A] bg-[#D4785A] px-3.5 py-2.5 text-sm text-white">
           Launching is not switched on yet. It needs an IPFS key (PINATA_JWT) on the server.
         </div>
       )}
@@ -167,16 +210,18 @@ export default function LaunchPage() {
             >
               Open chart
             </button>
-            <a
-              href={result.explorerUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={`flex items-center justify-center gap-1.5 px-4 rounded-xl border text-sm transition-colors ${
-                isDark ? "border-white/10 text-white/60 hover:bg-white/5" : "border-gray-200 text-gray-600 hover:bg-gray-50"
-              }`}
-            >
-              Tx <ExternalLink className="h-3.5 w-3.5" />
-            </a>
+            {result.explorerUrl && (
+              <a
+                href={result.explorerUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`flex items-center justify-center gap-1.5 px-4 rounded-xl border text-sm transition-colors ${
+                  isDark ? "border-white/10 text-white/60 hover:bg-white/5" : "border-gray-200 text-gray-600 hover:bg-gray-50"
+                }`}
+              >
+                Tx <ExternalLink className="h-3.5 w-3.5" />
+              </a>
+            )}
           </div>
         </div>
       ) : (

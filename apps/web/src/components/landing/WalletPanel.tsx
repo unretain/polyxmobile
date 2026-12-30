@@ -44,15 +44,9 @@ export function WalletPanel({ address, isDark, children }: { address: string; is
   const view = useWalletValue(address);
   const [depositOpen, setDepositOpen] = useState(false);
   const [buyOpen, setBuyOpen] = useState(false);
-  const [canBuy, setCanBuy] = useState(false);
+  // Buy runs on Crossmint; it's offered wherever its client key is configured.
+  const canBuy = !!process.env.NEXT_PUBLIC_CROSSMINT_CLIENT_API_KEY;
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    fetch("/api/onramp/moonpay")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => setCanBuy(!!j?.enabled))
-      .catch(() => {});
-  }, []);
 
   const card = `rounded-2xl border ${isDark ? "border-white/10 bg-white/[0.04]" : "border-black/10 bg-white"}`;
   const muted = isDark ? "text-white/40" : "text-black/40";
@@ -101,7 +95,7 @@ export function WalletPanel({ address, isDark, children }: { address: string; is
               onClick={() => { feel("tap"); run(); }}
               className={`flex flex-col items-center gap-1.5 py-2.5 rounded-xl border transition-colors ${
                 i === 0
-                  ? "border-[#D4785A]/40 bg-[#D4785A]/10 text-[#D4785A] hover:bg-[#D4785A]/15"
+                  ? "border-[#D4785A] bg-[#D4785A] text-white hover:bg-[#DE8A6E]"
                   : isDark ? "border-white/10 bg-white/[0.03] text-white/70 hover:bg-white/[0.07]" : "border-black/10 bg-black/[0.02] text-black/70 hover:bg-black/[0.05]"
               }`}
             >

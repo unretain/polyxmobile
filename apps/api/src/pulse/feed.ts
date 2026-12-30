@@ -2365,6 +2365,24 @@ export function getNewPairs(limit = 50): PulseToken[] {
     .filter((t) => t.createdAt >= cutoff)
     .sort((a, b) => b.createdAt - a.createdAt).slice(0, limit).map(usd);
 }
+/**
+ * Newest `limit` coins, topped up with older STANDARD (non-Mayhem) coins until at
+ * least `minStandard` of them are in the list.
+ *
+ * ~75% of pump.fun launches are Mayhem now (checked on-chain 2026-12-30: 30 of 40
+ * had the 2B supply). Mayhem is hidden by default on the client, so the newest 60
+ * left ~15 standard coins and a $1 volume floor emptied the column.
+ */
+export function getNewPairsForSnapshot(limit = 60, minStandard = 40): PulseToken[] {
+  const all = getNewPairs(500);
+  const head = all.slice(0, limit);
+  let std = head.filter((t) => t.source !== "mayhem").length;
+  for (const t of all.slice(limit)) {
+    if (std >= minStandard) break;
+    if (t.source !== "mayhem") { head.push(t); std++; }
+  }
+  return head;
+}
 export function getGraduating(limit = 20): PulseToken[] {
   return Array.from(state.graduatingTokens.values()).sort((a, b) => b.marketCapSol - a.marketCapSol).slice(0, limit).map(usd);
 }
@@ -2500,7 +2518,7 @@ export function hasCandles(mint: string): boolean {
 }
 export function getSnapshot() {
   return {
-    newPairs: withPolyx(getNewPairs(60), "new"),
+    newPairs: withPolyx(getNewPairsForSnapshot(), "new"),
     graduating: withPolyx(getGraduating(30), "final"),
     graduated: withPolyx(getGraduated(30), "migrated"),
     solPrice: state.solPrice,
@@ -2522,7 +2540,7 @@ export function getSnapshot() {
  */
 export async function getSnapshotDurable() {
   const sol = state.solPrice;
-  let newPairs = getNewPairs(60);
+  let newPairs = getNewPairsForSnapshot();
   let graduating = getGraduating(30);
   let graduated = getGraduated(30);
   let authoritative = state.connected;

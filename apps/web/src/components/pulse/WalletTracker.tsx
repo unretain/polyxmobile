@@ -78,7 +78,7 @@ export function WalletTracker({ isDark }: { isDark: boolean }) {
         <Bell className="h-4 w-4" />
         <span className="hidden md:inline">Track</span>
         {getTrackedWallets().length > 0 && (
-          <span className="px-1.5 rounded-full text-[10px] font-mono bg-[#D4785A]/10 text-[#D4785A]">
+          <span className="px-1.5 rounded-full text-[10px] font-mono bg-[#D4785A] text-white">
             {getTrackedWallets().length}
           </span>
         )}

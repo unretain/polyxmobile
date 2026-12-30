@@ -7,6 +7,7 @@ import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { RentBanner } from "@/components/wallet/RentBanner";
 import { PumpCashbackCard } from "@/components/portfolio/PumpCashbackCard";
 import { useTradeLogStore, type LoggedTrade } from "@/stores/tradeLogStore";
+import { useDemoStore } from "@/stores/demoStore";
 import { tokenPnl } from "@/lib/portfolio";
 import { PnlLine, type PnlPoint } from "@/components/charts/PnlLine";
 import { imgSrc } from "@/lib/imgSrc";
@@ -33,6 +34,7 @@ import {
   X,
   Download,
   Copy,
+  Check,
   Image as ImageIcon,
   Loader2,
 } from "lucide-react";
@@ -221,6 +223,7 @@ export default function PortfolioPage() {
   const [showShareModal, setShowShareModal] = useState(false);
   const [customBgImage, setCustomBgImage] = useState<string | null>(null);
   const [isGeneratingCard, setIsGeneratingCard] = useState(false);
+  const [cardCopied, setCardCopied] = useState(false);
   const [selectedDayForShare, setSelectedDayForShare] = useState<DailyPnL | null>(null);
   const shareCanvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -253,8 +256,18 @@ export default function PortfolioPage() {
     return () => { alive = false; clearInterval(id); };
   }, [wallet?.publicKey]);
 
-  const myTrades = useMemo(() => {
+  const isDemo = useDemoStore((s) => s.isDemo);
+  const demoTrades = useDemoStore((s) => s.trades);
+  const demoLaunches = useDemoStore((s) => s.launches);
+  const myTrades = useMemo<LoggedTrade[]>(() => {
     if (!wallet?.publicKey) return [];
+    // Demo: the paper trades are the history, priced live like real ones.
+    if (isDemo) {
+      return demoTrades.map((t) => ({
+        mint: t.mint, symbol: t.symbol, side: t.side, solAmount: t.solAmount, tokenAmount: t.tokenAmount,
+        ts: t.ts, wallet: wallet.publicKey, image: demoLaunches?.[t.mint]?.image,
+      }));
+    }
     const logged = loggedTrades.filter((t) => t.wallet === wallet.publicKey);
     if (!chainTrades.length) return logged;
     // Same signature in both: the chain's amounts are exact, the log's are the
@@ -267,7 +280,7 @@ export default function PortfolioPage() {
     const loggedSigs = new Set(logged.map((t) => t.signature).filter(Boolean));
     for (const c of chainTrades) if (!loggedSigs.has(c.signature)) merged.push(c);
     return merged;
-  }, [loggedTrades, chainTrades, wallet?.publicKey]);
+  }, [loggedTrades, chainTrades, wallet?.publicKey, isDemo, demoTrades, demoLaunches]);
   const mints = useMemo(() => [...new Set(myTrades.map((t) => t.mint))], [myTrades]);
   const mintsKey = mints.join(",");
 
@@ -511,6 +524,16 @@ export default function PortfolioPage() {
     try {
       const blob = await generatePnLCard();
       if (blob) {
+        // Phones (and the iOS app, which can't save a download): the share sheet, with Save Image.
+        const file = new File([blob], `polyx-pnl-${new Date().toISOString().split("T")[0]}.png`, { type: "image/png" });
+        if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({ files: [file] });
+            return;
+          } catch (e) {
+            if ((e as Error)?.name === "AbortError") return;
+          }
+        }
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
@@ -523,20 +546,39 @@ export default function PortfolioPage() {
     }
   };
 
-  // Copy card to clipboard
-  const handleCopyCard = async () => {
+  // Copy card to clipboard. Safari (and the iOS app) only allow the write while
+  // the tap is still "live", so it starts right away and gets the image as a
+  // promise; drawing the card first and then writing is refused as not from a tap.
+  const handleCopyCard = () => {
     setIsGeneratingCard(true);
-    try {
-      const blob = await generatePnLCard();
-      if (blob) {
-        await navigator.clipboard.write([
-          new ClipboardItem({ "image/png": blob })
-        ]);
+    const png = generatePnLCard().then((b) => {
+      if (!b) throw new Error("Card image failed");
+      return b;
+    });
+    const done = (ok: boolean) => {
+      setIsGeneratingCard(false);
+      if (ok) {
+        setCardCopied(true);
+        setTimeout(() => setCardCopied(false), 1500);
       }
+    };
+    try {
+      navigator.clipboard
+        .write([new ClipboardItem({ "image/png": png })])
+        .then(() => done(true))
+        .catch(async (err) => {
+          // Browsers that want the finished Blob rather than a promise.
+          try {
+            await navigator.clipboard.write([new ClipboardItem({ "image/png": await png })]);
+            done(true);
+          } catch {
+            console.error("Failed to copy:", err);
+            done(false);
+          }
+        });
     } catch (err) {
       console.error("Failed to copy:", err);
-    } finally {
-      setIsGeneratingCard(false);
+      done(false);
     }
   };
 
@@ -896,13 +938,13 @@ export default function PortfolioPage() {
                       isDark ? "bg-white/5 hover:bg-white/10 border border-white/10 text-white" : "bg-gray-100 hover:bg-gray-200 text-gray-900"
                     )}
                   >
-                    <Copy className="h-4 w-4" />
-                    <span className="text-sm font-medium">Copy</span>
+                    {cardCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                    <span className="text-sm font-medium">{cardCopied ? "Copied" : "Copy"}</span>
                   </button>
                   <button
                     onClick={handleDownloadCard}
                     disabled={isGeneratingCard}
-                    className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#D4785A] hover:bg-[#ff5a35] text-white transition-colors disabled:opacity-50"
+                    className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#D4785A] hover:bg-[#DE8A6E] text-white transition-colors disabled:opacity-50"
                   >
                     {isGeneratingCard ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -1184,6 +1226,20 @@ function LaunchedSection({ isDark }: { isDark: boolean }) {
   const load = useCallback(async () => {
     const id = ++reqId.current;
     if (!owner) { setCoins([]); return; }
+    // Demo: the coins launched on this device, nothing on chain.
+    const demo = useDemoStore.getState();
+    if (demo.isDemo) {
+      setCoins(
+        Object.values(demo.launches || {})
+          .sort((a, b) => b.createdAt - a.createdAt)
+          .map((l) => ({
+            mint: l.mint, name: l.name, symbol: l.symbol, image: l.image || null, graduated: false,
+            curveFees: BigInt(0), poolSolFees: BigInt(0), poolTokenFees: BigInt(0),
+            decimals: 6, pool: null, tokenProgram: "",
+          }))
+      );
+      return;
+    }
     try {
       const list = await getLaunchedCoins(owner);
       if (id === reqId.current) setCoins(list);
@@ -1302,7 +1358,7 @@ function LaunchedRow({ coin, isDark }: { coin: LaunchedCoin; isDark: boolean }) 
               className={cn(
                 "px-1.5 py-0.5 rounded text-[10px] font-medium flex-shrink-0",
                 coin.graduated
-                  ? "bg-[#D4785A]/15 text-[#D4785A]"
+                  ? "bg-[#D4785A] text-white"
                   : isDark ? "bg-white/10 text-white/60" : "bg-black/5 text-gray-500"
               )}
             >

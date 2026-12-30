@@ -31,7 +31,7 @@ const SITE_HOSTS = new Set([
   ...(process.env.NEXT_PUBLIC_SITE_HOST ? [process.env.NEXT_PUBLIC_SITE_HOST] : []),
 ]);
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "https://web-production-0d2ec.up.railway.app";
-const SITE_PATHS = /^\/(site(\/|$)|privacy|tos|api\/|_next\/)/;
+const SITE_PATHS = /^\/(site(\/|$)|privacy|tos|api\/|_next\/|\.well-known\/)/;
 
 export function middleware(request: NextRequest) {
   // Host carries the port in local development, which is not part of the name.

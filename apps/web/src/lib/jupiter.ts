@@ -86,7 +86,7 @@ export class JupiterService {
 
   constructor() {
     const rpcUrl = config.solanaRpcUrl || "https://api.mainnet-beta.solana.com";
-    console.log("[JupiterService] RPC URL:", rpcUrl);
+    console.log("[JupiterService] RPC host:", (() => { try { return new URL(rpcUrl).host; } catch { return "?"; } })());
 
     if (rpcUrl.includes("api.mainnet-beta.solana.com")) {
       console.warn("[JupiterService] WARNING: using the public RPC, set SOLANA_RPC_URL to a dedicated provider (Tatum/Helius) + SOLANA_RPC_KEY.");

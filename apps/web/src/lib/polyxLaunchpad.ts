@@ -1,3 +1,4 @@
+import { feeIx, feeLamports, netOfFee } from "./platformFee";
 import {
   ComputeBudgetProgram,
   Connection,
@@ -348,13 +349,18 @@ export async function buyOnCurve(
         TOKEN_2022_PROGRAM_ID, ASSOCIATED_TOKEN_PROGRAM_ID
       ));
     }
+    // 1% platform fee comes out of the SOL put in; the curve gets the rest.
+    const gross = BigInt(Math.round(solIn * 1e9));
+    const net = netOfFee(gross);
     tx.add(tradeIx(
       "buy", mintPk, wallet.publicKey, creator,
-      BigInt(Math.round(solIn * 1e9)),
+      net,
       minTokenOut && minTokenOut > 0
         ? BigInt(Math.round(minTokenOut * 10 ** DECIMALS))
-        : minTokensFor(solIn, curve, slippage)
+        : minTokensFor(Number(net) / 1e9, curve, slippage)
     ));
+    const fx = feeIx(wallet.publicKey, gross - net);
+    if (fx) tx.add(fx);
     const sig = await sign(connection, tx, [wallet], wallet.publicKey);
     return { signature: sig, explorerUrl: explorer(sig) };
   } finally {
@@ -379,6 +385,9 @@ export async function sellOnCurve(
         BigInt(Math.round(tokenIn * 10 ** DECIMALS)),
         BigInt(Math.floor(floor * 1e9)))
     );
+    // 1% platform fee out of the SOL the sale is quoted to return.
+    const fx = feeIx(wallet.publicKey, feeLamports(Math.floor(quoteSolOut(tokenIn, curve) * 1e9)));
+    if (fx) tx.add(fx);
     const sig = await sign(connection, tx, [wallet], wallet.publicKey);
     return { signature: sig, explorerUrl: explorer(sig) };
   } finally {

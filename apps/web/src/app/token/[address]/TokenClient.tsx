@@ -1049,6 +1049,23 @@ export default function TokenClient() {
     };
   }, [address, chartPeriod, fromPulse, major]);
 
+  // A coin launched in demo has no socket feed: redraw its candles and trades
+  // locally after each paper trade on it.
+  const isDemoCoin = useDemoStore((s) => s.isDemo && !!s.launches?.[address]);
+  const demoCoinTradeCount = isDemoCoin ? demoTrades.filter((t) => t.mint === address).length : 0;
+  useEffect(() => {
+    if (!isDemoCoin || !chartPeriod || !demoCoinTradeCount) return;
+    const tf = getChartConfig("candle", chartPeriod, fromPulse).interval;
+    fetch(`/api/pulse/ohlcv/${address}?timeframe=${tf}`)
+      .then((r) => r.json())
+      .then((j) => { if (j?.data?.length) setOhlcv(j.data); })
+      .catch(() => {});
+    fetch(`/api/pulse/trades/${address}?limit=50`)
+      .then((r) => r.json())
+      .then((j) => setTrades(j?.trades || []))
+      .catch(() => {});
+  }, [isDemoCoin, demoCoinTradeCount, address, chartPeriod, fromPulse]);
+
   // Seed recent trades ONCE from REST; live trades arrive over the WebSocket
   // ("trade" events) and accumulate. Do NOT poll/replace, that was overwriting
   // the socket-accumulated list every 2s and clearing it back to 1-2 rows.
@@ -1191,7 +1208,7 @@ export default function TokenClient() {
           key={v}
           onClick={() => setPanel(v)}
           className={`flex-1 rounded-full py-1.5 text-xs font-medium transition-colors ${
-            panel === v ? "bg-[#D4785A]/15 text-[#D4785A]" : isDark ? "text-white/50 hover:text-white" : "text-black/50 hover:text-black"
+            panel === v ? "bg-[#D4785A] text-white" : isDark ? "text-white/50 hover:text-white" : "text-black/50 hover:text-black"
           }`}
         >
           {l}
@@ -1251,7 +1268,7 @@ export default function TokenClient() {
                   {headerTax && (
                     <span
                       title={polyxTaxTitle(headerTax)}
-                      className="shrink-0 px-1.5 py-px rounded-full text-[10px] font-semibold tabular-nums text-[#D4785A] bg-[#D4785A]/10"
+                      className="shrink-0 px-1.5 py-px rounded-full text-[10px] font-semibold tabular-nums text-white bg-[#D4785A]"
                     >
                       {bpsPct(headerTax.totalBps)} tax
                     </span>
@@ -1351,7 +1368,7 @@ export default function TokenClient() {
                 onClick={() => pickTf(t.value)}
                 className={`px-1.5 sm:px-2.5 py-1.5 rounded-lg text-xs font-medium tabular-nums transition-colors ${
                   activeTf === t.value
-                    ? "bg-[#D4785A]/15 text-[#D4785A]"
+                    ? "bg-[#D4785A] text-white"
                     : isDark ? "text-white/45 hover:text-white/80" : "text-black/45 hover:text-black/80"
                 }`}
               >
@@ -1366,7 +1383,7 @@ export default function TokenClient() {
                 onClick={() => pickView(v)}
                 className={`px-1.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
                   view === v
-                    ? "bg-[#D4785A]/15 text-[#D4785A]"
+                    ? "bg-[#D4785A] text-white"
                     : isDark ? "text-white/45 hover:text-white/80" : "text-black/45 hover:text-black/80"
                 }`}
               >

@@ -9,8 +9,12 @@ import { prisma } from "@/lib/prisma";
  * checklist item [8]. The server key must have scopes: orders.create, orders.read.
  */
 
-const CROSSMINT_BASE = "https://www.crossmint.com/api";
 const SERVER_KEY = process.env.CROSSMINT_SERVER_SIDE_API_KEY || "";
+// Staging keys only work against staging (Crossmint's test project), so the key
+// itself picks the host: sk_staging_* -> staging, anything else -> production.
+const CROSSMINT_BASE = SERVER_KEY.startsWith("sk_staging")
+  ? "https://staging.crossmint.com/api"
+  : "https://www.crossmint.com/api";
 
 const USDC_TOKEN_LOCATOR = "solana:EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
 const SOLANA_ADDRESS_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -51,7 +55,9 @@ type OrderResult =
   | { ok: false; error: string };
 
 function titleCase(s: string): string {
-  return s.replace(/[-_]/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
+  // networkFee / network_fee -> "Network fee"
+  const words = s.replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[-_]/g, " ").toLowerCase();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /** Pull a human-usable quote out of Crossmint's order object, defensively. */
@@ -104,16 +110,50 @@ export async function createOnrampOrder({
   }
 
   // Record consent BEFORE taking payment (Crossmint compliance checklist).
-  // Fail closed: no recorded consent, no order.
-  let consentId: string;
+  // The OnrampConsent table is the record. If that table hasn't been created in
+  // this database yet (nothing runs prisma db push on deploy), the consent goes to
+  // the server log as a structured line instead, so a missing table can't take
+  // buying down. Any other DB failure still fails closed.
+  let consentId: string | null = null;
   try {
     const consent = await prisma.onrampConsent.create({
       data: { walletAddress, email, tosVersion: ONRAMP_TOS_VERSION },
     });
     consentId = consent.id;
-  } catch (e) {
-    console.error("[crossmint] consent write failed:", e);
-    return { ok: false, error: "Could not start checkout. Please try again in a moment." };
+  } catch (e: any) {
+    if (e?.code === "P2021") {
+      console.log(JSON.stringify({
+        event: "onramp_consent", walletAddress, email, tosVersion: ONRAMP_TOS_VERSION, at: new Date().toISOString(),
+      }));
+    } else {
+      console.error("[crossmint] consent write failed:", e);
+      return { ok: false, error: "Could not start checkout. Please try again in a moment." };
+    }
+  }
+
+  // Crossmint only delivers to a wallet it doesn't host once that wallet is linked
+  // to a Crossmint user. Link it to the buyer's email (the user is created if new).
+  // No ownership proof: US users never need one; others only past $1,000 in 30
+  // days, and then the order comes back asking for it.
+  try {
+    const link = await fetch(
+      `${CROSSMINT_BASE}/2025-06-09/users/${encodeURIComponent(`email:${email}`)}/linked-wallets/${walletAddress}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "x-api-key": SERVER_KEY },
+        body: JSON.stringify({ chain: "solana" }),
+      }
+    );
+    // 409 = the wallet is already linked (often to the user Crossmint's own
+    // verification created on an earlier attempt). Linked is all the order needs.
+    if (!link.ok && link.status !== 409) {
+      const t = await link.text();
+      console.error("[crossmint] wallet link failed:", link.status, t.slice(0, 500));
+      return { ok: false, error: friendlyCreateError(link.status, t) };
+    }
+  } catch (err) {
+    console.error("[crossmint] wallet link error:", err instanceof Error ? err.message : err);
+    return { ok: false, error: "Network error reaching the payment provider. Check your connection and try again." };
   }
 
   try {
@@ -157,9 +197,13 @@ export async function createOnrampOrder({
     }
 
     // Tie the consent row to the order (best-effort; the consent itself is already stored).
-    prisma.onrampConsent
-      .update({ where: { id: consentId }, data: { orderId } })
-      .catch(() => {});
+    if (consentId) {
+      prisma.onrampConsent
+        .update({ where: { id: consentId }, data: { orderId } })
+        .catch(() => {});
+    } else {
+      console.log(JSON.stringify({ event: "onramp_consent_order", walletAddress, orderId }));
+    }
 
     return { ok: true, orderId, clientSecret, quote: parseQuote(order, String(usd)) };
   } catch (err) {

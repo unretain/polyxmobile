@@ -53,7 +53,7 @@ export function KolList({ isDark, count = 15 }: { isDark: boolean; count?: numbe
               key={s.id}
               onClick={() => setSpan(s.id)}
               className={`px-2 py-0.5 rounded-md text-[11px] font-medium transition-colors ${
-                span === s.id ? "bg-[#D4785A]/15 text-[#D4785A]" : isDark ? "text-white/50 hover:text-white/80" : "text-black/50 hover:text-black/80"
+                span === s.id ? "bg-[#D4785A] text-white" : isDark ? "text-white/50 hover:text-white/80" : "text-black/50 hover:text-black/80"
               }`}
             >
               {s.label}

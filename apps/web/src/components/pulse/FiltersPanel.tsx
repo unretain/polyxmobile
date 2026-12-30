@@ -9,7 +9,7 @@ import { useState } from "react";
 import { X } from "lucide-react";
 import {
   PulseFilter, PulseFilters, TabKey, Range,
-  EMPTY_FILTER, activeCount,
+  EMPTY_FILTER, DEFAULT_FILTERS, activeCount,
 } from "@/lib/pulseFilters";
 
 const ORANGE = "#D4785A";
@@ -115,7 +115,7 @@ export function FiltersPanel({ filters, onChange, onClose, isDark }: Props) {
               opt-in rather than mixed into every list. KOL bubbles are on unless
               switched off. */}
           <div className="grid gap-2 sm:grid-cols-2">
-            {([["mayhem", "Mayhem coins"], ["kols", "KOL bubbles"]] as const).map(([key, text]) => (
+            {([["socials", "Has a social"], ["mayhem", "Mayhem coins"], ["kols", "KOL bubbles"]] as const).map(([key, text]) => (
               <button
                 key={key}
                 type="button"
@@ -153,7 +153,7 @@ export function FiltersPanel({ filters, onChange, onClose, isDark }: Props) {
 
         <div className={`flex items-center justify-between border-t px-5 py-3.5 ${isDark ? "border-white/10" : "border-black/10"}`}>
           <div className={`flex gap-4 text-sm ${isDark ? "text-white/45" : "text-gray-500"}`}>
-            <button onClick={() => setDraft({ ...draft, [tab]: { ...EMPTY_FILTER } })} className={muted}>Reset tab</button>
+            <button onClick={() => setDraft({ ...draft, [tab]: { ...DEFAULT_FILTERS[tab] } })} className={muted}>Reset tab</button>
             <button onClick={() => setDraft({ new: { ...EMPTY_FILTER }, final: { ...EMPTY_FILTER }, migrated: { ...EMPTY_FILTER } })} className={muted}>Clear all</button>
           </div>
           <button
