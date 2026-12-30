@@ -5,7 +5,7 @@ import Image from "next/image";
 import { FiltersPanel } from "@/components/pulse/FiltersPanel";
 import { WalletTracker } from "@/components/pulse/WalletTracker";
 import { SocialIcons } from "@/components/pulse/TweetHover";
-import { PulseFilters, DEFAULT_FILTERS, loadFilters, saveFilters, applyFilter, activeCount } from "@/lib/pulseFilters";
+import { PulseFilters, DEFAULT_FILTERS, loadFilters, saveFilters, applyFilter, activeCount, toQuery } from "@/lib/pulseFilters";
 import { instantBuy, useInstantBuyAmounts } from "@/lib/instantBuy";
 import { imgSrc } from "@/lib/imgSrc";
 import { useToast } from "@/components/ui/Toast";
@@ -15,7 +15,7 @@ import { Activity, RefreshCw, Copy, Search, SlidersHorizontal, Zap, Check, Loade
 import { usePulsePauseStore, useColumnPaused, PulseColumnContext, type PulseColumnKey } from "@/stores/pulsePauseStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { formatNumber, formatPercent, shortenAddress, cn } from "@/lib/utils";
-import { usePulseStore, type PulseToken } from "@/stores/pulseStore";
+import { usePulseStore, mapTokenData, type PulseToken } from "@/stores/pulseStore";
 import { polyxTax, polyxTaxTitle, bpsPct } from "@/lib/polyxTax";
 import { useKolBuys, type KolBuy } from "@/lib/useKolBuys";
 import { KolBubbles } from "@/components/pulse/KolBubbles";
@@ -234,9 +234,12 @@ interface TokenColumnProps {
   colKey: PulseColumnKey;
   /** KOL buys by mint; absent when this column's KOL bubbles are off. */
   kolBuys?: Record<string, KolBuy[]>;
+  /** Scrolled near the bottom: load older rows (infinite list). */
+  onEndReached?: () => void;
+  loadingMore?: boolean;
 }
 
-function TokenColumn({ title, subtitle, tokens, emptyMessage, showProgress, isDark, buyAmount, onBuyAmountChange, colKey, kolBuys }: TokenColumnProps) {
+function TokenColumn({ title, subtitle, tokens, emptyMessage, showProgress, isDark, buyAmount, onBuyAmountChange, colKey, kolBuys, onEndReached, loadingMore }: TokenColumnProps) {
   const setHovered = usePulsePauseStore((s) => s.setHovered);
   const paused = useColumnPaused(colKey);
 
@@ -306,6 +309,10 @@ function TokenColumn({ title, subtitle, tokens, emptyMessage, showProgress, isDa
         className="flex-1 overflow-y-auto p-2 space-y-1"
         onMouseEnter={() => setHovered(colKey)}
         onMouseLeave={() => setHovered(null)}
+        onScroll={onEndReached ? (e) => {
+          const el = e.currentTarget;
+          if (el.scrollHeight - el.scrollTop - el.clientHeight < 400) onEndReached();
+        } : undefined}
       >
         {shown.length === 0 ? (
           <div className={`flex flex-col items-center justify-center h-32 ${isDark ? 'text-white/40' : 'text-gray-400'}`}>
@@ -323,6 +330,11 @@ function TokenColumn({ title, subtitle, tokens, emptyMessage, showProgress, isDa
               kols={kolBuys?.[token.address]}
             />
           ))
+        )}
+        {loadingMore && (
+          <div className="flex justify-center py-3">
+            <Loader2 className={`h-4 w-4 animate-spin ${isDark ? "text-white/40" : "text-black/40"}`} />
+          </div>
         )}
       </div>
     </div>
@@ -355,6 +367,51 @@ export default function PulsePage() {
   const [sourceFilter, setSourceFilter] = useState<"all" | "polyx">("all");
   const { amounts: buyAmounts, set: setBuyAmount } = useInstantBuyAmounts();
   useEffect(() => { setFilters(loadFilters()); }, []);
+
+  // ---- New Pairs, infinite ----
+  // The socket only carries the newest ~60-80 coins. Scrolling to the bottom pages
+  // older ones from the API (before = oldest createdAt we hold). Coins that later
+  // fall out of the live snapshot are kept too, so no gap opens in the middle.
+  const [olderNew, setOlderNew] = useState<PulseToken[]>([]);
+  const [loadingOlder, setLoadingOlder] = useState(false);
+  const olderBusy = useRef(false);
+  const olderDone = useRef(false);
+  const prevNewRef = useRef<PulseToken[]>([]);
+  const newFilterKey = JSON.stringify(filters.new);
+  useEffect(() => { setOlderNew([]); olderDone.current = false; }, [newFilterKey, sourceFilter]);
+  useEffect(() => {
+    const prev = prevNewRef.current;
+    prevNewRef.current = newPairs;
+    if (!olderNew.length || !prev.length) return;
+    const live = new Set(newPairs.map((t) => t.address));
+    const dropped = prev.filter((t) => !live.has(t.address));
+    if (dropped.length) setOlderNew((o) => { const have = new Set(o.map((t) => t.address)); return [...dropped.filter((t) => !have.has(t.address)), ...o]; });
+  }, [newPairs]); // eslint-disable-line react-hooks/exhaustive-deps
+  const allNew = useMemo(() => {
+    const live = new Set(newPairs.map((t) => t.address));
+    return [...newPairs, ...olderNew.filter((t) => !live.has(t.address))].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
+  }, [newPairs, olderNew]);
+  const loadOlderNew = useCallback(async () => {
+    if (olderBusy.current || olderDone.current) return;
+    olderBusy.current = true;
+    setLoadingOlder(true);
+    try {
+      let oldest = Math.min(...[...newPairs, ...olderNew].map((t) => t.createdAt || Infinity));
+      const got: PulseToken[] = [];
+      // Most launches are Mayhem (hidden by default), so a page can come back with
+      // little to show: keep paging until a screenful passes the filter.
+      for (let i = 0; i < 4 && Number.isFinite(oldest); i++) {
+        const r = await fetch(`/api/pulse/new-pairs?limit=100&before=${oldest}${toQuery(filters.new)}`);
+        const rows: PulseToken[] = ((await r.json())?.data || []).map(mapTokenData);
+        if (!rows.length) { olderDone.current = true; break; }
+        got.push(...rows);
+        oldest = Math.min(...rows.map((t) => t.createdAt || Infinity));
+        if (applyFilter(sourceFilter === "all" ? got : got.filter((t) => t.source === sourceFilter), filters.new).length >= 15) break;
+      }
+      if (got.length) setOlderNew((o) => { const have = new Set(o.map((t) => t.address)); return [...o, ...got.filter((t) => !have.has(t.address))]; });
+    } catch { /* try again on the next scroll */ }
+    finally { olderBusy.current = false; setLoadingOlder(false); }
+  }, [newPairs, olderNew, filters.new, sourceFilter]);
   const applyFilters = (f: PulseFilters) => { setFilters(f); saveFilters(f); };
   const [isSearchOpen, setIsSearchOpen] = useState(false);
   const [searchValue, setSearchValue] = useState("");
@@ -504,7 +561,10 @@ export default function PulsePage() {
   // each render rather than once at fetch time.
   const bySource = (list: PulseToken[]) =>
     sourceFilter === "all" ? list : list.filter((t) => t.source === sourceFilter);
-  const liveNew = applyFilter(bySource(newPairs), filters.new);
+  const liveNew = applyFilter(bySource(allNew), filters.new);
+  // A short column cannot be scrolled, so it would never ask for more: fill it.
+  const newShort = liveNew.length < 15 && newPairs.length > 0;
+  useEffect(() => { if (newShort) loadOlderNew(); }, [newShort]); // eslint-disable-line react-hooks/exhaustive-deps
   const liveFinal = applyFilter(bySource(graduatingPairs), filters.final);
   const liveMigrated = applyFilter(bySource(graduatedPairs), filters.migrated);
   const filterCount = activeCount(filters.new) + activeCount(filters.final) + activeCount(filters.migrated);
@@ -599,6 +659,8 @@ export default function PulsePage() {
           onBuyAmountChange={(v) => setBuyAmount("new", v)}
           colKey="new"
           kolBuys={filters.new.kols ? kolBuys : undefined}
+          onEndReached={loadOlderNew}
+          loadingMore={loadingOlder}
         />
 
         {/* Column 2: Final Stretch */}

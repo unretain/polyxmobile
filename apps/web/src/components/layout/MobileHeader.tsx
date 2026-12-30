@@ -30,11 +30,14 @@ export function MobileHeader() {
     <>
       <header className="fixed top-0 left-0 right-0 z-50 px-4 py-3" style={{ paddingTop: "calc(var(--sat) + 0.75rem)" }}>
         <div className="flex items-center justify-between">
-          <Link href="/" className={`flex items-center px-3 py-1.5 rounded-full border backdrop-blur-sm ${
-            isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
-          }`}>
-            <span className={`font-medium text-sm ${isDark ? 'text-white' : 'text-black'}`}>[poly<span className="text-[#D4785A]">x</span>]</span>
-          </Link>
+          {/* Coin pages have their own header; the wordmark only crowds it. */}
+          {pathname.startsWith("/token/") ? <span /> : (
+            <Link href="/" className={`flex items-center px-3 py-1.5 rounded-full border backdrop-blur-sm ${
+              isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
+            }`}>
+              <span className={`font-medium text-sm ${isDark ? 'text-white' : 'text-black'}`}>[poly<span className="text-[#D4785A]">x</span>]</span>
+            </Link>
+          )}
 
           {wallet && (
             <div className="flex items-center gap-2">

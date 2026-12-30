@@ -228,15 +228,19 @@ export function LandingPage() {
     router.push(`/token/${address}?source=pulse`);
   };
 
+  // Trending on a phone: the whole page scrolls (featured coin scrolls away) and the
+  // list is as tall as its rows, instead of a short box squeezed under the header.
+  const pageScroll = tab === "trending" && !sidePanel;
+
   return (
     <div className={`h-[100dvh] flex flex-col overflow-hidden transition-colors duration-300 ${isDark ? 'text-white' : 'text-black'}`}>
       <StarBackground isDark={isDark} />
       <MobileHeader />
 
       {/* One screen tall: the active panel stretches down to the footer. */}
-      <main className="relative flex-1 min-h-0 overflow-y-auto flex flex-col pt-[calc(var(--sat)_+_5rem)] md:pt-[calc(var(--sat)_+_6rem)] pb-4 px-4 md:px-8" style={wallet?.publicKey ? { paddingBottom: "calc(var(--sab) + 12px)" } : undefined}>
-        <div className={`${sidePanel ? "max-w-6xl gap-4 flex-row" : "max-w-3xl flex-col"} w-full mx-auto flex-1 min-h-0 flex`}>
-        <section className="flex-1 min-w-0 min-h-0 flex flex-col">
+      <main className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col pt-[calc(var(--sat)_+_5rem)] md:pt-[calc(var(--sat)_+_6rem)] pb-4 px-4 md:px-8" style={pageScroll ? { paddingBottom: "calc(var(--tabbar, 0px) + 12px)" } : wallet?.publicKey ? { paddingBottom: "calc(var(--sab) + 12px)" } : undefined}>
+        <div className={`${sidePanel ? "max-w-6xl gap-4 flex-row" : "max-w-3xl flex-col"} w-full mx-auto flex-1 ${pageScroll ? "" : "min-h-0"} flex`}>
+        <section className={`flex-1 min-w-0 ${pageScroll ? "" : "min-h-0"} flex flex-col`}>
           {/* Balance + Deposit on top, tabs under them. Without a wallet (or with the
               side panel) the wordmark/tabs share one line as before. */}
           {!sidePanel && wallet?.publicKey && (
@@ -308,11 +312,11 @@ export function LandingPage() {
             </div>
           </div>
 
-          <div className={`${sidePanel ? "flex-[1_1_0]" : "flex-1"} flex flex-col ${tab !== "polyx" ? "min-h-0" : ""}`}>
+          <div className={`${sidePanel ? "flex-[1_1_0]" : "flex-1"} flex flex-col ${tab !== "polyx" && !pageScroll ? "min-h-0" : ""}`}>
             {tab === "polyx" ? (
               <PolyxCoinPanel isDark={isDark} />
             ) : tab === "trending" ? (
-              <TrendingList fill />
+              <TrendingList fill grow={pageScroll} />
             ) : tab === "watchlist" ? (
               <WatchlistPanel isDark={isDark} onOpen={openToken} />
             ) : tab === "kols" ? (

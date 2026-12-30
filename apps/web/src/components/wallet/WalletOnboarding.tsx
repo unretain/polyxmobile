@@ -39,7 +39,18 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
   const router = useRouter();
   const { setWallet, setPendingMnemonic, pendingMnemonic, confirmBackup, storeMnemonic } = useMobileWalletStore();
 
-  const [step, setStep] = useState<Step>(() => (emailDecisionMade() ? "choose" : "signup"));
+  // Sign-in (Apple / Google / email) first whenever this device holds no wallet.
+  // The saved decision only skips it when ADDING another account: it survives a
+  // logout, so keying on it alone meant a signed-out phone never saw sign-in again
+  // and went straight to minting a fresh wallet.
+  const [step, setStep] = useState<Step>(() =>
+    emailDecisionMade() && useMobileWalletStore.getState().accounts.length > 0 ? "choose" : "signup"
+  );
+  // Mounted once, opened many times (e.g. after a logout): decide again on each open.
+  useEffect(() => {
+    if (!isOpen) return;
+    setStep(emailDecisionMade() && useMobileWalletStore.getState().accounts.length > 0 ? "choose" : "signup");
+  }, [isOpen]);
   const [words, setWords] = useState<string[]>([]);
   const [publicKey, setPublicKey] = useState("");
   const [copied, setCopied] = useState(false);
