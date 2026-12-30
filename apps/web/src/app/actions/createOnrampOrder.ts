@@ -41,7 +41,7 @@ export interface OnrampQuote {
   receiveAmount: string | null;
 }
 
-interface CreateOrderParams {
+export interface CreateOrderParams {
   walletAddress: string;
   receiptEmail: string;
   /** USD amount, exact-in. */
@@ -50,7 +50,7 @@ interface CreateOrderParams {
   acceptedTerms: boolean;
 }
 
-type OrderResult =
+export type OrderResult =
   | { ok: true; orderId: string; clientSecret: string; quote: OnrampQuote }
   | { ok: false; error: string };
 

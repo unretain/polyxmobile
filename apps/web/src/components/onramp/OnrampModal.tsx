@@ -5,11 +5,8 @@ import dynamic from "next/dynamic";
 import { X, CreditCard, Loader2, CheckCircle2, ExternalLink, Delete } from "lucide-react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
-import {
-  createOnrampOrder,
-  getOnrampOrderStatus,
-  type OnrampQuote,
-} from "@/app/actions/createOnrampOrder";
+import type { OnrampQuote } from "@/app/actions/createOnrampOrder";
+import { createOnrampOrder, getOnrampOrderStatus } from "@/lib/onrampClient";
 import { shortenAddress } from "@/lib/wallet";
 import { cn } from "@/lib/utils";
 import { useDemoStore } from "@/stores/demoStore";
