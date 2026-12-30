@@ -340,7 +340,6 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
         >
           <span aria-hidden className={`absolute left-1/2 top-2 -translate-x-1/2 h-1 w-10 rounded-full ${isDark ? "bg-white/20" : "bg-black/15"}`} />
           <div className="flex items-center gap-2">
-            <CreditCard className="h-5 w-5 text-[#D4785A]" />
             <h2 className={`text-lg font-semibold ${strong}`}>Buy {outLabel}</h2>
             {STAGING && (
               <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium text-white bg-[#D4785A]">
@@ -481,11 +480,6 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
                   {Number(amount).toLocaleString("en-US").split("").map((c, i) => (
                     <span key={`${i}-${c}`} className="digit-in">{c}</span>
                   ))}
-                </div>
-                <div className={`mt-2 text-sm ${muted}`}>Buying {outLabel}</div>
-                <div className={cn("mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium", isDark ? "bg-white/[0.06] text-white/80" : "bg-black/[0.05] text-black/70")}>
-                  <CreditCard className="h-3.5 w-3.5" />
-                  {applePay ? "Apple Pay" : "Card"}
                 </div>
               </div>
 
