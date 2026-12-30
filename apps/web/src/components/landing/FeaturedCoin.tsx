@@ -5,7 +5,7 @@ import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import { ChevronRight } from "lucide-react";
 import { OnrampModal } from "@/components/onramp/OnrampModal";
-import { nativePaySheet, iosShellWithoutSheet } from "@/lib/polyxPay";
+import { applePayAvailable } from "@/lib/polyxPay";
 
 /** The coin pinned to the top of the homepage, bought straight from a card or Apple Pay. */
 export const FEATURED_MINT =
@@ -33,7 +33,7 @@ export function FeaturedCoin({ isDark, onNeedWallet }: { isDark: boolean; onNeed
   const [apple, setApple] = useState(false);
 
   useEffect(() => {
-    setApple(nativePaySheet() || iosShellWithoutSheet() || /iPhone|iPad|Macintosh/.test(navigator.userAgent));
+    setApple(applePayAvailable());
     let alive = true;
     const load = () =>
       fetch(`/api/tokens/${FEATURED_MINT}`)

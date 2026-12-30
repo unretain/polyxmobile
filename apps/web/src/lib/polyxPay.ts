@@ -27,9 +27,16 @@ export interface PaySheetOrder {
   isDark: boolean;
 }
 
-/** iOS app builds from before the sheet: Safari is where Apple Pay works for them. */
-export function iosShellWithoutSheet(): boolean {
-  return typeof window !== "undefined" && Capacitor.getPlatform() === "ios" && !Capacitor.isPluginAvailable("PolyxPay");
+/** Will the checkout offer Apple Pay here? The in-app sheet, or Safari with a card in Wallet. */
+export function applePayAvailable(): boolean {
+  if (nativePaySheet()) return true;
+  if (typeof window === "undefined" || Capacitor.isNativePlatform()) return false;
+  try {
+    const s = (window as any).ApplePaySession;
+    return !!(s && s.canMakePayments());
+  } catch {
+    return false;
+  }
 }
 
 // Order details ride in the fragment, so they never reach a server log.
@@ -48,11 +55,6 @@ function payUrl(o: PaySheetOrder, external: boolean): string {
 export async function openPaySheet(o: PaySheetOrder): Promise<boolean> {
   const { completed } = await PolyxPay.open({ url: payUrl(o, false) });
   return completed;
-}
-
-/** Open the checkout in Safari (the app hands window.open to the system). Call from a tap. */
-export function openPayInSafari(o: PaySheetOrder): void {
-  window.open(payUrl(o, true), "_blank");
 }
 
 export function closePaySheet(): Promise<void> {
