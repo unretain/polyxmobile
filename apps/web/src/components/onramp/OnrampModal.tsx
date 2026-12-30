@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { X, CreditCard, Loader2, CheckCircle2, ExternalLink, ChevronDown, Delete } from "lucide-react";
+import { X, CreditCard, Loader2, CheckCircle2, ExternalLink, Delete } from "lucide-react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
 import {
@@ -15,6 +15,7 @@ import { cn } from "@/lib/utils";
 import { useDemoStore } from "@/stores/demoStore";
 import { demoSolUsd } from "@/lib/demoCoin";
 import { feeRate } from "@/lib/platformFee";
+import { USDC_MINT } from "@/lib/jupiter";
 import { nativePaySheet, openPaySheet, applePayAvailable } from "@/lib/polyxPay";
 
 const CLIENT_API_KEY = process.env.NEXT_PUBLIC_CROSSMINT_CLIENT_API_KEY || "";
@@ -57,9 +58,15 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
   const [step, setStep] = useState<Step>("form");
   const [email, setEmail] = useState("");
   const [amount, setAmount] = useState("50");
-  const [detailsOpen, setDetailsOpen] = useState(false);
   const [applePay, setApplePay] = useState(false);
-  const [accepted, setAccepted] = useState(false);
+  // Consent to Crossmint's terms is the "By continuing" line under the button,
+  // recorded with the order when the user taps it.
+  const accepted = true;
+  const [hadEmail, setHadEmail] = useState(true);
+  const [shown, setShown] = useState(false);
+  const [dragY, setDragY] = useState(0);
+  const [shake, setShake] = useState(0);
+  const drag = useRef<{ y: number; on: boolean }>({ y: 0, on: false });
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState("");
   const [order, setOrder] = useState<{ orderId: string; clientSecret: string; quote: OnrampQuote } | null>(null);
@@ -79,13 +86,22 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
   // Number pad: whole dollars, capped at the onramp maximum.
   const pressKey = (k: string) => {
     setError("");
-    setAmount((a) => {
-      if (k === "del") return a.length > 1 ? a.slice(0, -1) : "0";
-      const next = a === "0" ? k : a + k;
-      return Number(next) > MAX_USD ? a : next;
-    });
+    if (k === "del") { setAmount((a) => (a.length > 1 ? a.slice(0, -1) : "0")); return; }
+    const next = amount === "0" ? k : amount + k;
+    if (Number(next) > MAX_USD) { setShake((n) => n + 1); return; }
+    setAmount(next);
   };
-  const outLabel = targetSymbol || "SOL";
+
+  // Slide up on open.
+  useEffect(() => {
+    if (!isOpen) { setShown(false); return; }
+    const r = requestAnimationFrame(() => setShown(true));
+    return () => cancelAnimationFrame(r);
+  }, [isOpen]);
+  // Without a coin to buy, the user picks what lands: SOL (swapped) or USDC (as is).
+  const [asset, setAsset] = useState<"SOL" | "USDC">("SOL");
+  const keepUsdc = !targetMint && asset === "USDC";
+  const outLabel = targetSymbol || asset;
   const native = nativePaySheet();
 
   // Receipt email pre-fills from the verified sign-up email (editable).
@@ -95,6 +111,7 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
       try {
         const saved = localStorage.getItem("polyx-email");
         if (saved) setEmail(saved);
+        setHadEmail(!!saved);
       } catch {}
     }
     demoSolUsd().then(setSolUsd);
@@ -135,6 +152,10 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
       const { waitForUsdc, usdcToSol, solToCoin } = await import("@/lib/onrampConvert");
       setConvertMsg("Receiving USDC");
       const raw = await waitForUsdc(wallet.publicKey, usdcBefore.current);
+      if (keepUsdc) {
+        setResult({ text: `${(Number(raw) / 1e6).toFixed(2)} USDC`, url: txId ? `https://solscan.io/tx/${txId}` : null });
+        return;
+      }
       const mnemonic = await useMobileWalletStore.getState().getMnemonic();
       if (!mnemonic) throw new Error("Wallet locked. Your USDC is in your wallet.");
       setConvertMsg("Converting to SOL");
@@ -190,6 +211,13 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
       setIsCreating(true);
       setError("");
       const price = solUsd || (await demoSolUsd());
+      if (keepUsdc) {
+        demo.paperDeposit(USDC_MINT, "USDC", usd, price > 0 ? usd / price : 0);
+        setResult({ text: `${usd.toFixed(2)} USDC`, url: null });
+        setStep("success");
+        setIsCreating(false);
+        return;
+      }
       const sol = price > 0 ? usd / price : 0;
       useDemoStore.setState((s) => ({ solBalance: s.solBalance + sol }));
       setResult({ text: `${sol.toFixed(4)} SOL`, url: null });
@@ -206,8 +234,8 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
       setIsCreating(false);
       return;
     }
-    if (!accepted) {
-      setError("Accept Crossmint's Terms of Service to continue.");
+    if (!email) {
+      setError("Enter an email for the receipt.");
       return;
     }
 
@@ -240,13 +268,26 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
   const handleClose = () => {
     if (step === "converting") return; // the swap is signing; closing would strand it mid-way
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
-    setStep("form");
-    setOrder(null);
-    setError("");
-    setPhase("payment");
-    setTxId(null);
-    setResult(null);
-    onClose();
+    setShown(false);
+    setDragY(0);
+    // Let the sheet slide down before it unmounts.
+    setTimeout(() => {
+      setStep("form");
+      setOrder(null);
+      setError("");
+      setPhase("payment");
+      setTxId(null);
+      setResult(null);
+      onClose();
+    }, 320);
+  };
+
+  // Swipe the sheet down to close it.
+  const dragHandlers = {
+    onPointerDown: (e: React.PointerEvent) => { drag.current = { y: e.clientY, on: true }; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); },
+    onPointerMove: (e: React.PointerEvent) => { if (drag.current.on) setDragY(Math.max(0, e.clientY - drag.current.y)); },
+    onPointerUp: () => { drag.current.on = false; if (dragY > 110) handleClose(); else setDragY(0); },
+    onPointerCancel: () => { drag.current.on = false; setDragY(0); },
   };
 
   const label = `text-xs font-medium ${isDark ? "text-white/50" : "text-gray-500"}`;
@@ -264,31 +305,40 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
   const receiveUsdc = Number(order?.quote.receiveAmount || 0);
   const estimate = !order || !(receiveUsdc > 0)
     ? ""
+    : keepUsdc
+      ? `~${receiveUsdc.toFixed(2)} USDC`
     : targetMint
-      ? `~$${(receiveUsdc * (1 - feeRate())).toFixed(2)} of ${outLabel}`
+      ? `~${(receiveUsdc * (1 - feeRate())).toFixed(2)} of ${outLabel}`
       : solUsd > 0
         ? `~${((receiveUsdc / solUsd) * (1 - feeRate())).toFixed(4)} SOL`
         : `~${receiveUsdc.toFixed(2)} USDC in SOL`;
 
   return (
-    <div className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center sm:p-4">
+    <div className="fixed inset-0 z-[120] flex items-end justify-center">
       <div
-        className={`absolute inset-0 backdrop-blur-sm ${isDark ? "bg-black/60" : "bg-black/40"}`}
+        className={`absolute inset-0 backdrop-blur-sm transition-opacity duration-300 ${isDark ? "bg-black/60" : "bg-black/40"} ${shown ? "opacity-100" : "opacity-0"}`}
         onClick={handleClose}
       />
 
       <div
         className={cn(
-          "relative w-full sm:max-w-md max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border shadow-2xl",
+          "relative w-full sm:max-w-md max-h-[94dvh] overflow-y-auto rounded-t-[28px] border-t shadow-2xl",
           isDark ? "bg-[#111] border-white/10" : "bg-white border-gray-200"
         )}
+        style={{
+          transform: shown ? `translateY(${dragY}px)` : "translateY(100%)",
+          transition: drag.current.on ? "none" : "transform 420ms cubic-bezier(0.32, 0.72, 0, 1)",
+          paddingBottom: "var(--sab)",
+        }}
       >
         <div
+          {...dragHandlers}
           className={cn(
-            "sticky top-0 z-10 flex items-center justify-between p-4 border-b backdrop-blur-xl",
-            isDark ? "border-white/10 bg-[#111]/90" : "border-gray-200 bg-white/90"
+            "sticky top-0 z-10 flex items-center justify-between px-4 pt-5 pb-3 touch-none",
+            isDark ? "bg-[#111]" : "bg-white"
           )}
         >
+          <span aria-hidden className={`absolute left-1/2 top-2 -translate-x-1/2 h-1 w-10 rounded-full ${isDark ? "bg-white/20" : "bg-black/15"}`} />
           <div className="flex items-center gap-2">
             <CreditCard className="h-5 w-5 text-[#D4785A]" />
             <h2 className={`text-lg font-semibold ${strong}`}>Buy {outLabel}</h2>
@@ -359,7 +409,7 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
                     </span>
                   </div>
                 ))}
-                {feeRate() > 0 && <div className="flex justify-between">
+                {feeRate() > 0 && !keepUsdc && <div className="flex justify-between">
                   <span className={muted}>Polyx fee</span>
                   <span className={isDark ? "text-white/80" : "text-gray-700"}>{(feeRate() * 100).toFixed(0)}%</span>
                 </div>}
@@ -405,10 +455,32 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
             </div>
           ) : (
             <div className="flex flex-col">
+              {!targetMint && (
+                <div className={cn("self-center flex p-1 rounded-full", isDark ? "bg-white/[0.06]" : "bg-black/[0.05]")}>
+                  {(["SOL", "USDC"] as const).map((a) => (
+                    <button
+                      key={a}
+                      onClick={() => setAsset(a)}
+                      className={cn(
+                        "px-5 py-1.5 rounded-full text-sm font-semibold transition-colors",
+                        asset === a ? "bg-[#D4785A] text-white" : isDark ? "text-white/60" : "text-black/60"
+                      )}
+                    >
+                      {a}
+                    </button>
+                  ))}
+                </div>
+              )}
               {/* The amount, big and centred; typed on the pad below. */}
               <div className="pt-2 pb-1 text-center">
-                <div className={`text-[56px] leading-none font-semibold tracking-tight tabular-nums ${strong}`}>
-                  ${Number(amount).toLocaleString("en-US")}
+                <div
+                  key={shake}
+                  className={`${shake ? "amount-shake" : ""} ${amount.length > 4 ? "text-[48px]" : "text-[60px]"} leading-none font-semibold tracking-tight tabular-nums transition-[font-size] duration-200 ${strong}`}
+                >
+                  <span className={muted}>$</span>
+                  {Number(amount).toLocaleString("en-US").split("").map((c, i) => (
+                    <span key={`${i}-${c}`} className="digit-in">{c}</span>
+                  ))}
                 </div>
                 <div className={`mt-2 text-sm ${muted}`}>Buying {outLabel}</div>
                 <div className={cn("mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium", isDark ? "bg-white/[0.06] text-white/80" : "bg-black/[0.05] text-black/70")}>
@@ -449,48 +521,11 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
                 )}
               </div>
 
-              {/* Wallet and receipt email live here, out of the way. */}
-              <button
-                onClick={() => setDetailsOpen((o) => !o)}
-                className={`mt-2 self-start flex items-center gap-1 text-sm ${muted}`}
-              >
-                Order details <ChevronDown className={`h-4 w-4 transition-transform ${detailsOpen || !email ? "rotate-180" : ""}`} />
-              </button>
-              {(detailsOpen || !email) && (
-                <div className="mt-2 space-y-3">
-                  <div>
-                    <label className={label}>Receiving wallet</label>
-                    <div className={cn("mt-1 px-3 py-2.5 text-sm font-mono truncate rounded-xl border", isDark ? "bg-white/5 border-white/10 text-white/60" : "bg-gray-50 border-gray-200 text-gray-600")}>
-                      {wallet?.publicKey || "No wallet"}
-                    </div>
-                  </div>
-                  <div>
-                    <label className={label}>Receipt email</label>
-                    <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="your@email.com" className={inputCls} />
-                  </div>
+              {/* The account's email is the receipt address; asked only when there isn't one. */}
+              {!hadEmail && !isDemo && (
+                <div className="mt-3">
+                  <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="Email for the receipt" className={inputCls} />
                 </div>
-              )}
-
-              {/* Crossmint ToS consent: required (and recorded) before any order exists. */}
-              {!isDemo && (
-                <label className="mt-4 flex items-start gap-2.5 cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={accepted}
-                    onChange={(e) => setAccepted(e.target.checked)}
-                    className="mt-0.5 h-4 w-4 accent-[#D4785A]"
-                  />
-                  <span className={`text-xs leading-relaxed ${isDark ? "text-white/60" : "text-gray-600"}`}>
-                    I agree to Crossmint&apos;s{" "}
-                    <a href="https://www.crossmint.com/legal/terms-of-service" target="_blank" rel="noopener noreferrer" className={`underline ${strong}`} onClick={(e) => e.stopPropagation()}>
-                      Terms of Service
-                    </a>{" "}
-                    and{" "}
-                    <a href="https://www.crossmint.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer" className={`underline ${strong}`} onClick={(e) => e.stopPropagation()}>
-                      Privacy Policy
-                    </a>
-                  </span>
-                </label>
               )}
 
               {error && (
@@ -499,7 +534,7 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
 
               <button
                 onClick={startCheckout}
-                disabled={isCreating || !wallet?.publicKey || !(Number(amount) > 0) || (!isDemo && (!accepted || !email))}
+                disabled={isCreating || !wallet?.publicKey || !(Number(amount) > 0) || (!isDemo && !email)}
                 className={`mt-4 w-full py-4 rounded-full text-[15px] font-semibold transition-transform active:scale-[0.98] flex items-center justify-center gap-2 disabled:opacity-40 ${
                   isDark ? "bg-[#F2F0EB] text-black" : "bg-black text-white"
                 }`}
@@ -512,6 +547,13 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
                   <>Continue ${Number(amount).toLocaleString("en-US")}</>
                 )}
               </button>
+              {!isDemo && (
+                <p className={`mt-3 text-center text-[11px] ${isDark ? "text-white/35" : "text-black/40"}`}>
+                  By continuing you agree to Crossmint's{" "}
+                  <a href="https://www.crossmint.com/legal/terms-of-service" target="_blank" rel="noopener noreferrer" className="underline">Terms</a> and{" "}
+                  <a href="https://www.crossmint.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer" className="underline">Privacy Policy</a>
+                </p>
+              )}
             </div>
           )}
         </div>

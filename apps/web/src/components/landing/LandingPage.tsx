@@ -13,6 +13,10 @@ import { TrendingList } from "@/components/trending/TrendingList";
 import { PolyxCoinPanel } from "@/components/landing/PolyxCoinPanel";
 import { WalletBalance } from "@/components/landing/WalletBalance";
 import { FeaturedCoin } from "@/components/landing/FeaturedCoin";
+import { OnrampModal } from "@/components/onramp/OnrampModal";
+import { createPortal } from "react-dom";
+
+const CARD_BUY_ON = !!process.env.NEXT_PUBLIC_CROSSMINT_CLIENT_API_KEY;
 import { WalletPanel, Label } from "@/components/landing/WalletPanel";
 import { WatchlistPanel } from "@/components/landing/WatchlistPanel";
 import { PerpsChart } from "@/components/landing/PerpsChart";
@@ -193,6 +197,7 @@ export function LandingPage() {
   const router = useRouter();
   const { wallet, _hasHydrated } = useMobileWalletStore();
   const [isWalletOnboardingOpen, setIsWalletOnboardingOpen] = useState(false);
+  const [buyOpen, setBuyOpen] = useState(false);
   const [tabPick, setTab] = useState<"polyx" | "trending" | "watchlist" | "majors" | "kols">(SHOW_POLYX_TAB ? "polyx" : "trending");
   const wide = useIsWide();
   const sidePanel = wide && !!wallet?.publicKey;
@@ -237,14 +242,25 @@ export function LandingPage() {
           {!sidePanel && wallet?.publicKey && (
             <div className="mb-4 px-1 flex items-center justify-between gap-3">
               <WalletBalance address={wallet.publicKey} isDark={isDark} />
-              <Link
-                href="/wallet?panel=deposit"
-                className={`shrink-0 px-6 py-3 rounded-full text-[15px] font-semibold transition-transform active:scale-95 ${
-                  isDark ? "bg-[#F2F0EB] text-black" : "bg-black text-white"
-                }`}
-              >
-                Deposit
-              </Link>
+              {CARD_BUY_ON ? (
+                <button
+                  onClick={() => setBuyOpen(true)}
+                  className={`shrink-0 px-6 py-3 rounded-full text-[15px] font-semibold transition-transform active:scale-95 ${
+                    isDark ? "bg-[#F2F0EB] text-black" : "bg-black text-white"
+                  }`}
+                >
+                  Deposit
+                </button>
+              ) : (
+                <Link
+                  href="/wallet?panel=deposit"
+                  className={`shrink-0 px-6 py-3 rounded-full text-[15px] font-semibold transition-transform active:scale-95 ${
+                    isDark ? "bg-[#F2F0EB] text-black" : "bg-black text-white"
+                  }`}
+                >
+                  Deposit
+                </Link>
+              )}
             </div>
           )}
           <FeaturedCoin
@@ -361,6 +377,9 @@ export function LandingPage() {
           </div>
         </div>
       </footer>
+
+      {buyOpen && typeof document !== "undefined" &&
+        createPortal(<OnrampModal isOpen onClose={() => setBuyOpen(false)} />, document.body)}
 
       <WalletOnboarding
         isOpen={isWalletOnboardingOpen}
