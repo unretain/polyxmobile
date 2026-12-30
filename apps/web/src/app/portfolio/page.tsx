@@ -34,6 +34,7 @@ import {
   X,
   Download,
   Copy,
+  Check,
   Image as ImageIcon,
   Loader2,
 } from "lucide-react";
@@ -222,6 +223,7 @@ export default function PortfolioPage() {
   const [showShareModal, setShowShareModal] = useState(false);
   const [customBgImage, setCustomBgImage] = useState<string | null>(null);
   const [isGeneratingCard, setIsGeneratingCard] = useState(false);
+  const [cardCopied, setCardCopied] = useState(false);
   const [selectedDayForShare, setSelectedDayForShare] = useState<DailyPnL | null>(null);
   const shareCanvasRef = useRef<HTMLCanvasElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -522,6 +524,16 @@ export default function PortfolioPage() {
     try {
       const blob = await generatePnLCard();
       if (blob) {
+        // Phones (and the iOS app, which can't save a download): the share sheet, with Save Image.
+        const file = new File([blob], `polyx-pnl-${new Date().toISOString().split("T")[0]}.png`, { type: "image/png" });
+        if (typeof navigator.canShare === "function" && navigator.canShare({ files: [file] })) {
+          try {
+            await navigator.share({ files: [file] });
+            return;
+          } catch (e) {
+            if ((e as Error)?.name === "AbortError") return;
+          }
+        }
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
@@ -534,20 +546,39 @@ export default function PortfolioPage() {
     }
   };
 
-  // Copy card to clipboard
-  const handleCopyCard = async () => {
+  // Copy card to clipboard. Safari (and the iOS app) only allow the write while
+  // the tap is still "live", so it starts right away and gets the image as a
+  // promise; drawing the card first and then writing is refused as not from a tap.
+  const handleCopyCard = () => {
     setIsGeneratingCard(true);
-    try {
-      const blob = await generatePnLCard();
-      if (blob) {
-        await navigator.clipboard.write([
-          new ClipboardItem({ "image/png": blob })
-        ]);
+    const png = generatePnLCard().then((b) => {
+      if (!b) throw new Error("Card image failed");
+      return b;
+    });
+    const done = (ok: boolean) => {
+      setIsGeneratingCard(false);
+      if (ok) {
+        setCardCopied(true);
+        setTimeout(() => setCardCopied(false), 1500);
       }
+    };
+    try {
+      navigator.clipboard
+        .write([new ClipboardItem({ "image/png": png })])
+        .then(() => done(true))
+        .catch(async (err) => {
+          // Browsers that want the finished Blob rather than a promise.
+          try {
+            await navigator.clipboard.write([new ClipboardItem({ "image/png": await png })]);
+            done(true);
+          } catch {
+            console.error("Failed to copy:", err);
+            done(false);
+          }
+        });
     } catch (err) {
       console.error("Failed to copy:", err);
-    } finally {
-      setIsGeneratingCard(false);
+      done(false);
     }
   };
 
@@ -907,8 +938,8 @@ export default function PortfolioPage() {
                       isDark ? "bg-white/5 hover:bg-white/10 border border-white/10 text-white" : "bg-gray-100 hover:bg-gray-200 text-gray-900"
                     )}
                   >
-                    <Copy className="h-4 w-4" />
-                    <span className="text-sm font-medium">Copy</span>
+                    {cardCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                    <span className="text-sm font-medium">{cardCopied ? "Copied" : "Copy"}</span>
                   </button>
                   <button
                     onClick={handleDownloadCard}
