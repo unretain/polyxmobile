@@ -129,6 +129,29 @@ export async function createOnrampOrder({
     }
   }
 
+  // Crossmint only delivers to a wallet it doesn't host once that wallet is linked
+  // to a Crossmint user. Link it to the buyer's email (the user is created if new).
+  // No ownership proof: US users never need one; others only past $1,000 in 30
+  // days, and then the order comes back asking for it.
+  try {
+    const link = await fetch(
+      `${CROSSMINT_BASE}/2025-06-09/users/${encodeURIComponent(`email:${email}`)}/linked-wallets/${walletAddress}`,
+      {
+        method: "PUT",
+        headers: { "Content-Type": "application/json", "x-api-key": SERVER_KEY },
+        body: JSON.stringify({ chain: "solana" }),
+      }
+    );
+    if (!link.ok) {
+      const t = await link.text();
+      console.error("[crossmint] wallet link failed:", link.status, t.slice(0, 500));
+      return { ok: false, error: friendlyCreateError(link.status, t) };
+    }
+  } catch (err) {
+    console.error("[crossmint] wallet link error:", err instanceof Error ? err.message : err);
+    return { ok: false, error: "Network error reaching the payment provider. Check your connection and try again." };
+  }
+
   try {
     const body = {
       recipient: { walletAddress },
