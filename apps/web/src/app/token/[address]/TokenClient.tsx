@@ -393,7 +393,7 @@ export default function TokenClient() {
   const kolBuysAll = useKolBuys(!!address);
   const trackedList = useTrackedWallets();
   const kolMarkers = useMemo(() => {
-    const kols = (kolBuysAll[address] || []).map((k) => ({ time: Math.floor(k.at / 1000), name: k.name, avatar: k.avatar, sol: k.sol }));
+    const kols = (kolBuysAll[address] || []).map((k) => ({ time: Math.floor(k.at / 1000), name: k.name, avatar: k.avatar, sol: k.sol, wallet: k.wallet }));
     // Tracked wallets that have a face (emoji or photo) get an avatar bubble with it.
     const faces = new Map(trackedList.filter((w) => w.emoji || w.image).map((w) => [w.address, w]));
     const mine = trades
@@ -408,6 +408,7 @@ export default function TokenClient() {
           sol: Number(t.otherAmount) || 0,
           type: t.type as "buy" | "sell",
           tracked: true,
+          wallet: t.wallet,
         };
       });
     return [...kols, ...mine];
@@ -435,13 +436,13 @@ export default function TokenClient() {
     const trackedSet = new Set(trackedList.filter((w) => !w.emoji && !w.image).map((w) => w.address));
     const tracked = trades
       .filter((t) => t.wallet && t.wallet !== userWallet && trackedSet.has(t.wallet))
-      .map((t) => ({ time: Math.floor(t.timestamp / 1000), type: t.type as "buy" | "sell", sig: t.txHash }));
+      .map((t) => ({ time: Math.floor(t.timestamp / 1000), type: t.type as "buy" | "sell", sig: t.txHash, wallet: t.wallet }));
     // The dev's own buys and sells: DB / DS on the chart.
     const devWallet = (pulseToken as { dev?: string } | null)?.dev;
     const dev = devWallet
       ? trades
           .filter((t) => t.wallet === devWallet)
-          .map((t) => ({ time: Math.floor(t.timestamp / 1000), type: t.type as "buy" | "sell", sig: t.txHash, dev: true }))
+          .map((t) => ({ time: Math.floor(t.timestamp / 1000), type: t.type as "buy" | "sell", sig: t.txHash, dev: true, wallet: devWallet }))
       : [];
     // One fill, one bubble. The same trade arrives from several sources stamped at
     // different times (the local log at browser confirmation, the feed at block
@@ -459,6 +460,8 @@ export default function TokenClient() {
     }).map(({ sig: _sig, ...m }) => m);
   }, [isDemo, demoTrades, address, trades, userWallet, loggedTrades, pulseToken, trackedList]);
   const [tradesLoading, setTradesLoading] = useState(false);
+  // Wallet opened from a chart bubble (DB/DS dev trades, KOLs, tracked wallets).
+  const [chartWallet, setChartWallet] = useState<string | null>(null);
   const [chartType, setChartType] = useState<ChartType>("candle");
   // 2D (klinecharts) or 3D, remembered across coins and visits.
   const [view, setView] = useState<"2d" | "3d">("2d");
@@ -1353,11 +1356,13 @@ export default function TokenClient() {
             supply={chartSupply}
             userTrades={userTradeMarkers}
             kolTrades={kolMarkers}
+            onWalletClick={setChartWallet}
             avgEntry={avgEntry}
             avgExit={avgExit}
           />
           )}
         </div>
+        {chartWallet && <TraderSheet wallet={chartWallet} isDark={isDark} onClose={() => setChartWallet(null)} />}
 
         {/* Timeframes, and the one chart switch: candles or a line */}
         <div className="mt-2 flex items-center gap-1">
