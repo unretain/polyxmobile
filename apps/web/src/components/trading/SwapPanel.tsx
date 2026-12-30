@@ -8,6 +8,9 @@ import { useDemoStore } from "@/stores/demoStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { useToast } from "@/components/ui/Toast";
 import { getSwapQuote, executeSwap, getPriorityFeeSol } from "@/lib/mobileSwap";
+import { feeRate } from "@/lib/platformFee";
+
+const SOL_FEE_MINT = "So11111111111111111111111111111111111111112";
 import { cn } from "@/lib/utils";
 
 /**
@@ -107,7 +110,9 @@ export function SwapPanel() {
         const q = await getSwapQuote(inputToken.mint, outputToken.mint, raw, 100);
         if (seq !== quoteSeq.current) return;
         setQuote({
-          out: Number(q.outAmount) / 10 ** outputToken.decimals,
+          // What actually arrives: the 1% fee comes off whichever side is SOL.
+          out: (Number(q.outAmount) / 10 ** outputToken.decimals) *
+            (inputToken.mint === SOL_FEE_MINT || outputToken.mint === SOL_FEE_MINT ? 1 - feeRate() : 1),
           impact: Number(q.priceImpactPct) || 0,
         });
         setError(null);

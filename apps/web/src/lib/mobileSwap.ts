@@ -14,6 +14,7 @@ import {
   getAccount,
 } from "@solana/spl-token";
 import { deriveKeypairFromMnemonic } from "./mobileWallet";
+import { appendFeeToVersioned, feeLamports, netOfFee } from "./platformFee";
 
 // RPC endpoint, Tatum by default (env-overridable). The API key, if set, is
 // sent as the x-api-key header for the dedicated rate quota.
@@ -120,8 +121,13 @@ export async function executeSwap(
   const { publicKey, secretKey } = deriveKeypairFromMnemonic(mnemonic);
   const keypair = Keypair.fromSecretKey(secretKey);
 
-  // 2. Get quote from Jupiter
-  const quoteUrl = `${JUPITER_API}/quote?inputMint=${inputMint}&outputMint=${outputMint}&amount=${amount}&slippageBps=${slippageBps}`;
+  // 2. Get quote from Jupiter. The 1% platform fee comes off the SOL side: a buy
+  // swaps its SOL net of the fee, a sell pays it from the SOL it receives.
+  const solIn = inputMint === SOL_MINT_STR;
+  const solOut = outputMint === SOL_MINT_STR;
+  const swapAmount = solIn ? netOfFee(BigInt(amount)).toString() : amount;
+  // A few accounts of headroom so the fee transfer still fits in the transaction.
+  const quoteUrl = `${JUPITER_API}/quote?inputMint=${inputMint}&outputMint=${outputMint}&amount=${swapAmount}&slippageBps=${slippageBps}&maxAccounts=54`;
   const quoteResponse = await fetch(quoteUrl);
   if (!quoteResponse.ok) {
     throw new Error("Failed to get quote");
@@ -149,13 +155,18 @@ export async function executeSwap(
 
   const { swapTransaction } = await swapResponse.json();
 
-  // 4. Deserialize and sign transaction
+  // 4. Deserialize, add the platform fee, and sign
+  const connection = getConnection();
   const transactionBuf = Buffer.from(swapTransaction, "base64");
-  const transaction = VersionedTransaction.deserialize(transactionBuf);
+  const fee = solIn
+    ? BigInt(amount) - BigInt(swapAmount)
+    : solOut ? feeLamports(BigInt(quote.outAmount || 0)) : BigInt(0);
+  const transaction = await appendFeeToVersioned(
+    connection, VersionedTransaction.deserialize(transactionBuf), keypair.publicKey, fee
+  );
   transaction.sign([keypair]);
 
   // 5. Send transaction
-  const connection = getConnection();
   const signature = await connection.sendTransaction(transaction, {
     skipPreflight: true,
     maxRetries: 3,
@@ -196,7 +207,19 @@ export async function executeClientPumpSwap(
   const keypair = Keypair.fromSecretKey(secretKey);
 
   const denominatedInSol = isBuy ? "true" : "false";
-  const amountValue = isBuy ? Number(amount) / 1e9 : Number(amount) / 1e6;
+  // 1% platform fee off the SOL side: a buy trades its SOL net of it, a sell pays
+  // it from the SOL the sale is quoted to return.
+  const buyNet = isBuy ? netOfFee(BigInt(amount)) : BigInt(0);
+  const amountValue = isBuy ? Number(buyNet) / 1e9 : Number(amount) / 1e6;
+  let fee = isBuy ? BigInt(amount) - buyNet : BigInt(0);
+  if (!isBuy && feeLamports(LAMPORTS_PER_SOL) > BigInt(0)) {
+    try {
+      const q = await fetch(
+        `/api/trading/pump-quote?inputMint=${tokenMint}&outputMint=${SOL_MINT_STR}&amount=${amount}&slippage=${slippageBps}`
+      );
+      if (q.ok) fee = feeLamports(BigInt((await q.json()).outAmount || 0));
+    } catch { /* no quote: the sale still goes through */ }
+  }
 
   const res = await fetch("https://pumpportal.fun/api/trade-local", {
     method: "POST",
@@ -218,10 +241,10 @@ export async function executeClientPumpSwap(
   }
 
   const data = new Uint8Array(await res.arrayBuffer());
-  const transaction = VersionedTransaction.deserialize(data);
+  const connection = getConnection();
+  const transaction = await appendFeeToVersioned(connection, VersionedTransaction.deserialize(data), keypair.publicKey, fee);
   transaction.sign([keypair]);
 
-  const connection = getConnection();
   const signature = await connection.sendTransaction(transaction, { skipPreflight: true, maxRetries: 3 });
   await confirmByPolling(connection, signature);
 

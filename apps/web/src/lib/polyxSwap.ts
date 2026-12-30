@@ -1,3 +1,4 @@
+import { feeIx, feeLamports, netOfFee } from "./platformFee";
 import {
   Connection,
   Keypair,
@@ -322,8 +323,11 @@ export async function swapWithSol(
     const coinDecimals = coinIsA ? pool.decimalsA : pool.decimalsB;
     const solToToken = direction === "solToToken";
 
+    // 1% platform fee off the SOL side: out of the SOL a buy puts in, or out of the
+    // SOL a sell is quoted to return (added after the swap, below).
+    const grossSol = solToToken ? BigInt(Math.round(amount * 1e9)) : BigInt(0);
     const amountIn = solToToken
-      ? BigInt(Math.round(amount * 1e9))
+      ? netOfFee(grossSol)
       : BigInt(Math.round(amount * 10 ** coinDecimals));
     if (amountIn <= BigInt(0)) throw new Error("Enter an amount.");
 
@@ -348,6 +352,8 @@ export async function swapWithSol(
     const userB = coinIsA ? sol.account : coinAta;
     tx.add(swapIx(c, wallet.publicKey, userA, userB, amountIn, minOut, inputIsA));
     tx.add(sol.post);
+    const fx = feeIx(wallet.publicKey, solToToken ? grossSol - amountIn : feeLamports(quote.amountOut));
+    if (fx) tx.add(fx);
 
     const signature = await sign(connection, tx, [wallet], wallet.publicKey);
     return { signature, explorerUrl: explorer(signature), amountOut: quote.amountOut };

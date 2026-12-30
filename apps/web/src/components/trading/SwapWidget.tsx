@@ -1,5 +1,6 @@
 "use client";
 
+import { feeRate } from "@/lib/platformFee";
 import { useState, useEffect, useCallback, useMemo, useRef } from "react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useDemoStore } from "@/stores/demoStore";
@@ -164,7 +165,17 @@ export function SwapWidget({
   const { showToast } = useToast();
   const [inputAmount, setInputAmount] = useState("");
   const [slippage] = useState(3000); // 30% default slippage for memecoins
-  const [quote, setQuote] = useState<QuoteResponse | null>(null);
+  const [quote, setQuoteRaw] = useState<QuoteResponse | null>(null);
+  // Every route quotes the swap itself; what you receive is 1% less (the platform
+  // fee comes off the SOL side), so the box and the trade log show that.
+  const setQuote = useCallback((q: QuoteResponse | null) => {
+    const k = 1 - feeRate();
+    setQuoteRaw(q && k < 1 ? {
+      ...q,
+      outAmount: String(Math.floor(Number(q.outAmount) * k)),
+      outAmountMin: q.outAmountMin ? String(Math.floor(Number(q.outAmountMin) * k)) : q.outAmountMin,
+    } : q);
+  }, []);
   const [balance, setBalance] = useState<BalanceResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [swapping, setSwapping] = useState(false);
