@@ -53,10 +53,14 @@ export default function RootLayout({
                     if (e.touches && e.touches.length > 1) e.preventDefault();
                   }, { passive: false });
                   // Double-tap zoom, which touch-action alone misses on older iOS.
+                  // Never on controls: cancelling a fast second tap there swallowed
+                  // its click (keypad digits, quick-buy, steppers).
                   var lastTouch = 0;
                   document.addEventListener('touchend', function(e) {
                     var now = Date.now();
-                    if (now - lastTouch <= 300) e.preventDefault();
+                    var t = e.target;
+                    var control = t && t.closest && t.closest('button, a, input, select, textarea, label, [role=button]');
+                    if (!control && now - lastTouch <= 300) e.preventDefault();
                     lastTouch = now;
                   }, { passive: false });
                 } catch (err) {}

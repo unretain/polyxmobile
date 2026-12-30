@@ -81,11 +81,20 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
   useEffect(() => { setApplePay(applePayAvailable()); }, []);
 
   // Number pad: whole dollars, capped at the onramp maximum.
+  // Read and write through a ref: several taps can land before React re-renders,
+  // and building each one from the rendered `amount` dropped digits.
+  const amountRef = useRef(amount);
+  amountRef.current = amount;
   const pressKey = (k: string) => {
     setError("");
-    if (k === "del") { setAmount((a) => (a.length > 1 ? a.slice(0, -1) : "0")); return; }
-    const next = amount === "0" ? k : amount + k;
-    if (Number(next) > MAX_USD) { setShake((n) => n + 1); return; }
+    const cur = amountRef.current;
+    let next: string;
+    if (k === "del") next = cur.length > 1 ? cur.slice(0, -1) : "0";
+    else {
+      next = cur === "0" ? k : cur + k;
+      if (Number(next) > MAX_USD) { setShake((n) => n + 1); return; }
+    }
+    amountRef.current = next;
     setAmount(next);
   };
 
@@ -502,7 +511,10 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
                   k === "" ? <div key={i} /> : (
                     <button
                       key={i}
-                      onClick={() => pressKey(k)}
+                      // Fire on finger-down, like a real keypad: instant, and immune to
+                      // anything that eats a fast second click. onClick stays for keyboards.
+                      onPointerDown={(e) => { if (e.pointerType !== "mouse" || e.button === 0) { e.preventDefault(); pressKey(k); } }}
+                      onClick={(e) => { if (e.detail === 0) pressKey(k); }}
                       aria-label={k === "del" ? "Delete" : k}
                       className={`h-14 flex items-center justify-center text-2xl font-medium rounded-2xl transition-colors active:scale-95 ${strong} ${isDark ? "active:bg-white/[0.06]" : "active:bg-black/[0.05]"}`}
                     >
