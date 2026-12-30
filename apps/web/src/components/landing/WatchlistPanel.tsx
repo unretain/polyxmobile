@@ -97,7 +97,7 @@ export function WatchlistPanel({ isDark, onOpen }: { isDark: boolean; onOpen: (m
 
   return (
     <div className={`flex-1 min-h-0 flex flex-col rounded-2xl border overflow-hidden ${isDark ? "border-white/10 bg-white/[0.04]" : "border-black/10 bg-white"}`}>
-      <div className="trend-list flex-1 min-h-0 overflow-y-auto overscroll-contain p-1.5 space-y-0.5">
+      <div className="trend-list flex-1 min-h-0 overflow-y-auto overscroll-contain p-1.5 pb-[calc(var(--tabbar,0px)_+_0.375rem)] space-y-0.5">
         {mints.length === 0 ? (
           <div className={`h-full min-h-[10rem] flex flex-col items-center justify-center gap-2 ${isDark ? "text-white/30" : "text-black/30"}`}>
             <Star className="h-7 w-7" />
