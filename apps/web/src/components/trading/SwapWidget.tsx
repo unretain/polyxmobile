@@ -13,7 +13,7 @@ import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/utils";
 import { createPortal } from "react-dom";
 import { OnrampModal } from "@/components/onramp/OnrampModal";
-import { nativePaySheet } from "@/lib/polyxPay";
+import { nativePaySheet, iosShellWithoutSheet } from "@/lib/polyxPay";
 import { feel, noteTrade } from "@/lib/feel";
 import { executeSwap as executeClientSwap, executeClientPumpSwap } from "@/lib/mobileSwap";
 import { getCurve, quoteTokensOut, quoteSolOut, curvePriceSol, buyOnCurve, sellOnCurve } from "@/lib/polyxLaunchpad";
@@ -620,7 +620,7 @@ export function SwapWidget({
 
   const actionLabel = () => {
     if (!amountValid) return "Enter Amount";
-    if (cardBuy) return nativePaySheet() ? "Buy with Apple Pay" : "Buy with card";
+    if (cardBuy) return nativePaySheet() || iosShellWithoutSheet() ? "Buy with Apple Pay" : "Buy with card";
     if (insufficient) return isBuy ? "Insufficient SOL" : `Insufficient ${outputSymbol}`;
     if (isBuy) return `Buy ${amountNum} SOL`;
     if (sellMode === "percent" && selectedPercent) return `Sell ${selectedPercent}% ${outputSymbol}`;

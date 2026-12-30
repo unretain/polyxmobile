@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import dynamic from "next/dynamic";
-import { Loader2, X } from "lucide-react";
+import { CheckCircle2, Loader2, X } from "lucide-react";
 
 /**
  * Checkout page for the iOS app's in-app sheet (lib/polyxPay.ts). The sheet's web
@@ -26,6 +26,8 @@ interface Order {
   clientSecret: string;
   email: string;
   dark: boolean;
+  /** Opened in Safari from the app, not in the in-app sheet. */
+  external: boolean;
 }
 
 const finish = (ok: boolean) => window.location.replace(`/pay/done?ok=${ok ? 1 : 0}`);
@@ -43,22 +45,33 @@ export default function PayPage() {
       setError("Checkout link is incomplete. Close and try again.");
       return;
     }
-    setOrder({ orderId, clientSecret, email: p.get("e") || "", dark: p.get("d") !== "0" });
+    setOrder({ orderId, clientSecret, email: p.get("e") || "", dark: p.get("d") !== "0", external: p.get("x") === "1" });
   }, []);
 
   const dark = order?.dark ?? true;
+  const external = order?.external ?? false;
+
+  if (external && paid) {
+    return (
+      <main className="min-h-dvh bg-[#0a0a0a] text-white flex flex-col items-center justify-center gap-4 px-6 text-center">
+        <CheckCircle2 className="h-14 w-14 text-up" />
+        <p className="text-lg font-semibold">Payment received</p>
+        <p className="text-sm text-white/50">Go back to Polyx</p>
+      </main>
+    );
+  }
 
   return (
     <main className={`min-h-dvh ${dark ? "bg-[#0a0a0a] text-white" : "bg-white text-gray-900"}`}>
       <div className="flex items-center justify-between px-4 pt-6 pb-2">
         <h1 className="text-lg font-semibold">Checkout</h1>
-        <button
+        {!external && <button
           onClick={() => finish(paid)}
           aria-label="Close"
           className={`p-1.5 rounded-full ${dark ? "text-white/60 hover:bg-white/10" : "text-gray-500 hover:bg-black/10"}`}
         >
           <X className="h-5 w-5" />
-        </button>
+        </button>}
       </div>
 
       <div className="px-4 pb-8">
@@ -78,7 +91,7 @@ export default function PayPage() {
                   setPaid(true);
                   setError("");
                   // Let the confirmation show for a beat, then hand back to the app.
-                  setTimeout(() => finish(true), 1200);
+                  if (!order.external) setTimeout(() => finish(true), 1200);
                 }
               }}
               onPaymentError={(msg) => setError(msg)}

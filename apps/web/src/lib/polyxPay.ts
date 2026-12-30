@@ -27,17 +27,32 @@ export interface PaySheetOrder {
   isDark: boolean;
 }
 
-/** Open the checkout sheet; resolves when it closes, with whether payment went through. */
-export async function openPaySheet(o: PaySheetOrder): Promise<boolean> {
-  // Order details ride in the fragment, so they never reach a server log.
+/** iOS app builds from before the sheet: Safari is where Apple Pay works for them. */
+export function iosShellWithoutSheet(): boolean {
+  return typeof window !== "undefined" && Capacitor.getPlatform() === "ios" && !Capacitor.isPluginAvailable("PolyxPay");
+}
+
+// Order details ride in the fragment, so they never reach a server log.
+function payUrl(o: PaySheetOrder, external: boolean): string {
   const hash = new URLSearchParams({
     o: o.orderId,
     s: o.clientSecret,
     e: o.receiptEmail,
     d: o.isDark ? "1" : "0",
+    ...(external ? { x: "1" } : {}),
   }).toString();
-  const { completed } = await PolyxPay.open({ url: `${window.location.origin}/pay#${hash}` });
+  return `${window.location.origin}/pay#${hash}`;
+}
+
+/** Open the checkout sheet; resolves when it closes, with whether payment went through. */
+export async function openPaySheet(o: PaySheetOrder): Promise<boolean> {
+  const { completed } = await PolyxPay.open({ url: payUrl(o, false) });
   return completed;
+}
+
+/** Open the checkout in Safari (the app hands window.open to the system). Call from a tap. */
+export function openPayInSafari(o: PaySheetOrder): void {
+  window.open(payUrl(o, true), "_blank");
 }
 
 export function closePaySheet(): Promise<void> {

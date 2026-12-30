@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { useDemoStore } from "@/stores/demoStore";
 import { demoSolUsd } from "@/lib/demoCoin";
 import { feeRate } from "@/lib/platformFee";
-import { nativePaySheet, openPaySheet } from "@/lib/polyxPay";
+import { nativePaySheet, openPaySheet, iosShellWithoutSheet, openPayInSafari } from "@/lib/polyxPay";
 
 const CLIENT_API_KEY = process.env.NEXT_PUBLIC_CROSSMINT_CLIENT_API_KEY || "";
 const STAGING = CLIENT_API_KEY.startsWith("ck_staging");
@@ -74,6 +74,8 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
   const effectiveAmount = customAmount || amount;
   const outLabel = targetSymbol || "SOL";
   const native = nativePaySheet();
+  // Older iOS builds: checkout in Safari, since Apple Pay is off inside the app.
+  const safari = !native && iosShellWithoutSheet();
 
   // Receipt email pre-fills from the verified sign-up email (editable).
   useEffect(() => {
@@ -92,7 +94,7 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
   // in-app sheet can't, so on iOS this poll is what notices the payment.
   useEffect(() => {
     if (!order || step !== "checkout") return;
-    if (!native && phase === "payment") return;
+    if (!native && !safari && phase === "payment") return;
     if (pollRef.current) clearInterval(pollRef.current);
     pollRef.current = setInterval(async () => {
       const s = await getOnrampOrderStatus(order.orderId);
@@ -103,7 +105,7 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
     return () => {
       if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
     };
-  }, [order, phase, step, native]);
+  }, [order, phase, step, native, safari]);
 
   // Paid: swap the USDC as soon as it lands.
   useEffect(() => {
@@ -356,9 +358,13 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
                 <div className="text-sm text-down bg-down/10 border border-down/20 rounded-xl px-3 py-2">{error}</div>
               )}
 
-              {native ? (
+              {native || safari ? (
                 <button
-                  onClick={() => openSheet(order)}
+                  onClick={() =>
+                    safari
+                      ? openPayInSafari({ orderId: order.orderId, clientSecret: order.clientSecret, receiptEmail: email, isDark })
+                      : openSheet(order)
+                  }
                   disabled={sheetOpen}
                   className="w-full py-3 text-sm font-semibold rounded-xl flex items-center justify-center gap-2 bg-[#D4785A] text-white hover:bg-[#DE8A6E] disabled:opacity-50"
                 >
