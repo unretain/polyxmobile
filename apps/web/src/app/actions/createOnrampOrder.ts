@@ -144,7 +144,9 @@ export async function createOnrampOrder({
         body: JSON.stringify({ chain: "solana" }),
       }
     );
-    if (!link.ok) {
+    // 409 = the wallet is already linked (often to the user Crossmint's own
+    // verification created on an earlier attempt). Linked is all the order needs.
+    if (!link.ok && link.status !== 409) {
       const t = await link.text();
       console.error("[crossmint] wallet link failed:", link.status, t.slice(0, 500));
       return { ok: false, error: friendlyCreateError(link.status, t) };
