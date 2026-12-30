@@ -44,15 +44,9 @@ export function WalletPanel({ address, isDark, children }: { address: string; is
   const view = useWalletValue(address);
   const [depositOpen, setDepositOpen] = useState(false);
   const [buyOpen, setBuyOpen] = useState(false);
-  const [canBuy, setCanBuy] = useState(false);
+  // Buy runs on Crossmint; it's offered wherever its client key is configured.
+  const canBuy = !!process.env.NEXT_PUBLIC_CROSSMINT_CLIENT_API_KEY;
   const [copied, setCopied] = useState(false);
-
-  useEffect(() => {
-    fetch("/api/onramp/moonpay")
-      .then((r) => (r.ok ? r.json() : null))
-      .then((j) => setCanBuy(!!j?.enabled))
-      .catch(() => {});
-  }, []);
 
   const card = `rounded-2xl border ${isDark ? "border-white/10 bg-white/[0.04]" : "border-black/10 bg-white"}`;
   const muted = isDark ? "text-white/40" : "text-black/40";
