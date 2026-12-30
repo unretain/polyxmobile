@@ -228,7 +228,7 @@ export function LandingPage() {
       <MobileHeader />
 
       {/* One screen tall: the active panel stretches down to the footer. */}
-      <main className="relative z-10 flex-1 min-h-0 overflow-y-auto flex flex-col pt-[calc(var(--sat)_+_5rem)] md:pt-[calc(var(--sat)_+_6rem)] pb-4 px-4 md:px-8" style={wallet?.publicKey ? { paddingBottom: "calc(var(--sab) + 12px)" } : undefined}>
+      <main className="relative flex-1 min-h-0 overflow-y-auto flex flex-col pt-[calc(var(--sat)_+_5rem)] md:pt-[calc(var(--sat)_+_6rem)] pb-4 px-4 md:px-8" style={wallet?.publicKey ? { paddingBottom: "calc(var(--sab) + 12px)" } : undefined}>
         <div className={`${sidePanel ? "max-w-6xl gap-4 flex-row" : "max-w-3xl flex-col"} w-full mx-auto flex-1 min-h-0 flex`}>
         <section className="flex-1 min-w-0 min-h-0 flex flex-col">
           {/* Balance + Deposit on top, tabs under them. Without a wallet (or with the

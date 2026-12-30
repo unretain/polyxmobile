@@ -29,7 +29,7 @@ export function AppShell({ children, guard = true }: AppShellProps) {
       <MobileHeader />
       <WalletTradeToasts />
       <main
-        className="relative z-10 flex-1 overflow-auto px-4 sm:px-6"
+        className="relative flex-1 overflow-auto px-4 sm:px-6"
         // Full-screen in the app: the header clears the notch, so content starts below both.
         style={{ paddingTop: "calc(var(--sat) + 5rem)", paddingBottom: wallet ? TAB_BAR_SPACE : "max(var(--sab), 24px)" }}
       >

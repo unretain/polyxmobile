@@ -1,35 +1,45 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
-import {
-  X,
-  CreditCard,
-  DollarSign,
-  Loader2,
-  CheckCircle2,
-  ExternalLink,
-} from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import dynamic from "next/dynamic";
+import { X, CreditCard, DollarSign, Loader2, CheckCircle2, ExternalLink } from "lucide-react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
+import {
+  createOnrampOrder,
+  getOnrampOrderStatus,
+  type OnrampQuote,
+} from "@/app/actions/createOnrampOrder";
 import { shortenAddress } from "@/lib/wallet";
 import { cn } from "@/lib/utils";
 import { useDemoStore } from "@/stores/demoStore";
 import { demoSolUsd } from "@/lib/demoCoin";
 import { USDC_MINT } from "@/lib/jupiter";
 
-const PRESETS = ["25", "50", "100", "250"];
-const TX_KEY = "polyx-onramp-tx";
+const CLIENT_API_KEY = process.env.NEXT_PUBLIC_CROSSMINT_CLIENT_API_KEY || "";
+const STAGING = CLIENT_API_KEY.startsWith("ck_staging");
 
-type Step = "form" | "waiting" | "success";
+// Crossmint's components touch browser APIs, so client-side only.
+const CrossmintCheckout = dynamic(() => import("./CrossmintCheckoutWrapper"), {
+  ssr: false,
+  loading: () => (
+    <div className="flex items-center justify-center h-[360px]">
+      <Loader2 className="h-8 w-8 animate-spin text-[#D4785A]" />
+    </div>
+  ),
+});
+
+const PRESETS = ["25", "50", "100", "250"];
+
+type Step = "form" | "checkout" | "success";
 
 interface OnrampModalProps {
   isOpen: boolean;
   onClose: () => void;
-  /** Set when the user just came back from MoonPay's redirect. */
-  returnTransactionId?: string | null;
 }
 
-export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModalProps) {
+/** Buy USDC with a card, Apple Pay or Google Pay through Crossmint's embedded checkout. */
+export function OnrampModal({ isOpen, onClose }: OnrampModalProps) {
   const { isDark } = useThemeStore();
   const { wallet } = useMobileWalletStore();
 
@@ -37,12 +47,12 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
   const [email, setEmail] = useState("");
   const [amount, setAmount] = useState("50");
   const [customAmount, setCustomAmount] = useState("");
+  const [accepted, setAccepted] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState("");
-  const [sandbox, setSandbox] = useState(false);
+  const [order, setOrder] = useState<{ orderId: string; clientSecret: string; quote: OnrampQuote } | null>(null);
+  const [phase, setPhase] = useState("payment");
   const [txId, setTxId] = useState<string | null>(null);
-  const [status, setStatus] = useState<string | null>(null);
-  const [chainTx, setChainTx] = useState<string | null>(null);
   const [delivered, setDelivered] = useState<number | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -58,44 +68,24 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
 
-  const poll = useCallback(async (id: string) => {
-    try {
-      const r = await fetch(`/api/onramp/moonpay/status?id=${encodeURIComponent(id)}`, {
-        cache: "no-store",
-      });
-      const s = await r.json();
-      if (!s?.ok) return;
-      setStatus(s.status);
-      if (s.cryptoTransactionId) setChainTx(s.cryptoTransactionId);
-      if (typeof s.quoteCurrencyAmount === "number") setDelivered(s.quoteCurrencyAmount);
-      if (s.status === "completed") {
-        setStep("success");
-        if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
-        try { localStorage.removeItem(TX_KEY); } catch {}
-      }
-      if (s.status === "failed") {
-        setError(s.failureReason || "That payment did not go through. Try again or use a different card.");
-        if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
-      }
-    } catch { /* keep polling */ }
-  }, []);
-
-  // Coming back from MoonPay: pick the transaction back up and watch it.
+  // Once paid, confirm delivery server-side so the success screen can link the
+  // Solana transaction that delivered the USDC.
   useEffect(() => {
-    if (!isOpen) return;
-    const id = returnTransactionId || (() => {
-      try { return localStorage.getItem(TX_KEY); } catch { return null; }
-    })();
-    if (!id) return;
-    setTxId(id);
-    setStep("waiting");
-    poll(id);
+    if (!order || (phase !== "delivery" && phase !== "completed")) return;
+    if (phase === "completed") setStep("success");
     if (pollRef.current) clearInterval(pollRef.current);
-    pollRef.current = setInterval(() => poll(id), 5000);
+    pollRef.current = setInterval(async () => {
+      const s = await getOnrampOrderStatus(order.orderId);
+      if (s.txId) setTxId(s.txId);
+      if (s.phase === "completed") {
+        setStep("success");
+        if (s.txId && pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+      }
+    }, 4000);
     return () => {
       if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
     };
-  }, [isOpen, returnTransactionId, poll]);
+  }, [order, phase]);
 
   if (!isOpen) return null;
 
@@ -115,36 +105,32 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
       const solUsd = await demoSolUsd();
       demo.paperDeposit(USDC_MINT, "USDC", usd, solUsd > 0 ? usd / solUsd : 0);
       setDelivered(usd);
-      setChainTx(null);
+      setTxId(null);
       setStep("success");
       setIsCreating(false);
+      return;
+    }
+    if (!accepted) {
+      setError("Accept Crossmint's Terms of Service to continue.");
       return;
     }
 
     setIsCreating(true);
     setError("");
     try {
-      const r = await fetch("/api/onramp/moonpay", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          walletAddress: wallet.publicKey,
-          amount: Number(effectiveAmount),
-          email: email.trim() || undefined,
-        }),
+      const result = await createOnrampOrder({
+        walletAddress: wallet.publicKey,
+        receiptEmail: email,
+        amount: effectiveAmount,
+        acceptedTerms: accepted,
       });
-      const j = await r.json();
-      if (!r.ok || !j.url) throw new Error(j.error || "Could not start checkout.");
-
-      setTxId(j.externalTransactionId);
-      setSandbox(!!j.sandbox);
-      try { localStorage.setItem(TX_KEY, j.externalTransactionId); } catch {}
-
-      // A new tab, not an iframe: MoonPay cannot offer Apple Pay or Google Pay
-      // inside an embedded frame, and in the iOS app this hands off to the
-      // system browser where those wallets work.
-      window.open(j.url, "_blank", "noopener,noreferrer");
-      setStep("waiting");
+      if (!result.ok) {
+        setError(result.error);
+      } else {
+        setOrder(result);
+        setPhase("payment");
+        setStep("checkout");
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "Could not start checkout.");
     } finally {
@@ -155,29 +141,23 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
   const handleClose = () => {
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
     setStep("form");
+    setOrder(null);
     setError("");
+    setPhase("payment");
     setTxId(null);
-    setStatus(null);
-    setChainTx(null);
     setDelivered(null);
     onClose();
   };
 
-  const label = `text-xs uppercase tracking-wide ${isDark ? "text-white/40" : "text-gray-500"}`;
+  const label = `text-xs font-medium ${isDark ? "text-white/50" : "text-gray-500"}`;
   const inputCls = cn(
     "mt-1 w-full px-3 py-2.5 text-sm rounded-xl border outline-none transition-colors focus:border-[#D4785A]/60",
     isDark
       ? "bg-white/5 border-white/10 text-white placeholder-white/30"
       : "bg-white border-gray-200 text-gray-900 placeholder-gray-400"
   );
-
-  const statusLine =
-    status === "completed" ? "Delivered"
-    : status === "pending" ? "Payment received, delivering your USDC"
-    : status === "waitingAuthorization" ? "Waiting on your bank to authorize"
-    : status === "waitingPayment" ? "Waiting for payment"
-    : status === "failed" ? "Payment failed"
-    : "Waiting for payment";
+  const muted = isDark ? "text-white/50" : "text-gray-500";
+  const isDemo = useDemoStore.getState().isDemo;
 
   return (
     <div className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center sm:p-4">
@@ -200,12 +180,10 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
         >
           <div className="flex items-center gap-2">
             <CreditCard className="h-5 w-5 text-[#D4785A]" />
-            <h2 className={`text-lg font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>
-              Buy USDC
-            </h2>
-            {sandbox && (
-              <span className="px-1.5 py-0.5 rounded-full text-[9px] font-semibold uppercase tracking-wide text-[#D4785A] bg-[#D4785A]/10">
-                test mode
+            <h2 className={`text-lg font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>Buy USDC</h2>
+            {STAGING && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium text-[#D4785A] bg-[#D4785A]/10">
+                Test mode
               </span>
             )}
           </div>
@@ -224,17 +202,17 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
             <div className="py-8 text-center space-y-4">
               <CheckCircle2 className="h-14 w-14 mx-auto text-up" />
               <div>
-                <p className={`text-lg font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>
-                  Purchase complete
-                </p>
-                <p className={`mt-1 text-sm ${isDark ? "text-white/50" : "text-gray-500"}`}>
-                  {delivered ? `${delivered} USDC` : "Your USDC"} landed in{" "}
-                  <span className="font-mono">{shortenAddress(wallet?.publicKey || "", 4)}</span>
+                <p className={`text-lg font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>Purchase complete</p>
+                <p className={`mt-1 text-sm ${muted}`}>
+                  {order
+                    ? `${order.quote.receiveAmount ? `${order.quote.receiveAmount} ` : ""}USDC`
+                    : delivered ? `${delivered} USDC` : "USDC"}{" "}
+                  sent to <span className="font-mono">{shortenAddress(wallet?.publicKey || "", 4)}</span>
                 </p>
               </div>
-              {chainTx && (
+              {txId && (
                 <a
-                  href={`https://solscan.io/tx/${chainTx}`}
+                  href={`https://solscan.io/tx/${txId}`}
                   target="_blank"
                   rel="noopener noreferrer"
                   className="inline-flex items-center gap-1.5 text-sm text-[#D4785A] hover:underline"
@@ -249,67 +227,67 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
                 Done
               </button>
             </div>
-          ) : step === "waiting" ? (
-            <div className="py-6 space-y-4 text-center">
-              <Loader2 className="h-10 w-10 mx-auto animate-spin text-[#D4785A]" />
-              <div>
-                <p className={`font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>
-                  {statusLine}
-                </p>
+          ) : step === "checkout" && order ? (
+            <div className="space-y-3">
+              {/* The total, fees itemized, before paying (Crossmint checklist). */}
+              <div className={cn("rounded-xl border px-3 py-2.5 text-sm space-y-1", isDark ? "border-white/10 bg-white/5" : "border-gray-200 bg-gray-50")}>
+                <div className="flex justify-between">
+                  <span className={muted}>You get</span>
+                  <span className={isDark ? "text-white" : "text-gray-900"}>
+                    {order.quote.receiveAmount ? `~${order.quote.receiveAmount} ` : ""}USDC
+                  </span>
+                </div>
+                {order.quote.fees.map((f) => (
+                  <div key={f.label} className="flex justify-between">
+                    <span className={muted}>{f.label}</span>
+                    <span className={isDark ? "text-white/80" : "text-gray-700"}>
+                      ${f.amount}{f.currency !== "USD" ? ` ${f.currency}` : ""}
+                    </span>
+                  </div>
+                ))}
+                <div className={`flex justify-between pt-1 border-t font-semibold ${isDark ? "border-white/10 text-white" : "border-gray-200 text-gray-900"}`}>
+                  <span>Total</span>
+                  <span>${order.quote.totalUsd}</span>
+                </div>
+              </div>
+
+              <div className={`flex items-center gap-2 text-xs ${muted}`}>
+                <span className={`h-1.5 w-1.5 rounded-full ${phase === "delivery" ? "bg-[#D4785A] animate-pulse" : "bg-up"}`} />
+                {phase === "delivery" ? "Payment received, sending USDC" : "Awaiting payment"}
               </div>
 
               {error && (
-                <div className="text-sm text-down bg-down/10 border border-down/20 rounded-xl px-3 py-2 text-left">
-                  {error}
-                </div>
+                <div className="text-sm text-down bg-down/10 border border-down/20 rounded-xl px-3 py-2">{error}</div>
               )}
 
-              <div className="flex gap-2">
-                <button
-                  onClick={() => { setStep("form"); setError(""); }}
-                  className={cn(
-                    "flex-1 py-3 rounded-xl border text-sm transition-colors",
-                    isDark ? "border-white/10 text-white/60 hover:bg-white/5" : "border-gray-200 text-gray-600 hover:bg-gray-50"
-                  )}
-                >
-                  Start over
-                </button>
-                <button
-                  onClick={handleClose}
-                  className="flex-1 py-3 rounded-xl text-sm font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors"
-                >
-                  Close
-                </button>
+              <div className="min-h-[360px]">
+                <CrossmintCheckout
+                  apiKey={CLIENT_API_KEY}
+                  orderId={order.orderId}
+                  clientSecret={order.clientSecret}
+                  receiptEmail={email}
+                  isDark={isDark}
+                  onPhase={(p) => {
+                    setPhase(p);
+                    if (p === "completed") setStep("success");
+                    if (p === "delivery" || p === "completed") setError("");
+                  }}
+                  onPaymentError={(msg) => setError(msg)}
+                />
               </div>
-              {txId && (
-                <p className={`text-[11px] font-mono ${isDark ? "text-white/25" : "text-gray-400"}`}>
-                  {txId.slice(0, 18)}
-                </p>
-              )}
             </div>
           ) : (
             <div className="space-y-4">
               <div>
-                <label className={label}>Receiving Wallet</label>
-                <div
-                  className={cn(
-                    "mt-1 px-3 py-2.5 text-sm font-mono truncate rounded-xl border",
-                    isDark ? "bg-white/5 border-white/10 text-white/60" : "bg-gray-50 border-gray-200 text-gray-600"
-                  )}
-                >
+                <label className={label}>Receiving wallet</label>
+                <div className={cn("mt-1 px-3 py-2.5 text-sm font-mono truncate rounded-xl border", isDark ? "bg-white/5 border-white/10 text-white/60" : "bg-gray-50 border-gray-200 text-gray-600")}>
                   {wallet?.publicKey || "No wallet"}
                 </div>
               </div>
 
               <div>
-                <label className={label}>Receipt Email</label>
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="your@email.com"
-                  className={inputCls}
-                />
+                <label className={label}>Receipt email</label>
+                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="your@email.com" className={inputCls} />
               </div>
 
               <div>
@@ -323,9 +301,7 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
                         "py-2 text-sm font-medium rounded-xl border transition-colors",
                         amount === preset && !customAmount
                           ? "border-[#D4785A] bg-[#D4785A]/15 text-[#D4785A]"
-                          : isDark
-                          ? "border-white/10 text-white/60 hover:border-white/20"
-                          : "border-gray-200 text-gray-600 hover:border-gray-300"
+                          : isDark ? "border-white/10 text-white/60 hover:border-white/20" : "border-gray-200 text-gray-600 hover:border-gray-300"
                       )}
                     >
                       ${preset}
@@ -339,38 +315,48 @@ export function OnrampModal({ isOpen, onClose, returnTransactionId }: OnrampModa
                     value={customAmount}
                     onChange={(e) => setCustomAmount(e.target.value)}
                     placeholder="Custom amount"
-                    min="20"
-                    max="10000"
+                    min="1"
+                    max="5000"
                     className={cn(inputCls, "pl-8 mt-0")}
                   />
                 </div>
               </div>
 
+              {/* Crossmint ToS consent: required (and recorded) before any order exists. */}
+              {!isDemo && (
+                <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={accepted}
+                    onChange={(e) => setAccepted(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#D4785A]"
+                  />
+                  <span className={`text-xs leading-relaxed ${isDark ? "text-white/60" : "text-gray-600"}`}>
+                    I agree to Crossmint&apos;s{" "}
+                    <a href="https://www.crossmint.com/legal/terms-of-service" target="_blank" rel="noopener noreferrer" className="text-[#D4785A] underline" onClick={(e) => e.stopPropagation()}>
+                      Terms of Service
+                    </a>{" "}
+                    and{" "}
+                    <a href="https://www.crossmint.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-[#D4785A] underline" onClick={(e) => e.stopPropagation()}>
+                      Privacy Policy
+                    </a>
+                  </span>
+                </label>
+              )}
+
               {error && (
-                <div className="text-sm text-down bg-down/10 border border-down/20 rounded-xl px-3 py-2">
-                  {error}
-                </div>
+                <div className="text-sm text-down bg-down/10 border border-down/20 rounded-xl px-3 py-2">{error}</div>
               )}
 
               <button
                 onClick={startCheckout}
-                disabled={isCreating || !wallet?.publicKey || !effectiveAmount}
-                className={cn(
-                  "w-full py-3 text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2",
-                  "bg-[#D4785A] text-white hover:bg-[#DE8A6E]",
-                  "disabled:opacity-50 disabled:cursor-not-allowed"
-                )}
+                disabled={isCreating || !wallet?.publicKey || !effectiveAmount || (!isDemo && (!accepted || !email))}
+                className="w-full py-3 text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 bg-[#D4785A] text-white hover:bg-[#DE8A6E] disabled:opacity-50 disabled:cursor-not-allowed"
               >
                 {isCreating ? (
-                  <>
-                    <Loader2 className="h-4 w-4 animate-spin" />
-                    Opening checkout
-                  </>
+                  <><Loader2 className="h-4 w-4 animate-spin" />Starting checkout</>
                 ) : (
-                  <>
-                    <CreditCard className="h-4 w-4" />
-                    Continue  ${effectiveAmount || "0"}
-                  </>
+                  <><CreditCard className="h-4 w-4" />Continue ${effectiveAmount || "0"}</>
                 )}
               </button>
             </div>
