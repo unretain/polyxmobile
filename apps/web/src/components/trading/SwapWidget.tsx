@@ -11,6 +11,9 @@ import { Loader2, RefreshCw, RotateCcw, Pencil, X } from "lucide-react";
 import { useThemeStore } from "@/stores/themeStore";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/utils";
+import { createPortal } from "react-dom";
+import { OnrampModal } from "@/components/onramp/OnrampModal";
+import { nativePaySheet } from "@/lib/polyxPay";
 import { feel, noteTrade } from "@/lib/feel";
 import { executeSwap as executeClientSwap, executeClientPumpSwap } from "@/lib/mobileSwap";
 import { getCurve, quoteTokensOut, quoteSolOut, curvePriceSol, buyOnCurve, sellOnCurve } from "@/lib/polyxLaunchpad";
@@ -115,6 +118,8 @@ interface TokenStats {
   };
 
 // Sound effects for trades
+const CARD_BUY_ON = !!process.env.NEXT_PUBLIC_CROSSMINT_CLIENT_API_KEY;
+
 const playTradeSound = (isBuy: boolean) => {
   try {
     const audioContext = new (window.AudioContext || (window as any).webkitAudioContext)();
@@ -411,6 +416,17 @@ export function SwapWidget({
   const insufficient =
     !!balance && amountValid && needed > getInputBalance() + 1e-9;
 
+  // Out of SOL on a buy: pay with Apple Pay / card instead (lands as this coin).
+  const [cardOpen, setCardOpen] = useState(false);
+  const cardBuy = isBuy && insufficient && CARD_BUY_ON && !isPolyx && !!outputMint && !useDemoStore.getState().isDemo;
+  const cardModal = cardOpen && typeof document !== "undefined"
+    ? createPortal(
+        <OnrampModal isOpen onClose={() => setCardOpen(false)} targetMint={outputMint} targetSymbol={outputSymbol} />,
+        document.body
+      )
+    : null;
+  const onAction = () => (cardBuy ? setCardOpen(true) : handleSwap());
+
   const handleSwap = async () => {
     if (!amountValid || !inputMint || !outputMint) return;
     if (inputMint === outputMint) return; // nothing to swap
@@ -604,6 +620,7 @@ export function SwapWidget({
 
   const actionLabel = () => {
     if (!amountValid) return "Enter Amount";
+    if (cardBuy) return nativePaySheet() ? "Buy with Apple Pay" : "Buy with card";
     if (insufficient) return isBuy ? "Insufficient SOL" : `Insufficient ${outputSymbol}`;
     if (isBuy) return `Buy ${amountNum} SOL`;
     if (sellMode === "percent" && selectedPercent) return `Sell ${selectedPercent}% ${outputSymbol}`;
@@ -659,6 +676,7 @@ export function SwapWidget({
         "rounded-2xl border p-3",
         isDark ? "bg-[#0d0d0d] border-white/10" : "bg-white border-gray-200"
       )}>
+        {cardModal}
         {/* Buy/Sell toggle */}
         <div className={cn("flex gap-1 mb-3 p-0.5 rounded-full", isDark ? "bg-black/40" : "bg-gray-100")}>
           <button
@@ -858,11 +876,11 @@ export function SwapWidget({
             quote, because execution doesn't use one (see estimateFill). */}
         {amountValid && (
           <button
-            onClick={handleSwap}
-            disabled={swapping || insufficient}
+            onClick={onAction}
+            disabled={swapping || (insufficient && !cardBuy)}
             className={cn(
               "w-full mt-3 py-2.5 rounded-full text-xs font-medium transition-colors",
-              swapping || insufficient
+              swapping || (insufficient && !cardBuy)
                 ? isDark ? "bg-white/5 text-white/30" : "bg-gray-100 text-gray-400"
                 : isBuy
                 ? "bg-[#7FD39B] text-black hover:bg-[#00dd8a]"
@@ -928,6 +946,7 @@ export function SwapWidget({
       "rounded-2xl border overflow-hidden",
       isDark ? "bg-[#0d0d0d] border-white/10" : "bg-white border-gray-200"
     )}>
+      {cardModal}
       {/* Tabs */}
       <div className={cn("flex border-b", isDark ? "border-white/10" : "border-gray-200")}>
         <button
@@ -1274,11 +1293,11 @@ export function SwapWidget({
 
         {/* Action Button */}
         <button
-          onClick={handleSwap}
-          disabled={!amountValid || swapping || insufficient}
+          onClick={onAction}
+          disabled={!amountValid || swapping || (insufficient && !cardBuy)}
           className={cn(
             "w-full py-3 rounded-xl text-sm font-medium transition-colors",
-            !amountValid || swapping || insufficient
+            !amountValid || swapping || (insufficient && !cardBuy)
               ? isDark ? "bg-white/5 text-white/30 cursor-not-allowed" : "bg-gray-100 text-gray-400 cursor-not-allowed"
               : isBuy
               ? "bg-[#7FD39B] text-black hover:bg-[#00dd8a]"
