@@ -944,7 +944,7 @@ export default function PortfolioPage() {
                   <button
                     onClick={handleDownloadCard}
                     disabled={isGeneratingCard}
-                    className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#D4785A] hover:bg-[#ff5a35] text-white transition-colors disabled:opacity-50"
+                    className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#D4785A] hover:bg-[#DE8A6E] text-white transition-colors disabled:opacity-50"
                   >
                     {isGeneratingCard ? (
                       <Loader2 className="h-4 w-4 animate-spin" />
@@ -1358,7 +1358,7 @@ function LaunchedRow({ coin, isDark }: { coin: LaunchedCoin; isDark: boolean }) 
               className={cn(
                 "px-1.5 py-0.5 rounded text-[10px] font-medium flex-shrink-0",
                 coin.graduated
-                  ? "bg-[#D4785A]/15 text-[#D4785A]"
+                  ? "bg-[#D4785A] text-white"
                   : isDark ? "bg-white/10 text-white/60" : "bg-black/5 text-gray-500"
               )}
             >

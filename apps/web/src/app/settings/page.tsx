@@ -181,7 +181,7 @@ export default function SettingsPage() {
                 onClick={() => { setTip(v); setPriorityFeeSol(v); }}
                 className={`px-2.5 py-1 rounded-full text-xs border transition-colors ${
                   tip === v
-                    ? "border-[#D4785A]/40 text-[#D4785A] bg-[#D4785A]/10"
+                    ? "border-[#D4785A] text-white bg-[#D4785A]"
                     : isDark ? "border-white/10 text-white/40" : "border-black/10 text-black/40"
                 }`}
               >

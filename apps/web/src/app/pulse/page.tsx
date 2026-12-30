@@ -148,7 +148,7 @@ function TokenRow({ token, showProgress = false, isDark, buyAmount = 0, kols }: 
           {tax && (
             <span
               title={polyxTaxTitle(tax)}
-              className="shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold tabular-nums text-[#D4785A] bg-[#D4785A]/10"
+              className="shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold tabular-nums text-white bg-[#D4785A]"
             >
               {bpsPct(tax.totalBps)} tax
             </span>
@@ -206,7 +206,7 @@ function TokenRow({ token, showProgress = false, isDark, buyAmount = 0, kols }: 
             "flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-mono border transition-colors",
             buyState === "ok" ? "border-up/40 text-up"
               : buyState === "err" ? "border-down/40 text-down"
-              : "border-[#D4785A]/25 text-[#D4785A] hover:bg-[#D4785A]/10"
+              : "border-[#D4785A] bg-[#D4785A] text-white hover:bg-[#DE8A6E]"
           )}
         >
           {buying
@@ -535,7 +535,7 @@ export default function PulsePage() {
               onClick={() => setSourceFilter(s)}
               className={`px-2.5 py-1.5 rounded-[10px] text-xs font-medium transition-colors ${
                 sourceFilter === s
-                  ? 'bg-[#D4785A]/15 text-[#D4785A]'
+                  ? 'bg-[#D4785A] text-white'
                   : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
               }`}
             >
@@ -559,7 +559,7 @@ export default function PulsePage() {
           <SlidersHorizontal className="h-4 w-4" />
           <span className="hidden md:inline">Filters</span>
           {filterCount > 0 && (
-            <span className="px-1.5 rounded-full text-[10px] font-mono bg-[#D4785A]/10 text-[#D4785A]">{filterCount}</span>
+            <span className="px-1.5 rounded-full text-[10px] font-mono bg-[#D4785A] text-white">{filterCount}</span>
           )}
         </button>
 
@@ -862,7 +862,7 @@ export default function PulsePage() {
                           )}
                           <button
                             onClick={() => goToToken(searchValue.trim())}
-                            className="px-4 py-2 rounded-xl border border-[#D4785A]/40 text-[#D4785A] text-sm hover:bg-[#D4785A]/10 transition-colors"
+                            className="px-4 py-2 rounded-xl border border-[#D4785A] bg-[#D4785A] text-white text-sm hover:bg-[#DE8A6E] transition-colors"
                           >
                             Go to {shortenAddress(searchValue.trim())} anyway →
                           </button>

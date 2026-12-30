@@ -272,7 +272,7 @@ export function LandingPage() {
                   onClick={() => setTab(t)}
                   className={`${wallet?.publicKey && !sidePanel ? "flex-1 flex justify-center" : ""} px-3 py-1.5 rounded-[10px] text-xs font-medium transition-colors ${
                     tab === t
-                      ? 'bg-[#D4785A]/15 text-[#D4785A]'
+                      ? 'bg-[#D4785A] text-white'
                       : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
                   }`}
                 >

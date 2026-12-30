@@ -51,7 +51,7 @@ export function PerpsChart({ market, isDark }: { market: PerpMarket | null; isDa
           <div className="flex items-center gap-2">
             <span className="text-sm font-semibold">{coin ? `${coin}-USD` : ""}</span>
             {market && (
-              <span className="px-1.5 py-px rounded-full text-[10px] font-semibold text-[#D4785A] bg-[#D4785A]/10">
+              <span className="px-1.5 py-px rounded-full text-[10px] font-semibold text-white bg-[#D4785A]">
                 {market.maxLeverage}x
               </span>
             )}
@@ -71,7 +71,7 @@ export function PerpsChart({ market, isDark }: { market: PerpMarket | null; isDa
               key={iv}
               onClick={() => setIntervalId(iv)}
               className={`px-2 py-1 rounded-md text-[11px] font-medium transition-colors ${
-                interval === iv ? "bg-[#D4785A]/15 text-[#D4785A]" : isDark ? "text-white/50 hover:text-white/80" : "text-black/50 hover:text-black/80"
+                interval === iv ? "bg-[#D4785A] text-white" : isDark ? "text-white/50 hover:text-white/80" : "text-black/50 hover:text-black/80"
               }`}
             >
               {iv}

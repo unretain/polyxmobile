@@ -645,7 +645,7 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
                         setImportError("");
                       }}
                       className={`px-4 py-1.5 rounded-[10px] text-xs font-medium transition-colors ${
-                        importCount === n ? "bg-[#D4785A]/15 text-[#D4785A]" : "text-white/50 hover:text-white/80"
+                        importCount === n ? "bg-[#D4785A] text-white" : "text-white/50 hover:text-white/80"
                       }`}
                     >
                       {n} words

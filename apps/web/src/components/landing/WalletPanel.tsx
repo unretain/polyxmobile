@@ -95,7 +95,7 @@ export function WalletPanel({ address, isDark, children }: { address: string; is
               onClick={() => { feel("tap"); run(); }}
               className={`flex flex-col items-center gap-1.5 py-2.5 rounded-xl border transition-colors ${
                 i === 0
-                  ? "border-[#D4785A]/40 bg-[#D4785A]/10 text-[#D4785A] hover:bg-[#D4785A]/15"
+                  ? "border-[#D4785A] bg-[#D4785A] text-white hover:bg-[#DE8A6E]"
                   : isDark ? "border-white/10 bg-white/[0.03] text-white/70 hover:bg-white/[0.07]" : "border-black/10 bg-black/[0.02] text-black/70 hover:bg-black/[0.05]"
               }`}
             >

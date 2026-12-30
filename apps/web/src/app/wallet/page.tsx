@@ -241,14 +241,14 @@ export default function WalletPage() {
               onClick={() => (id === "buy" ? setBuyOpen(true) : setPanel(id))}
               className={`flex flex-col items-center gap-1.5 py-3 rounded-2xl border transition-colors ${
                 active
-                  ? "border-[#D4785A] bg-[#D4785A]/10"
+                  ? "border-[#D4785A] bg-[#D4785A]"
                   : isDark
                   ? "border-white/10 bg-white/5 hover:bg-white/10"
                   : "border-black/10 bg-white hover:bg-black/5"
               }`}
             >
-              <Icon className={`h-5 w-5 ${active ? "text-[#D4785A]" : isDark ? "text-white/70" : "text-black/70"}`} />
-              <span className={`text-xs font-medium ${active ? "text-[#D4785A]" : isDark ? "text-white/60" : "text-black/60"}`}>
+              <Icon className={`h-5 w-5 ${active ? "text-white" : isDark ? "text-white/70" : "text-black/70"}`} />
+              <span className={`text-xs font-medium ${active ? "text-white" : isDark ? "text-white/60" : "text-black/60"}`}>
                 {label}
               </span>
             </button>
@@ -265,7 +265,7 @@ export default function WalletPage() {
           <div className="text-center space-y-4">
             <div>
               <div className={`p-4 rounded-xl ${isDark ? "bg-black/30" : "bg-gray-100"}`}>
-                <code className="text-sm font-mono break-all text-[#D4785A]">{wallet.publicKey}</code>
+                <code className={`text-sm font-mono break-all ${isDark ? "text-white" : "text-black"}`}>{wallet.publicKey}</code>
               </div>
             </div>
             <button
@@ -368,16 +368,16 @@ export default function WalletPage() {
                 onClick={() => { if (a.publicKey !== wallet.publicKey) { switchAccount(a.publicKey); setBalance(null); setLoading(true); } }}
                 className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-colors ${
                   a.publicKey === wallet.publicKey
-                    ? "border-[#D4785A]/40 bg-[#D4785A]/5"
+                    ? isDark ? "border-white/25 bg-white/[0.06]" : "border-black/25 bg-black/[0.04]"
                     : isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5"
                 }`}
               >
-                <Users className={`h-4 w-4 ${a.publicKey === wallet.publicKey ? "text-[#D4785A]" : isDark ? "text-white/40" : "text-black/40"}`} />
+                <Users className={`h-4 w-4 ${a.publicKey === wallet.publicKey ? (isDark ? "text-white" : "text-black") : isDark ? "text-white/40" : "text-black/40"}`} />
                 <span className={`flex-1 text-sm font-mono truncate ${isDark ? "text-white/70" : "text-black/70"}`}>
                   {shortenAddress(a.publicKey, 6)}
                 </span>
                 {a.publicKey === wallet.publicKey && (
-                  <span className="text-[10px] font-semibold uppercase text-[#D4785A]">active</span>
+                  <span className="px-1.5 py-px rounded-full text-[10px] font-semibold text-white bg-[#D4785A]">Active</span>
                 )}
               </button>
             ))}

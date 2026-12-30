@@ -982,7 +982,7 @@ export function KLineChart({
   const toolBtn = (active: boolean, essential = true) =>
     `${essential ? "flex" : "hidden md:flex"} items-center justify-center h-7 w-7 rounded-md transition-colors ${
       active
-        ? "bg-[#D4785A]/15 text-[#D4785A]"
+        ? "bg-[#D4785A] text-white"
         : isDark
         ? "text-white/50 hover:bg-white/10 hover:text-white/80"
         : "text-gray-500 hover:bg-black/5 hover:text-gray-800"

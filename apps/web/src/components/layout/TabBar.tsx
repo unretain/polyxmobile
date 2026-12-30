@@ -44,11 +44,12 @@ export function TabBar() {
       <div
         className={`pointer-events-auto relative w-full max-w-md flex items-center p-1.5 rounded-full border ${
           isDark
-            ? "bg-white/[0.07] border-white/[0.14] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(255,255,255,0.06),inset_0_0_24px_rgba(255,255,255,0.05),0_12px_40px_rgba(0,0,0,0.5)]"
+            ? "bg-[#1a1a1a]/60 border-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.22),inset_0_-1px_0_rgba(255,255,255,0.06),inset_0_0_24px_rgba(255,255,255,0.05),0_12px_40px_rgba(0,0,0,0.5)]"
             : "bg-white/45 border-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),inset_0_0_24px_rgba(255,255,255,0.4),0_12px_40px_rgba(0,0,0,0.14)]"
         }`}
-        // Real glass: blur what's behind, then boost its colour so the content shows through tinted.
-        style={{ backdropFilter: "blur(18px) saturate(190%) brightness(1.08)", WebkitBackdropFilter: "blur(18px) saturate(190%) brightness(1.08)" }}
+        // Frosted, not neon: blur what's behind and mute its colour, so bright logos and
+        // red/green rows under the bar don't glow through it.
+        style={{ backdropFilter: "blur(24px) saturate(70%) brightness(0.85)", WebkitBackdropFilter: "blur(24px) saturate(70%) brightness(0.85)" }}
       >
         {/* The selected capsule slides between tabs. */}
         {active >= 0 && (

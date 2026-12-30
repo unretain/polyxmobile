@@ -156,7 +156,7 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
               <button
                 onClick={() => { upsertTrackedWallet({ address: wallet, notify: tracked.notify === false }); feel("tap"); }}
                 aria-label={tracked.notify === false ? "Turn on notifications" : "Turn off notifications"}
-                className={`rounded-lg border p-2 ${tracked.notify === false ? `${muted} ${isDark ? "border-white/10" : "border-black/10"}` : "border-[#D4785A]/40 bg-[#D4785A]/10 text-[#D4785A]"}`}
+                className={`rounded-lg border p-2 ${tracked.notify === false ? `${muted} ${isDark ? "border-white/10" : "border-black/10"}` : "border-[#D4785A] bg-[#D4785A] text-white"}`}
               >
                 {tracked.notify === false ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
               </button>
@@ -174,7 +174,7 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
               <button
                 onClick={() => fileRef.current?.click()}
                 aria-label="Use a photo"
-                className={`aspect-square rounded-lg flex items-center justify-center transition-colors ${tracked.image ? "bg-[#D4785A]/20 ring-1 ring-[#D4785A]/50 text-[#D4785A]" : `${muted} ${isDark ? "hover:bg-white/10" : "hover:bg-black/5"}`}`}
+                className={`aspect-square rounded-lg flex items-center justify-center transition-colors ${tracked.image ? "bg-[#D4785A] ring-1 ring-[#D4785A]/50 text-white" : `${muted} ${isDark ? "hover:bg-white/10" : "hover:bg-black/5"}`}`}
               >
                 <ImagePlus className="h-4 w-4" />
               </button>

@@ -104,7 +104,7 @@ export function TrendingRow({ token, isDark, onOpen }: {
         <div className="flex items-center gap-1.5">
           <span className={`font-semibold text-sm leading-tight break-all ${isDark ? 'text-white' : 'text-gray-900'}`}>{token.symbol}</span>
           {token.source === "polyx" && (
-            <span className="shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold uppercase tracking-wide text-[#D4785A] bg-[#D4785A]/10">
+            <span className="shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold uppercase tracking-wide text-white bg-[#D4785A]">
               polyx
             </span>
           )}
@@ -218,7 +218,7 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
               onClick={() => setAge(f.id)}
               className={`px-2.5 py-1 rounded-[10px] text-xs font-medium transition-colors ${
                 age === f.id
-                  ? 'bg-[#D4785A]/15 text-[#D4785A]'
+                  ? 'bg-[#D4785A] text-white'
                   : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
               }`}
             >

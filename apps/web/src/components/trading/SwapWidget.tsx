@@ -1270,7 +1270,7 @@ export function SwapWidget({
                 venue === "pumpfun"
                   ? "bg-pink-500/20 text-pink-400"
                   : venue === "polyx" || venue === "polyxpool"
-                  ? "bg-[#D4785A]/20 text-[#D4785A]"
+                  ? "bg-[#D4785A] text-white"
                   : "bg-[#7FD39B]/20 text-[#7FD39B]"
               )}>
                 {venueLabel()}

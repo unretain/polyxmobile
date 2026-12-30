@@ -182,7 +182,7 @@ export default function LaunchPage() {
       </div>
 
       {!configured && !isDemo && (
-        <div className="rounded-xl border border-[#D4785A]/30 bg-[#D4785A]/5 px-3.5 py-2.5 text-sm text-[#D4785A]">
+        <div className="rounded-xl border border-[#D4785A] bg-[#D4785A] px-3.5 py-2.5 text-sm text-white">
           Launching is not switched on yet. It needs an IPFS key (PINATA_JWT) on the server.
         </div>
       )}

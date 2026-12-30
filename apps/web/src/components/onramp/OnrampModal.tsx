@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { X, CreditCard, DollarSign, Loader2, CheckCircle2, ExternalLink } from "lucide-react";
+import { X, CreditCard, Loader2, CheckCircle2, ExternalLink, ChevronDown, Delete } from "lucide-react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
 import {
@@ -15,7 +15,7 @@ import { cn } from "@/lib/utils";
 import { useDemoStore } from "@/stores/demoStore";
 import { demoSolUsd } from "@/lib/demoCoin";
 import { feeRate } from "@/lib/platformFee";
-import { nativePaySheet, openPaySheet } from "@/lib/polyxPay";
+import { nativePaySheet, openPaySheet, applePayAvailable } from "@/lib/polyxPay";
 
 const CLIENT_API_KEY = process.env.NEXT_PUBLIC_CROSSMINT_CLIENT_API_KEY || "";
 const STAGING = CLIENT_API_KEY.startsWith("ck_staging");
@@ -30,7 +30,8 @@ const CrossmintCheckout = dynamic(() => import("./CrossmintCheckoutWrapper"), {
   ),
 });
 
-const PRESETS = ["25", "50", "100", "250"];
+const PRESETS = ["50", "100", "250", "500"];
+const MAX_USD = 5000;
 // Jupiter only pays the network fee for a wallet with no SOL on swaps of about $10+.
 const MIN_USD = 10;
 
@@ -56,7 +57,8 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
   const [step, setStep] = useState<Step>("form");
   const [email, setEmail] = useState("");
   const [amount, setAmount] = useState("50");
-  const [customAmount, setCustomAmount] = useState("");
+  const [detailsOpen, setDetailsOpen] = useState(false);
+  const [applePay, setApplePay] = useState(false);
   const [accepted, setAccepted] = useState(false);
   const [isCreating, setIsCreating] = useState(false);
   const [error, setError] = useState("");
@@ -71,7 +73,18 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
   const usdcBefore = useRef<bigint>(BigInt(0));
   const converting = useRef(false);
 
-  const effectiveAmount = customAmount || amount;
+  const effectiveAmount = amount;
+  useEffect(() => { setApplePay(applePayAvailable()); }, []);
+
+  // Number pad: whole dollars, capped at the onramp maximum.
+  const pressKey = (k: string) => {
+    setError("");
+    setAmount((a) => {
+      if (k === "del") return a.length > 1 ? a.slice(0, -1) : "0";
+      const next = a === "0" ? k : a + k;
+      return Number(next) > MAX_USD ? a : next;
+    });
+  };
   const outLabel = targetSymbol || "SOL";
   const native = nativePaySheet();
 
@@ -280,7 +293,7 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
             <CreditCard className="h-5 w-5 text-[#D4785A]" />
             <h2 className={`text-lg font-semibold ${strong}`}>Buy {outLabel}</h2>
             {STAGING && (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium text-[#D4785A] bg-[#D4785A]/10">
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium text-white bg-[#D4785A]">
                 Test mode
               </span>
             )}
@@ -391,54 +404,76 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
               )}
             </div>
           ) : (
-            <div className="space-y-4">
-              <div>
-                <label className={label}>Receiving wallet</label>
-                <div className={cn("mt-1 px-3 py-2.5 text-sm font-mono truncate rounded-xl border", isDark ? "bg-white/5 border-white/10 text-white/60" : "bg-gray-50 border-gray-200 text-gray-600")}>
-                  {wallet?.publicKey || "No wallet"}
+            <div className="flex flex-col">
+              {/* The amount, big and centred; typed on the pad below. */}
+              <div className="pt-2 pb-1 text-center">
+                <div className={`text-[56px] leading-none font-semibold tracking-tight tabular-nums ${strong}`}>
+                  ${Number(amount).toLocaleString("en-US")}
+                </div>
+                <div className={`mt-2 text-sm ${muted}`}>Buying {outLabel}</div>
+                <div className={cn("mt-3 inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-medium", isDark ? "bg-white/[0.06] text-white/80" : "bg-black/[0.05] text-black/70")}>
+                  <CreditCard className="h-3.5 w-3.5" />
+                  {applePay ? "Apple Pay" : "Card"}
                 </div>
               </div>
 
-              <div>
-                <label className={label}>Receipt email</label>
-                <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="your@email.com" className={inputCls} />
+              <div className="mt-4 grid grid-cols-4 gap-2">
+                {PRESETS.map((p) => (
+                  <button
+                    key={p}
+                    onClick={() => setAmount(p)}
+                    className={cn(
+                      "py-2 rounded-full text-sm font-semibold transition-colors",
+                      amount === p
+                        ? "bg-[#D4785A] text-white"
+                        : isDark ? "bg-white/[0.06] text-white/80 hover:bg-white/10" : "bg-black/[0.05] text-black/70 hover:bg-black/10"
+                    )}
+                  >
+                    ${p}
+                  </button>
+                ))}
               </div>
 
-              <div>
-                <label className={label}>Amount (USD)</label>
-                <div className="mt-1 grid grid-cols-4 gap-2">
-                  {PRESETS.map((preset) => (
+              <div className="mt-2 grid grid-cols-3">
+                {["1", "2", "3", "4", "5", "6", "7", "8", "9", "", "0", "del"].map((k, i) =>
+                  k === "" ? <div key={i} /> : (
                     <button
-                      key={preset}
-                      onClick={() => { setAmount(preset); setCustomAmount(""); }}
-                      className={cn(
-                        "py-2 text-sm font-medium rounded-xl border transition-colors",
-                        amount === preset && !customAmount
-                          ? "border-[#D4785A] bg-[#D4785A]/15 text-[#D4785A]"
-                          : isDark ? "border-white/10 text-white/60 hover:border-white/20" : "border-gray-200 text-gray-600 hover:border-gray-300"
-                      )}
+                      key={i}
+                      onClick={() => pressKey(k)}
+                      aria-label={k === "del" ? "Delete" : k}
+                      className={`h-14 flex items-center justify-center text-2xl font-medium rounded-2xl transition-colors active:scale-95 ${strong} ${isDark ? "active:bg-white/[0.06]" : "active:bg-black/[0.05]"}`}
                     >
-                      ${preset}
+                      {k === "del" ? <Delete className="h-6 w-6" /> : k}
                     </button>
-                  ))}
-                </div>
-                <div className="mt-2 relative">
-                  <DollarSign className={`absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 ${isDark ? "text-white/30" : "text-gray-400"}`} />
-                  <input
-                    type="number"
-                    value={customAmount}
-                    onChange={(e) => setCustomAmount(e.target.value)}
-                    placeholder="Custom amount"
-                    min={MIN_USD}
-                    max="5000"
-                    className={cn(inputCls, "pl-8 mt-0")}
-                  />
-                </div>
+                  )
+                )}
               </div>
+
+              {/* Wallet and receipt email live here, out of the way. */}
+              <button
+                onClick={() => setDetailsOpen((o) => !o)}
+                className={`mt-2 self-start flex items-center gap-1 text-sm ${muted}`}
+              >
+                Order details <ChevronDown className={`h-4 w-4 transition-transform ${detailsOpen || !email ? "rotate-180" : ""}`} />
+              </button>
+              {(detailsOpen || !email) && (
+                <div className="mt-2 space-y-3">
+                  <div>
+                    <label className={label}>Receiving wallet</label>
+                    <div className={cn("mt-1 px-3 py-2.5 text-sm font-mono truncate rounded-xl border", isDark ? "bg-white/5 border-white/10 text-white/60" : "bg-gray-50 border-gray-200 text-gray-600")}>
+                      {wallet?.publicKey || "No wallet"}
+                    </div>
+                  </div>
+                  <div>
+                    <label className={label}>Receipt email</label>
+                    <input type="email" value={email} onChange={(e) => setEmail(e.target.value)} placeholder="your@email.com" className={inputCls} />
+                  </div>
+                </div>
+              )}
 
               {/* Crossmint ToS consent: required (and recorded) before any order exists. */}
               {!isDemo && (
-                <label className="flex items-start gap-2.5 cursor-pointer select-none">
+                <label className="mt-4 flex items-start gap-2.5 cursor-pointer select-none">
                   <input
                     type="checkbox"
                     checked={accepted}
@@ -447,11 +482,11 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
                   />
                   <span className={`text-xs leading-relaxed ${isDark ? "text-white/60" : "text-gray-600"}`}>
                     I agree to Crossmint&apos;s{" "}
-                    <a href="https://www.crossmint.com/legal/terms-of-service" target="_blank" rel="noopener noreferrer" className="text-[#D4785A] underline" onClick={(e) => e.stopPropagation()}>
+                    <a href="https://www.crossmint.com/legal/terms-of-service" target="_blank" rel="noopener noreferrer" className={`underline ${strong}`} onClick={(e) => e.stopPropagation()}>
                       Terms of Service
                     </a>{" "}
                     and{" "}
-                    <a href="https://www.crossmint.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer" className="text-[#D4785A] underline" onClick={(e) => e.stopPropagation()}>
+                    <a href="https://www.crossmint.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer" className={`underline ${strong}`} onClick={(e) => e.stopPropagation()}>
                       Privacy Policy
                     </a>
                   </span>
@@ -459,18 +494,22 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
               )}
 
               {error && (
-                <div className="text-sm text-down bg-down/10 border border-down/20 rounded-xl px-3 py-2">{error}</div>
+                <div className="mt-3 text-sm text-down bg-down/10 border border-down/20 rounded-xl px-3 py-2">{error}</div>
               )}
 
               <button
                 onClick={startCheckout}
-                disabled={isCreating || !wallet?.publicKey || !effectiveAmount || (!isDemo && (!accepted || !email))}
-                className="w-full py-3 text-sm font-semibold rounded-xl transition-colors flex items-center justify-center gap-2 bg-[#D4785A] text-white hover:bg-[#DE8A6E] disabled:opacity-50 disabled:cursor-not-allowed"
+                disabled={isCreating || !wallet?.publicKey || !(Number(amount) > 0) || (!isDemo && (!accepted || !email))}
+                className={`mt-4 w-full py-4 rounded-full text-[15px] font-semibold transition-transform active:scale-[0.98] flex items-center justify-center gap-2 disabled:opacity-40 ${
+                  isDark ? "bg-[#F2F0EB] text-black" : "bg-black text-white"
+                }`}
               >
                 {isCreating ? (
                   <><Loader2 className="h-4 w-4 animate-spin" />Starting checkout</>
+                ) : applePay ? (
+                  <>Buy with Apple Pay</>
                 ) : (
-                  <><CreditCard className="h-4 w-4" />Continue ${effectiveAmount || "0"}</>
+                  <>Continue ${Number(amount).toLocaleString("en-US")}</>
                 )}
               </button>
             </div>
