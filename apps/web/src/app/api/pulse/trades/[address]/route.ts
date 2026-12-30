@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { feedFetch } from "@/lib/feed";
 import { gzipped } from "@/lib/gzip";
+import { geckoTrades } from "@/lib/geckoTrades";
 
 // Solana address validation
 const SOLANA_ADDRESS_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
@@ -42,9 +43,25 @@ async function getHandler(
     // this used to ask /api/feed/trades, which never existed, so every coin's
     // history came back empty and the tab only showed trades seen live.
     const feed = await feedFetch(`/api/pulse/trades/${address}?limit=${limit}`);
-    if (feed && Array.isArray(feed.trades)) {
+    if (feed && Array.isArray(feed.trades) && feed.trades.length) {
       return NextResponse.json(
         { address, trades: feed.trades, data: feed.trades, total: feed.trades.length, source: "clickhouse" },
+        { headers: { "Cache-Control": "public, max-age=2" } }
+      );
+    }
+
+    // Coins outside the pump.fun feed (Meteora and other AMM pools): the pool's
+    // recent trades from GeckoTerminal.
+    const gecko = await geckoTrades(address, limit);
+    if (gecko.length) {
+      return NextResponse.json(
+        { address, trades: gecko, data: gecko, total: gecko.length, source: "geckoterminal" },
+        { headers: { "Cache-Control": "public, max-age=10" } }
+      );
+    }
+    if (feed && Array.isArray(feed.trades)) {
+      return NextResponse.json(
+        { address, trades: [], data: [], total: 0, source: "clickhouse" },
         { headers: { "Cache-Control": "public, max-age=2" } }
       );
     }

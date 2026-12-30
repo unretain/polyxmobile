@@ -12,6 +12,7 @@ import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { TrendingList } from "@/components/trending/TrendingList";
 import { PolyxCoinPanel } from "@/components/landing/PolyxCoinPanel";
 import { WalletBalance } from "@/components/landing/WalletBalance";
+import { FeaturedCoin } from "@/components/landing/FeaturedCoin";
 import { WalletPanel, Label } from "@/components/landing/WalletPanel";
 import { WatchlistPanel } from "@/components/landing/WatchlistPanel";
 import { PerpsChart } from "@/components/landing/PerpsChart";
@@ -246,6 +247,14 @@ export function LandingPage() {
               </Link>
             </div>
           )}
+          <FeaturedCoin
+            isDark={isDark}
+            onNeedWallet={() => {
+              if (wallet) return false;
+              setIsWalletOnboardingOpen(true);
+              return true;
+            }}
+          />
           <div className={`mb-4 px-1 flex items-center gap-3 ${sidePanel || wallet?.publicKey ? "justify-start" : "justify-between"}`}>
             {sidePanel || wallet?.publicKey ? null : (
               <h1 className="text-2xl md:text-3xl font-bold tracking-tight">

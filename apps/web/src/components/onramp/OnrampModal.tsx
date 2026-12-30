@@ -182,6 +182,15 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
       const sol = price > 0 ? usd / price : 0;
       useDemoStore.setState((s) => ({ solBalance: s.solBalance + sol }));
       setResult({ text: `${sol.toFixed(4)} SOL`, url: null });
+      if (targetMint && sol > 0) {
+        const t = await fetch(`/api/tokens/${targetMint}`).then((r) => (r.ok ? r.json() : null)).catch(() => null);
+        const priceUsd = Number(t?.price) || 0;
+        if (priceUsd > 0) {
+          const tokens = (usd * (1 - feeRate())) / priceUsd;
+          demo.paperBuy(targetMint, outLabel, sol, tokens, Number(t?.marketCap) || undefined);
+          setResult({ text: `${tokens.toLocaleString("en-US", { maximumFractionDigits: 0 })} ${outLabel}`, url: null });
+        }
+      }
       setStep("success");
       setIsCreating(false);
       return;
