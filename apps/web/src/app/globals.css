@@ -602,3 +602,31 @@ html.dark[data-shade="midnight"] .bg-\[\#111\],
 html.dark[data-shade="midnight"] .bg-\[\#141414\],
 html.dark[data-shade="midnight"] .bg-\[\#161616\] { background-color: #0a0a0a; }
 html.dark[data-shade="midnight"] .bg-\[\#1a1a1a\] { background-color: #121212; }
+
+/* Underline tabs: the old line shrinks to its middle, then the new one grows out of
+   its own middle while the tapped label dips. */
+.tab-line {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  border-radius: 9999px;
+  background: #D4785A;
+  transform: scaleX(0);
+  transition: transform 170ms cubic-bezier(0.4, 0, 1, 1);
+}
+.tab-line-on {
+  transform: scaleX(1);
+  transition: transform 300ms cubic-bezier(0.22, 1, 0.36, 1) 150ms;
+}
+.tab-dip { animation: tab-dip 320ms cubic-bezier(0.22, 1, 0.36, 1); }
+@keyframes tab-dip {
+  0% { transform: scale(1); }
+  40% { transform: scale(0.88); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .tab-line, .tab-line-on { transition: none; }
+  .tab-dip { animation: none; }
+}

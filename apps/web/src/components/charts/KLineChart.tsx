@@ -357,7 +357,7 @@ const PERIODS: Record<Timeframe, Period> = {
 // have, so they fell back to the browser's serif. Every label names Inter explicitly.
 const FONT = "Inter, system-ui, sans-serif";
 
-function buildStyles(isDark: boolean, chartType: ChartType): DeepPartial<Styles> {
+function buildStyles(isDark: boolean, chartType: ChartType, lastLine = true): DeepPartial<Styles> {
   const grid = isDark ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.05)";
   const text = isDark ? "rgba(255, 255, 255, 0.38)" : "rgba(0, 0, 0, 0.45)";
   const cross = isDark ? "rgba(255, 255, 255, 0.22)" : "rgba(0, 0, 0, 0.2)";
@@ -403,7 +403,7 @@ function buildStyles(isDark: boolean, chartType: ChartType): DeepPartial<Styles>
           upColor: UP,
           downColor: DOWN,
           noChangeColor: "#888888",
-          line: { show: true, style: "dashed", size: 1 },
+          line: { show: lastLine, style: "dashed", size: 1 },
           text: { color: "#0a0a0a", family: FONT },
         },
       },
@@ -468,6 +468,8 @@ interface KLineChartProps {
   range?: string;
   /** Candle mode: bars older than `beforeMs`, fetched when the user pans to the left edge. */
   loadOlder?: (beforeMs: number) => Promise<OHLCV[]>;
+  /** The dashed line across the chart at the last price (off for majors). */
+  lastLine?: boolean;
 }
 
 const TIMEFRAMES: { value: Timeframe; label: string }[] = [
@@ -543,6 +545,7 @@ export function KLineChart({
   fit = false,
   range,
   loadOlder,
+  lastLine = true,
 }: KLineChartProps) {
   const { isDark } = useThemeStore();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -651,7 +654,7 @@ export function KLineChart({
         },
         formatBigNumber: (value) => formatCompactUsd(Number(value)),
       },
-      styles: buildStyles(isDark, chartType),
+      styles: buildStyles(isDark, chartType, lastLine),
       // Plain digits: no "0.0{5}205" zero folding on sub-cent prices.
       decimalFold: { threshold: 30 },
       // A fitted line packs up to 1000 points into a phone's width: under a pixel each.
@@ -735,8 +738,8 @@ export function KLineChart({
   // ---- theme / chart type -------------------------------------------------
   useEffect(() => {
     if (!chartReady || !chartRef.current) return;
-    chartRef.current.setStyles(buildStyles(isDark, chartType));
-  }, [isDark, chartType, chartReady]);
+    chartRef.current.setStyles(buildStyles(isDark, chartType, lastLine));
+  }, [isDark, chartType, chartReady, lastLine]);
 
   // ---- timeframe ----------------------------------------------------------
   // setPeriod re-runs the loader, which is what we want: a timeframe switch is a

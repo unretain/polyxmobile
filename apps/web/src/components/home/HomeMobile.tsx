@@ -1,6 +1,6 @@
 "use client";
 
-import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { Star, Users } from "lucide-react";
 import { TrendingList } from "@/components/trending/TrendingList";
 import { WatchlistPanel } from "@/components/landing/WatchlistPanel";
@@ -20,39 +20,26 @@ const LIST_TABS: { id: ListTab; label: string }[] = [
   { id: "kols", label: "KOLs" },
 ];
 const TAB_KEY = "polyx-home-list";
-const EASE = "cubic-bezier(0.32, 0.72, 0, 1)"; // SlidingTabs' easing
 
-/** Text and icon tabs with an orange underline that slides to the active one. */
+/** Text and icon tabs: the old underline shrinks away, the tapped tab dips, and the line grows in under it. */
 function ListTabs({ tab, onChange, isDark }: { tab: ListTab; onChange: (t: ListTab) => void; isDark: boolean }) {
-  const refs = useRef<Partial<Record<ListTab, HTMLButtonElement | null>>>({});
-  const rowRef = useRef<HTMLDivElement>(null);
-  const [bar, setBar] = useState<{ x: number; w: number } | null>(null);
-
-  useLayoutEffect(() => {
-    const measure = () => {
-      const el = refs.current[tab];
-      if (el) setBar({ x: el.offsetLeft, w: el.offsetWidth });
-    };
-    measure();
-    const ro = new ResizeObserver(measure);
-    if (rowRef.current) ro.observe(rowRef.current);
-    return () => ro.disconnect();
-  }, [tab]);
+  // Only a tap plays the dip, not the first render.
+  const tapped = useRef(false);
 
   return (
-    <div ref={rowRef} className="relative flex-1 min-w-0 flex items-center gap-6 overflow-x-auto no-scrollbar px-1">
+    <div className="relative flex-1 min-w-0 flex items-center gap-6 overflow-x-auto no-scrollbar px-1">
       {LIST_TABS.map((t) => {
         const active = t.id === tab;
         return (
           <button
             key={t.id}
-            ref={(el) => { refs.current[t.id] = el; }}
-            onClick={() => { if (!active) onChange(t.id); }}
+            onClick={() => { if (!active) { tapped.current = true; onChange(t.id); } }}
             aria-label={t.label}
-            className={`shrink-0 h-10 flex items-center text-[17px] font-semibold transition-colors duration-300 ${
+            className={`relative shrink-0 h-10 flex items-center text-[17px] font-semibold transition-colors duration-300 ${
               active ? "" : isDark ? "text-white/40" : "text-black/40"
             }`}
           >
+            <span className={`flex items-center ${active && tapped.current ? "tab-dip" : ""}`}>
             {t.id === "watchlist" ? (
               <Star className={`h-[18px] w-[18px] ${active ? "fill-[#D4785A] text-[#D4785A]" : ""}`} />
             ) : t.id === "kols" ? (
@@ -60,19 +47,11 @@ function ListTabs({ tab, onChange, isDark }: { tab: ListTab; onChange: (t: ListT
             ) : (
               t.label
             )}
+            </span>
+            <span aria-hidden className={`tab-line ${active ? "tab-line-on" : ""}`} />
           </button>
         );
       })}
-      {bar && (
-        <span
-          aria-hidden
-          className="absolute bottom-0 left-0 h-[2px] w-px rounded-full bg-[#D4785A] origin-left"
-          style={{
-            transform: `translateX(${bar.x}px) scaleX(${bar.w})`,
-            transition: `transform 320ms ${EASE}`,
-          }}
-        />
-      )}
     </div>
   );
 }
