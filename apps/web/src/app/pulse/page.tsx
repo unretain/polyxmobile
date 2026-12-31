@@ -328,9 +328,12 @@ export default function PulsePage() {
   const [loadingOlder, setLoadingOlder] = useState(false);
   const olderBusy = useRef(false);
   const olderDone = useRef(false);
+  // Pages fetched only to fill a short list (not by scrolling); capped so a filter
+  // almost nothing passes can't page through all of history on its own.
+  const autoPages = useRef(0);
   const prevNewRef = useRef<PulseToken[]>([]);
   const newFilterKey = JSON.stringify(filters.new);
-  useEffect(() => { setOlderNew([]); olderDone.current = false; }, [newFilterKey, sourceFilter]);
+  useEffect(() => { setOlderNew([]); olderDone.current = false; autoPages.current = 0; }, [newFilterKey, sourceFilter]);
   useEffect(() => {
     const prev = prevNewRef.current;
     prevNewRef.current = newPairs;
@@ -343,24 +346,27 @@ export default function PulsePage() {
     const live = new Set(newPairs.map((t) => t.address));
     return [...newPairs, ...olderNew.filter((t) => !live.has(t.address))].sort((a, b) => (b.createdAt || 0) - (a.createdAt || 0));
   }, [newPairs, olderNew]);
-  const loadOlderNew = useCallback(async () => {
+  const loadOlderNew = useCallback(async (auto = false) => {
     if (olderBusy.current || olderDone.current) return;
+    if (auto && autoPages.current >= 12) return;
     olderBusy.current = true;
     setLoadingOlder(true);
     try {
       let oldest = Math.min(...[...newPairs, ...olderNew].map((t) => t.createdAt || Infinity));
       const got: PulseToken[] = [];
       // Most launches are Mayhem (hidden by default), so a page can come back with
-      // little to show: keep paging until a screenful passes the filter.
+      // little to show: keep paging until a screenful passes the filter. Each page
+      // shows as soon as it lands, so the list grows instead of waiting on all four.
       for (let i = 0; i < 4 && Number.isFinite(oldest); i++) {
-        const r = await fetch(`/api/pulse/new-pairs?limit=100&before=${oldest}${toQuery(filters.new)}`);
+        if (auto) autoPages.current++;
+        const r = await fetch(`/api/pulse/new-pairs?limit=200&before=${oldest}${toQuery(filters.new)}`);
         const rows: PulseToken[] = ((await r.json())?.data || []).map(mapTokenData);
         if (!rows.length) { olderDone.current = true; break; }
         got.push(...rows);
+        setOlderNew((o) => { const have = new Set(o.map((t) => t.address)); return [...o, ...rows.filter((t) => !have.has(t.address))]; });
         oldest = Math.min(...rows.map((t) => t.createdAt || Infinity));
-        if (applyFilter(sourceFilter === "all" ? got : got.filter((t) => t.source === sourceFilter), filters.new).length >= 15) break;
+        if (applyFilter(sourceFilter === "all" ? got : got.filter((t) => t.source === sourceFilter), filters.new).length >= 20) break;
       }
-      if (got.length) setOlderNew((o) => { const have = new Set(o.map((t) => t.address)); return [...o, ...got.filter((t) => !have.has(t.address))]; });
     } catch { /* try again on the next scroll */ }
     finally { olderBusy.current = false; setLoadingOlder(false); }
   }, [newPairs, olderNew, filters.new, sourceFilter]);
@@ -515,8 +521,9 @@ export default function PulsePage() {
     sourceFilter === "all" ? list : list.filter((t) => t.source === sourceFilter);
   const liveNew = applyFilter(bySource(allNew), filters.new);
   // A short column cannot be scrolled, so it would never ask for more: fill it.
-  const newShort = liveNew.length < 15 && newPairs.length > 0;
-  useEffect(() => { if (newShort) loadOlderNew(); }, [newShort]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Keeps going (after each load finishes) until there's a screenful or history runs out.
+  const newShort = liveNew.length < 25 && newPairs.length > 0;
+  useEffect(() => { if (newShort && !loadingOlder) loadOlderNew(true); }, [newShort, loadingOlder]); // eslint-disable-line react-hooks/exhaustive-deps
   const liveFinal = applyFilter(bySource(graduatingPairs), filters.final);
   const liveMigrated = applyFilter(bySource(graduatedPairs), filters.migrated);
   const filterCount = activeCount(filters.new) + activeCount(filters.final) + activeCount(filters.migrated);
@@ -586,7 +593,7 @@ export default function PulsePage() {
           colKey="new"
           active={tab === "new"}
           kolBuys={filters.new.kols ? kolBuys : undefined}
-          onEndReached={loadOlderNew}
+          onEndReached={() => loadOlderNew()}
           loadingMore={loadingOlder}
         />
         <TokenColumn
