@@ -19,7 +19,7 @@ import { executeClientWithdraw } from "@/lib/mobileSwap";
 import { SwapPanel } from "@/components/trading/SwapPanel";
 import { OnrampModal } from "@/components/onramp/OnrampModal";
 import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
-import { KeyRound, Plus, User, Pencil, Coins, ChevronRight } from "lucide-react";
+import { KeyRound, Plus, User, Pencil, ChevronDown, MoreHorizontal } from "lucide-react";
 import { ExportKeySheet } from "@/components/wallet/ExportKeySheet";
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
@@ -48,14 +48,6 @@ interface BalanceResponse {
   totalValueUsd?: number | null;
 }
 
-type Panel = "buy" | "swap" | "deposit" | "withdraw";
-
-const ACTIONS: Array<{ id: Panel; label: string; icon: typeof CreditCard }> = [
-  { id: "buy", label: "Buy", icon: CreditCard },
-  { id: "swap", label: "Swap", icon: Repeat },
-  { id: "deposit", label: "Deposit", icon: ArrowDownLeft },
-  { id: "withdraw", label: "Withdraw", icon: ArrowUpRight },
-];
 
 export default function WalletPage() {
   const router = useRouter();
@@ -68,7 +60,9 @@ export default function WalletPage() {
   const [draft, setDraft] = useState("");
   const [onboardOpen, setOnboardOpen] = useState(false);
 
-  const [panel, setPanel] = useState<Panel>("deposit");
+  const [panel, setPanel] = useState<"swap" | "withdraw" | null>(null);
+  const [accountsOpen, setAccountsOpen] = useState(false);
+  const [moreOpen, setMoreOpen] = useState(false);
   const [buyOpen, setBuyOpen] = useState(false);
   const [cryptoOpen, setCryptoOpen] = useState(false);
   const [balance, setBalance] = useState<BalanceResponse | null>(null);
@@ -91,7 +85,8 @@ export default function WalletPage() {
   // Deep links from the home screen: /wallet?panel=swap|withdraw|deposit
   useEffect(() => {
     const p = new URLSearchParams(window.location.search).get("panel");
-    if (p === "swap" || p === "withdraw" || p === "deposit") setPanel(p);
+    if (p === "swap" || p === "withdraw") setPanel(p);
+    else if (p === "deposit") setBuyOpen(true);
   }, []);
 
   const fetchBalance = useCallback(async () => {
@@ -186,119 +181,85 @@ export default function WalletPage() {
   const totalUsd = balance?.totalValueUsd;
 
   return (
-    <div className={`mx-auto max-w-md space-y-4 ${isDark ? "text-white" : "text-gray-900"}`}>
-      {/* Balance hero */}
-      <div className={`${card} p-6`}>
-        <div className="flex items-start justify-between">
-          <p className={`text-sm ${isDark ? "text-white/50" : "text-black/50"}`}>Total Balance</p>
-          <button
-            onClick={handleRefresh}
-            className={`p-1.5 -m-1 rounded-full ${isDark ? "hover:bg-white/10" : "hover:bg-black/10"}`}
-          >
-            <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""} ${isDark ? "text-white/40" : "text-black/40"}`} />
+    <div className={`mx-auto max-w-md pb-6 ${isDark ? "text-white" : "text-gray-900"}`}>
+      {/* Profile: the account, tap to switch */}
+      <div className="flex items-center gap-3 pt-2">
+        <div className={`h-14 w-14 shrink-0 rounded-full flex items-center justify-center ${isDark ? "bg-white/10 text-white/60" : "bg-black/10 text-black/50"}`}>
+          <User className="h-7 w-7" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <button onClick={() => setAccountsOpen(true)} className="flex items-center gap-1 text-xl font-semibold leading-tight">
+            <span className="truncate">{accountName(wallet, accounts)}</span>
+            <ChevronDown className={`h-4 w-4 shrink-0 ${isDark ? "text-white/45" : "text-black/45"}`} />
+          </button>
+          <button onClick={copyAddress} className={`mt-0.5 flex items-center gap-1 text-xs font-mono ${isDark ? "text-white/45" : "text-black/45"}`}>
+            {shortenAddress(wallet.publicKey, 4)}
+            {copied ? <Check className="h-3 w-3 text-up" /> : <Copy className="h-3 w-3" />}
           </button>
         </div>
+        <button onClick={handleRefresh} aria-label="Refresh" className={`p-2 rounded-full ${isDark ? "hover:bg-white/10" : "hover:bg-black/10"}`}>
+          <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""} ${isDark ? "text-white/45" : "text-black/45"}`} />
+        </button>
+      </div>
 
+      {/* Balance */}
+      <div className="mt-6">
         {loading ? (
-          <div className="mt-2 h-10 w-40 rounded-lg bg-white/10 animate-pulse" />
+          <div className={`h-10 w-40 rounded-lg animate-pulse ${isDark ? "bg-white/10" : "bg-black/10"}`} />
         ) : (
+          <p className="text-4xl font-bold tracking-tight tabular-nums">
+            {totalUsd != null
+              ? `$${totalUsd.toLocaleString(undefined, { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+              : `${balance?.sol.uiBalance.toFixed(4) || "0"} SOL`}
+          </p>
+        )}
+      </div>
+
+      {/* Cash: SOL, with deposit (+) and everything else (more) */}
+      <div className="relative mt-6 flex items-center gap-3">
+        <div className={`h-10 w-10 shrink-0 rounded-full overflow-hidden ${isDark ? "bg-white/10" : "bg-black/10"}`}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src="/solana-logo.png" alt="" className="h-full w-full object-cover" />
+        </div>
+        <div className="flex-1 min-w-0">
+          <p className={`text-xs ${isDark ? "text-white/45" : "text-black/45"}`}>SOL</p>
+          <p className="text-base font-semibold tabular-nums">
+            {(balance?.sol.uiBalance ?? 0).toFixed(4)}
+            {balance?.sol.valueUsd != null && <span className={`ml-1.5 text-sm font-normal ${isDark ? "text-white/45" : "text-black/45"}`}>${balance.sol.valueUsd.toFixed(2)}</span>}
+          </p>
+        </div>
+        <button onClick={() => setBuyOpen(true)} aria-label="Deposit" className="press h-11 w-11 rounded-full flex items-center justify-center bg-[#D4785A] text-white">
+          <Plus className="h-5 w-5" />
+        </button>
+        <button onClick={() => setMoreOpen((o) => !o)} aria-label="More" className={`press h-11 w-11 rounded-full flex items-center justify-center ${isDark ? "bg-white/[0.08] text-white" : "bg-black/[0.06] text-black"}`}>
+          <MoreHorizontal className="h-5 w-5" />
+        </button>
+        {moreOpen && (
           <>
-            <p className="text-4xl font-bold tracking-tight">
-              {totalUsd != null
-                ? `$${totalUsd.toLocaleString(undefined, { maximumFractionDigits: 2 })}`
-                : `${balance?.sol.uiBalance.toFixed(4) || "0"} SOL`}
-            </p>
-            {totalUsd != null && (
-              <p className={`mt-1 text-sm ${isDark ? "text-white/40" : "text-black/40"}`}>
-                {balance?.sol.uiBalance.toFixed(4)} SOL
-                {balance && balance.tokens.length > 0 && ` · ${balance.tokens.length} token${balance.tokens.length > 1 ? "s" : ""}`}
-              </p>
-            )}
+            <div className="fixed inset-0 z-20" onClick={() => setMoreOpen(false)} />
+            <div className={`absolute right-0 top-12 z-30 w-48 rounded-2xl border p-1 shadow-2xl backdrop-blur-xl ${isDark ? "bg-[#1a1a1a]/95 border-white/10" : "bg-white/95 border-black/10"}`}>
+              {([
+                ["swap", "Swap", Repeat],
+                ["withdraw", "Withdraw", ArrowUpRight],
+                ["export", "Export key", KeyRound],
+              ] as const).map(([id, label, Icon]) => (
+                <button
+                  key={id}
+                  onClick={() => { setMoreOpen(false); if (id === "export") setExportOpen(true); else setPanel(panel === id ? null : id); }}
+                  className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-sm text-left ${isDark ? "hover:bg-white/[0.06]" : "hover:bg-black/[0.04]"}`}
+                >
+                  <Icon className={`h-4 w-4 ${isDark ? "text-white/45" : "text-black/45"}`} />
+                  {label}
+                </button>
+              ))}
+            </div>
           </>
         )}
-
-        {/* Address */}
-        <div className={`mt-4 flex items-center gap-2 p-2.5 rounded-xl ${isDark ? "bg-black/30" : "bg-gray-100"}`}>
-          <code className={`flex-1 text-sm font-mono truncate ${isDark ? "text-white/60" : "text-black/60"}`}>
-            {shortenAddress(wallet.publicKey, 8)}
-          </code>
-          <button onClick={copyAddress} className="p-1">
-            {copied ? <Check className="h-4 w-4 text-up" /> : <Copy className={`h-4 w-4 ${isDark ? "text-white/40" : "text-black/40"}`} />}
-          </button>
-        </div>
       </div>
 
-      {/* Quick actions */}
-      <div className="grid grid-cols-4 gap-2">
-        {ACTIONS.map(({ id, label, icon: Icon }) => {
-          const active = id === "buy" ? buyOpen : panel === id && !buyOpen;
-          return (
-            <button
-              key={id}
-              onClick={() => (id === "buy" ? setBuyOpen(true) : setPanel(id))}
-              className={`flex flex-col items-center gap-1.5 py-3 rounded-2xl border transition-colors ${
-                active
-                  ? "border-[#D4785A] bg-[#D4785A]"
-                  : isDark
-                  ? "border-white/10 bg-white/5 hover:bg-white/10"
-                  : "border-black/10 bg-white hover:bg-black/5"
-              }`}
-            >
-              <Icon className={`h-5 w-5 ${active ? "text-white" : isDark ? "text-white/70" : "text-black/70"}`} />
-              <span className={`text-xs font-medium ${active ? "text-white" : isDark ? "text-white/60" : "text-black/60"}`}>
-                {label}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
+      <div className="mt-4 space-y-4">
       {/* Swap panel, SOL ⇄ USDC on Jupiter, signed on-device */}
       {panel === "swap" && <SwapPanel />}
-
-      {/* Deposit panel */}
-      {/* Deposit: card / Apple Pay opens the buy widget; crypto shows the address. */}
-      {panel === "deposit" && (
-        <div className={`${card} p-2 space-y-1`}>
-          <button
-            onClick={() => setBuyOpen(true)}
-            className={`press w-full flex items-center gap-3 px-3 py-3.5 rounded-xl text-left ${isDark ? "hover:bg-white/5" : "hover:bg-black/[0.04]"}`}
-          >
-            <span className={`h-9 w-9 shrink-0 rounded-full flex items-center justify-center ${isDark ? "bg-white text-black" : "bg-black text-white"}`}>
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden>
-                <path d="M16.37 12.62c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.47.83-.72 0-1.82-.81-3-.79-1.54.02-2.97.9-3.76 2.28-1.6 2.78-.41 6.9 1.15 9.16.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.23-.02 2.01-1.12 2.76-2.23.87-1.28 1.23-2.52 1.25-2.58-.03-.01-2.4-.92-2.42-3.65zM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.02.61-2.67 1.37-.58.67-1.1 1.76-.96 2.8 1.02.08 2.06-.52 2.69-1.28z" />
-              </svg>
-            </span>
-            <span className={`flex-1 text-sm font-medium ${isDark ? "text-white" : "text-black"}`}>Apple Pay or card</span>
-            <ChevronRight className={`h-4 w-4 ${isDark ? "text-white/30" : "text-black/30"}`} />
-          </button>
-          <button
-            onClick={() => setCryptoOpen((o) => !o)}
-            className={`press w-full flex items-center gap-3 px-3 py-3.5 rounded-xl text-left ${isDark ? "hover:bg-white/5" : "hover:bg-black/[0.04]"}`}
-          >
-            <span className="h-9 w-9 shrink-0 rounded-full flex items-center justify-center bg-[#D4785A]/15 text-[#D4785A]">
-              <Coins className="h-4 w-4" />
-            </span>
-            <span className={`flex-1 text-sm font-medium ${isDark ? "text-white" : "text-black"}`}>Crypto</span>
-            <ChevronRight className={`h-4 w-4 transition-transform ${cryptoOpen ? "rotate-90" : ""} ${isDark ? "text-white/30" : "text-black/30"}`} />
-          </button>
-          {cryptoOpen && (
-            <div className="px-3 pb-3 space-y-2">
-              <div className={`p-3 rounded-xl ${isDark ? "bg-black/30" : "bg-gray-100"}`}>
-                <code className={`text-xs font-mono break-all ${isDark ? "text-white/80" : "text-black/80"}`}>{wallet.publicKey}</code>
-              </div>
-              <button
-                onClick={copyAddress}
-                className={`w-full py-2.5 rounded-xl text-sm font-medium flex items-center justify-center gap-2 transition-colors ${
-                  copied ? "bg-up/15 text-up" : "bg-[#F2F0EB] text-black"
-                }`}
-              >
-                {copied ? (<><Check className="h-4 w-4" />Copied</>) : (<><Copy className="h-4 w-4" />Copy address</>)}
-              </button>
-            </div>
-          )}
-        </div>
-      )}
 
       {/* Withdraw panel */}
       {panel === "withdraw" && (
@@ -373,82 +334,109 @@ export default function WalletPage() {
         </div>
       )}
 
-      {/* ---------------- Account ---------------- */}
-      <div className={`${card} p-4 space-y-3`}>
-        <p className={`text-[11px] font-semibold uppercase tracking-[0.14em] ${isDark ? "text-white/50" : "text-black/50"}`}>
-          Account
-        </p>
+      </div>
 
-        {/* Switch between wallets on this device */}
-        {accounts.length > 1 && (
-          <div className="space-y-1">
-            {accounts.map((a) => editing === a.publicKey ? (
-              <form
-                key={a.publicKey}
-                onSubmit={(e) => { e.preventDefault(); renameAccount(a.publicKey, draft); setEditing(null); }}
-                className={`flex items-center gap-2.5 px-3 py-2 rounded-xl border ${isDark ? "border-[#D4785A]/50" : "border-[#D4785A]/60"}`}
-              >
-                <User className={`h-4 w-4 ${isDark ? "text-white/40" : "text-black/40"}`} />
-                <input
-                  autoFocus
-                  value={draft}
-                  maxLength={24}
-                  onChange={(e) => setDraft(e.target.value)}
-                  onBlur={() => { renameAccount(a.publicKey, draft); setEditing(null); }}
-                  placeholder={accountName({ ...a, name: undefined }, accounts)}
-                  className={`flex-1 min-w-0 bg-transparent outline-none text-sm ${isDark ? "text-white placeholder-white/30" : "text-black placeholder-black/30"}`}
-                />
-              </form>
-            ) : (
-              <button
-                key={a.publicKey}
-                onClick={() => { if (a.publicKey !== wallet.publicKey) { switchAccount(a.publicKey); setBalance(null); setLoading(true); } }}
-                className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-colors ${
-                  a.publicKey === wallet.publicKey
-                    ? isDark ? "border-white/25 bg-white/[0.06]" : "border-black/25 bg-black/[0.04]"
-                    : isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5"
-                }`}
-              >
-                <User className={`h-4 w-4 shrink-0 ${a.publicKey === wallet.publicKey ? (isDark ? "text-white" : "text-black") : isDark ? "text-white/40" : "text-black/40"}`} />
-                <span className="flex-1 min-w-0 flex items-baseline gap-2">
-                  <span className={`text-sm font-medium truncate ${isDark ? "text-white/85" : "text-black/85"}`}>{accountName(a, accounts)}</span>
-                  <span className={`text-[11px] font-mono shrink-0 ${isDark ? "text-white/35" : "text-black/35"}`}>{shortenAddress(a.publicKey, 4)}</span>
-                </span>
-                <span
-                  role="button"
-                  aria-label="Rename"
-                  onClick={(e) => { e.stopPropagation(); setDraft(a.name || ""); setEditing(a.publicKey); }}
-                  className={`p-1 -m-1 rounded ${isDark ? "text-white/30 hover:text-white/70" : "text-black/30 hover:text-black/70"}`}
+      {/* Holdings */}
+      <div className="mt-8">
+        <p className="px-1 text-sm font-semibold">Holdings</p>
+        <div className="mt-2 space-y-0.5">
+          {(balance?.tokens || []).filter((t) => t.uiBalance > 0).length === 0 ? (
+            <p className={`py-10 text-center text-sm ${isDark ? "text-white/45" : "text-black/45"}`}>No positions</p>
+          ) : (
+            (balance?.tokens || [])
+              .filter((t) => t.uiBalance > 0)
+              .sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0))
+              .map((t) => (
+                <button
+                  key={t.mint}
+                  onClick={() => router.push(`/token/${t.mint}?source=pulse`)}
+                  className={`press w-full flex items-center gap-3 px-1 py-2.5 rounded-xl text-left ${isDark ? "hover:bg-white/5" : "hover:bg-black/[0.04]"}`}
                 >
-                  <Pencil className="h-3.5 w-3.5" />
-                </span>
-                {a.publicKey === wallet.publicKey && (
-                  <span className="px-1.5 py-px rounded-full text-[10px] font-semibold text-white bg-[#D4785A]">Active</span>
-                )}
-              </button>
-            ))}
-          </div>
-        )}
-
-        <div className="grid grid-cols-2 gap-2">
-          <button
-            onClick={() => setExportOpen(true)}
-            className={`flex items-center justify-center gap-2 py-3 rounded-xl border text-sm font-medium transition-colors ${
-              isDark ? "border-white/10 text-white/70 hover:bg-white/5" : "border-black/10 text-black/70 hover:bg-black/5"
-            }`}
-          >
-            <KeyRound className="h-4 w-4" /> Export key
-          </button>
-          <button
-            onClick={() => setOnboardOpen(true)}
-            className={`flex items-center justify-center gap-2 py-3 rounded-xl border text-sm font-medium transition-colors ${
-              isDark ? "border-white/10 text-white/70 hover:bg-white/5" : "border-black/10 text-black/70 hover:bg-black/5"
-            }`}
-          >
-            <Plus className="h-4 w-4" /> Add wallet
-          </button>
+                  <div className={`relative h-9 w-9 shrink-0 overflow-hidden rounded-full flex items-center justify-center text-xs font-bold ${isDark ? "bg-white/10 text-white/50" : "bg-black/10 text-black/50"}`}>
+                    {(t.symbol || "?").charAt(0)}
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    {t.logoUri && <img src={t.logoUri} alt="" className="absolute inset-0 h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
+                  </div>
+                  <div className="flex-1 min-w-0">
+                    <p className="text-sm font-semibold truncate">{t.symbol || shortenAddress(t.mint, 4)}</p>
+                    <p className={`text-xs tabular-nums ${isDark ? "text-white/45" : "text-black/45"}`}>
+                      {t.uiBalance >= 1e6 ? `${(t.uiBalance / 1e6).toFixed(2)}M` : t.uiBalance >= 1e3 ? `${(t.uiBalance / 1e3).toFixed(1)}K` : t.uiBalance.toFixed(2)}
+                    </p>
+                  </div>
+                  <p className="text-sm font-mono tabular-nums">{t.valueUsd != null ? `$${t.valueUsd.toFixed(2)}` : "–"}</p>
+                </button>
+              ))
+          )}
         </div>
       </div>
+
+      {/* Accounts on this device */}
+      {accountsOpen && (
+        <div className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center sm:p-4">
+          <div className={`absolute inset-0 backdrop-blur-sm ${isDark ? "bg-black/60" : "bg-black/40"}`} onClick={() => setAccountsOpen(false)} />
+          <div className={`relative w-full sm:max-w-md max-h-[80dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border p-4 pb-[calc(1rem+env(safe-area-inset-bottom))] space-y-3 ${isDark ? "bg-[#111] border-white/10" : "bg-white border-black/10"}`}>
+            <h2 className="text-lg font-semibold px-1">Accounts</h2>
+            {/* Switch between wallets on this device */}
+            {accounts.length > 0 && (
+              <div className="space-y-1">
+                {accounts.map((a) => editing === a.publicKey ? (
+                  <form
+                    key={a.publicKey}
+                    onSubmit={(e) => { e.preventDefault(); renameAccount(a.publicKey, draft); setEditing(null); }}
+                    className={`flex items-center gap-2.5 px-3 py-2 rounded-xl border ${isDark ? "border-[#D4785A]/50" : "border-[#D4785A]/60"}`}
+                  >
+                    <User className={`h-4 w-4 ${isDark ? "text-white/40" : "text-black/40"}`} />
+                    <input
+                      autoFocus
+                      value={draft}
+                      maxLength={24}
+                      onChange={(e) => setDraft(e.target.value)}
+                      onBlur={() => { renameAccount(a.publicKey, draft); setEditing(null); }}
+                      placeholder={accountName({ ...a, name: undefined }, accounts)}
+                      className={`flex-1 min-w-0 bg-transparent outline-none text-sm ${isDark ? "text-white placeholder-white/30" : "text-black placeholder-black/30"}`}
+                    />
+                  </form>
+                ) : (
+                  <button
+                    key={a.publicKey}
+                    onClick={() => { if (a.publicKey !== wallet.publicKey) { switchAccount(a.publicKey); setBalance(null); setLoading(true); } setAccountsOpen(false); }}
+                    className={`w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl border text-left transition-colors ${
+                      a.publicKey === wallet.publicKey
+                        ? isDark ? "border-white/25 bg-white/[0.06]" : "border-black/25 bg-black/[0.04]"
+                        : isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5"
+                    }`}
+                  >
+                    <User className={`h-4 w-4 shrink-0 ${a.publicKey === wallet.publicKey ? (isDark ? "text-white" : "text-black") : isDark ? "text-white/40" : "text-black/40"}`} />
+                    <span className="flex-1 min-w-0 flex items-baseline gap-2">
+                      <span className={`text-sm font-medium truncate ${isDark ? "text-white/85" : "text-black/85"}`}>{accountName(a, accounts)}</span>
+                      <span className={`text-[11px] font-mono shrink-0 ${isDark ? "text-white/35" : "text-black/35"}`}>{shortenAddress(a.publicKey, 4)}</span>
+                    </span>
+                    <span
+                      role="button"
+                      aria-label="Rename"
+                      onClick={(e) => { e.stopPropagation(); setDraft(a.name || ""); setEditing(a.publicKey); }}
+                      className={`p-1 -m-1 rounded ${isDark ? "text-white/30 hover:text-white/70" : "text-black/30 hover:text-black/70"}`}
+                    >
+                      <Pencil className="h-3.5 w-3.5" />
+                    </span>
+                    {a.publicKey === wallet.publicKey && (
+                      <span className="px-1.5 py-px rounded-full text-[10px] font-semibold text-white bg-[#D4785A]">Active</span>
+                    )}
+                  </button>
+                ))}
+              </div>
+            )}
+
+
+            <button
+              onClick={() => { setAccountsOpen(false); setOnboardOpen(true); }}
+              className={`w-full flex items-center justify-center gap-2 py-3 rounded-xl border text-sm font-medium ${isDark ? "border-white/10 text-white/70 hover:bg-white/5" : "border-black/10 text-black/70 hover:bg-black/5"}`}
+            >
+              <Plus className="h-4 w-4" /> Add wallet
+            </button>
+          </div>
+        </div>
+      )}
 
       <ExportKeySheet open={exportOpen} onClose={() => setExportOpen(false)} isDark={isDark} />
 
