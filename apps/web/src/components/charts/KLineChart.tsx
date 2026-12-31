@@ -650,6 +650,14 @@ export function KLineChart({
             return new Date(timestamp).toLocaleDateString([], { month: "short", year: "numeric" });
           if (type === "xAxis" && spanRef.current > 2 * 86_400_000)
             return new Date(timestamp).toLocaleDateString([], { month: "short", day: "numeric" });
+          // Two days or less reads as a clock whatever the bar size: a young coin on
+          // "All" (weekly axis) printed "Dec 31" under every tick. Seconds under 15 min.
+          if (type === "xAxis" && spanRef.current > 0)
+            return new Date(timestamp).toLocaleTimeString([], {
+              hour: "2-digit",
+              minute: "2-digit",
+              ...(spanRef.current < 15 * 60_000 ? { second: "2-digit" as const } : {}),
+            });
           return fmtClock(timestamp, type === "xAxis" ? tfRef.current : "1s");
         },
         formatBigNumber: (value) => formatCompactUsd(Number(value)),

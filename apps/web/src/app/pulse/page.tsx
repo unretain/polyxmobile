@@ -322,8 +322,8 @@ export default function PulsePage() {
 
   // ---- New Pairs, infinite ----
   // The socket only carries the newest ~60-80 coins. Scrolling to the bottom pages
-  // older ones from the API (before = oldest createdAt we hold). Coins that later
-  // fall out of the live snapshot are kept too, so no gap opens in the middle.
+  // older ones from the API (before = oldest createdAt we hold). Coins that fall out
+  // of the live snapshot are always kept, so nothing disappears from the list.
   const [olderNew, setOlderNew] = useState<PulseToken[]>([]);
   const [loadingOlder, setLoadingOlder] = useState(false);
   const olderBusy = useRef(false);
@@ -337,10 +337,12 @@ export default function PulsePage() {
   useEffect(() => {
     const prev = prevNewRef.current;
     prevNewRef.current = newPairs;
-    if (!olderNew.length || !prev.length) return;
+    // Every coin the live feed rolls off stays in the list (newest first), so New only
+    // ever grows; scrolling pages in older ones below.
+    if (!prev.length) return;
     const live = new Set(newPairs.map((t) => t.address));
     const dropped = prev.filter((t) => !live.has(t.address));
-    if (dropped.length) setOlderNew((o) => { const have = new Set(o.map((t) => t.address)); return [...dropped.filter((t) => !have.has(t.address)), ...o]; });
+    if (dropped.length) setOlderNew((o) => { const have = new Set(o.map((t) => t.address)); return [...dropped.filter((t) => !have.has(t.address)), ...o].slice(0, 3000); });
   }, [newPairs]); // eslint-disable-line react-hooks/exhaustive-deps
   const allNew = useMemo(() => {
     const live = new Set(newPairs.map((t) => t.address));
