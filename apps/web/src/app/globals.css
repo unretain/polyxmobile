@@ -590,3 +590,15 @@ input[type="number"]::-webkit-inner-spin-button {
 @keyframes sheet-step-back { from { transform: translateX(-32px); opacity: 0; } to { transform: none; opacity: 1; } }
 .sheet-step-fwd { animation: sheet-step-fwd 320ms cubic-bezier(0.32, 0.72, 0, 1); }
 .sheet-step-back { animation: sheet-step-back 320ms cubic-bezier(0.32, 0.72, 0, 1); }
+
+/* Midnight: the dark theme in true black. Onyx (data-shade="onyx") keeps the
+   original grey (#0a0a0a) surfaces. Remaps the dark surface colours one step down. */
+html.dark[data-shade="midnight"] { --background: 0 0% 0%; }
+html.dark[data-shade="midnight"] body,
+html.dark[data-shade="midnight"] .bg-\[\#0a0a0a\] { background-color: #000; }
+html.dark[data-shade="midnight"] .bg-\[\#0d0d0d\],
+html.dark[data-shade="midnight"] .bg-\[\#0f0f0f\] { background-color: #050505; }
+html.dark[data-shade="midnight"] .bg-\[\#111\],
+html.dark[data-shade="midnight"] .bg-\[\#141414\],
+html.dark[data-shade="midnight"] .bg-\[\#161616\] { background-color: #0a0a0a; }
+html.dark[data-shade="midnight"] .bg-\[\#1a1a1a\] { background-color: #121212; }

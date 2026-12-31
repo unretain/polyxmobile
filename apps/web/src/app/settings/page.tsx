@@ -57,7 +57,13 @@ function LinkRow({ Icon, label, value, onClick, disabled, isDark }: { Icon: Luci
 }
 
 export default function SettingsPage() {
-  const { isDark, toggleTheme } = useThemeStore();
+  const { isDark, setDark, shade, setShade } = useThemeStore();
+  const theme: "light" | "midnight" | "onyx" = isDark ? shade : "light";
+  const pickTheme = (t: "light" | "midnight" | "onyx") => {
+    if (t === "light") { setDark(false); return; }
+    setShade(t);
+    setDark(true);
+  };
   const { wallet, accounts } = useMobileWalletStore();
 
   const [email, setEmail] = useState<string | null>(null);
@@ -190,11 +196,24 @@ export default function SettingsPage() {
       </Section>
 
       <Section title="Appearance" isDark={isDark}>
-        <button onClick={toggleTheme} className={cn(rowCls, "press")}>
+        <div className={rowCls}>
           <Moon className={cn("h-[18px] w-[18px] shrink-0", iconTone)} />
-          <span className="text-[15px] font-medium">Dark mode</span>
-          <Toggle on={isDark} isDark={isDark} />
-        </button>
+          <span className="flex-1 min-w-0 truncate text-[15px] font-medium">Theme</span>
+          <div className="flex shrink-0 items-center gap-1.5">
+            {([["midnight", "Midnight"], ["onyx", "Onyx"], ["light", "Light"]] as const).map(([id, label]) => (
+              <button
+                key={id}
+                onClick={() => { if (theme !== id) { feel("select"); pickTheme(id); } }}
+                className={cn(
+                  "press rounded-full px-2.5 py-1 text-[13px] font-semibold transition-colors",
+                  theme === id ? "bg-[#D4785A] text-white" : isDark ? "bg-white/[0.08] text-white/60" : "bg-black/[0.05] text-black/55"
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
         {([
           { key: "haptics", on: haptics, Icon: Vibrate, text: "Haptics", set: (v: boolean) => { feelPrefs.setHaptics(v); setHaptics(v); } },
           { key: "sounds", on: sounds, Icon: Volume2, text: "Sounds", set: (v: boolean) => { feelPrefs.setSounds(v); setSounds(v); } },

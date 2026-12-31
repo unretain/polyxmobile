@@ -77,8 +77,10 @@ export default function RootLayout({
               (function() {
                 try {
                   var theme = localStorage.getItem('polyx-theme');
+                  var shade = 'midnight';
                   if (theme) {
                     var parsed = JSON.parse(theme);
+                    if (parsed.state && parsed.state.shade === 'onyx') shade = 'onyx';
                     if (parsed.state && parsed.state.isDark !== false) {
                       document.documentElement.classList.add('dark');
                     }
@@ -86,8 +88,10 @@ export default function RootLayout({
                     // Default to dark if no preference
                     document.documentElement.classList.add('dark');
                   }
+                  document.documentElement.setAttribute('data-shade', shade);
                 } catch (e) {
                   document.documentElement.classList.add('dark');
+                  document.documentElement.setAttribute('data-shade', 'midnight');
                 }
               })();
             `,
