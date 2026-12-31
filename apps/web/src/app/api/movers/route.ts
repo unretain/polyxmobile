@@ -5,7 +5,7 @@
  * the coin is a pump.fun coin (PumpSwap pool or a ...pump mint), worth $200K+, with
  * $25K+ liquidity and a market cap no more than 100x that liquidity (wash pools with
  * billion-dollar caps on a few dollars of depth fail that), and up on the day.
- * Best first, up to 12. Held three minutes; a failed refresh keeps the last list.
+ * Best first, up to 12. Held five minutes; a failed refresh keeps the last list.
  */
 import { NextResponse } from "next/server";
 import { cachedUpstream } from "@/lib/upstreamCache";
@@ -31,12 +31,17 @@ export interface Mover {
 
 async function pools(path: string): Promise<Mover[]> {
   try {
-    const r = await fetch(`${GT}/${path}${path.includes("?") ? "&" : "?"}include=base_token,dex`, {
+    const url = `${GT}/${path}${path.includes("?") ? "&" : "?"}include=base_token,dex`;
+    const get = () => fetch(url, {
       cache: "no-store",
-      headers: { accept: "application/json" },
+      headers: { accept: "application/json;version=20230302", "user-agent": "Mozilla/5.0 (compatible; Polyx/1.0)" },
       signal: AbortSignal.timeout(8000),
     });
-    if (!r.ok) return [];
+    let r = await get();
+    // GeckoTerminal's free tier is ~30 calls a minute, shared with the chart fallback:
+    // a 429 waits a moment and tries once more.
+    if (r.status === 429) { await new Promise((ok) => setTimeout(ok, 2000)); r = await get(); }
+    if (!r.ok) { console.warn("[movers]", path, r.status); return []; }
     const j = await r.json();
     const toks = new Map<string, any>((j.included || []).filter((x: any) => x.type === "token").map((x: any) => [x.id, x.attributes]));
     const out: Mover[] = [];
@@ -63,17 +68,18 @@ async function pools(path: string): Promise<Mover[]> {
       });
     }
     return out;
-  } catch {
+  } catch (e) {
+    console.warn("[movers]", path, e instanceof Error ? e.message : e);
     return [];
   }
 }
 
 async function load(): Promise<Mover[] | null> {
-  const lists = await Promise.all([
-    pools("trending_pools?duration=24h&page=1"),
-    pools("trending_pools?duration=24h&page=2"),
-    pools("dexes/pumpswap/pools?sort=h24_tx_count_desc&page=1"),
-  ]);
+  // One at a time: three at once is the burst that gets rate limited.
+  const lists: Mover[][] = [];
+  for (const path of ["trending_pools?duration=24h&page=1", "dexes/pumpswap/pools?sort=h24_tx_count_desc&page=1", "trending_pools?duration=24h&page=2"]) {
+    lists.push(await pools(path));
+  }
   // One row per coin: its deepest pool.
   const best = new Map<string, Mover>();
   for (const m of lists.flat()) {
@@ -85,7 +91,7 @@ async function load(): Promise<Mover[] | null> {
 }
 
 async function getHandler() {
-  const list = await cachedUpstream("movers:v1", 3 * 60_000, load);
+  const list = await cachedUpstream("movers:v1", 5 * 60_000, load);
   return NextResponse.json(list ?? [], { headers: { "Cache-Control": "public, max-age=60" } });
 }
 
