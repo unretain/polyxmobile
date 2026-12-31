@@ -8,6 +8,7 @@ import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useState, useEffect } from "react";
 import { isNfcAvailable } from "@/lib/nfcService";
 import { TabBar } from "@/components/layout/TabBar";
+import { NotificationsBell } from "@/components/layout/NotificationsSheet";
 
 export function MobileHeader() {
   const pathname = usePathname();
@@ -46,6 +47,7 @@ export function MobileHeader() {
                   <Nfc className="h-5 w-5" />
                 </Link>
               )}
+              <NotificationsBell className={round(false)} />
               <Link href="/settings" aria-label="Settings" className={round(pathname.startsWith("/settings"))}>
                 <SettingsIcon className="h-5 w-5" />
               </Link>

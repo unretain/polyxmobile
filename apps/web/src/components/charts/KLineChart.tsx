@@ -500,6 +500,25 @@ const DRAWING_TOOLS: { overlay: string; label: string; Icon: typeof Minus; mobil
 const MAIN_INDICATORS = ["MA", "EMA", "BOLL", "SAR"] as const;
 const SUB_INDICATORS = ["VOL", "MACD", "RSI", "KDJ"] as const;
 const CANDLE_PANE = "candle_pane";
+type Pt = { x: number; y: number };
+const MORPH_N = 96;
+/** n points evenly spaced along x, y linearly interpolated, so two lines of any length can tween. */
+function resample(pts: Pt[], n: number): Pt[] {
+  if (pts.length === 0) return [];
+  if (pts.length === 1) return Array.from({ length: n }, () => ({ ...pts[0] }));
+  const x0 = pts[0].x, x1 = pts[pts.length - 1].x;
+  const out: Pt[] = [];
+  let j = 0;
+  for (let i = 0; i < n; i++) {
+    const x = x0 + ((x1 - x0) * i) / (n - 1);
+    while (j < pts.length - 2 && pts[j + 1].x < x) j++;
+    const a = pts[j], b = pts[j + 1];
+    const t = b.x === a.x ? 0 : Math.min(1, Math.max(0, (x - a.x) / (b.x - a.x)));
+    out.push({ x, y: a.y + (b.y - a.y) * t });
+  }
+  return out;
+}
+const pathD = (pts: Pt[]) => pts.map((p, i) => `${i ? "L" : "M"}${p.x.toFixed(1)},${p.y.toFixed(1)}`).join("");
 const subPaneId = (name: string) => `pane_${name}`;
 
 export function KLineChart({
@@ -551,6 +570,13 @@ export function KLineChart({
   // How much time the loaded series covers: a range over two days labels its axis
   // with dates even when its candles are intraday (a week of 2h bars).
   const spanRef = useRef(0);
+  // Line timeframe switch: the old line, frozen as an svg path, tweens into the new one.
+  const ghostSvgRef = useRef<SVGSVGElement>(null);
+  const ghostPathRef = useRef<SVGPathElement>(null);
+  const morphFromRef = useRef<Pt[] | null>(null);
+  const morphTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const switchingRef = useRef(false);
+  const [morphing, setMorphing] = useState(false);
   useEffect(() => {
     tfRef.current = timeframe;
   }, [timeframe]);
@@ -644,9 +670,83 @@ export function KLineChart({
   // different series and should refit rather than append.
   useEffect(() => {
     if (!chartReady || !chartRef.current) return;
+    switchingRef.current = prevBarsRef.current.length > 0;
+    if (chartType === "line" && switchingRef.current) startMorph();
     prevBarsRef.current = [];
     chartRef.current.setPeriod(PERIODS[timeframe]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [timeframe, chartReady]);
+
+  /** The line as drawn now, in container pixels, visible bars only. */
+  function captureLine(): Pt[] {
+    const chart = chartRef.current;
+    if (!chart) return [];
+    const list = chart.getDataList();
+    if (!list.length) return [];
+    const r = chart.getVisibleRange() as { from?: number; to?: number } | undefined;
+    const from = Math.max(0, Math.floor(r?.from ?? 0));
+    const to = Math.min(list.length, Math.ceil(r?.to ?? list.length));
+    const pts: Pt[] = [];
+    for (let i = from; i < to; i++) {
+      const px = chart.convertToPixel({ dataIndex: i, value: list[i].close }, { paneId: CANDLE_PANE }) as { x?: number; y?: number };
+      if (Number.isFinite(px?.x) && Number.isFinite(px?.y)) pts.push({ x: px.x!, y: px.y! });
+    }
+    return pts;
+  }
+
+  function endMorph() {
+    if (morphTimerRef.current) clearTimeout(morphTimerRef.current);
+    morphTimerRef.current = null;
+    morphFromRef.current = null;
+    const el = containerRef.current, svg = ghostSvgRef.current;
+    if (el) { el.style.transition = "opacity 180ms ease-out"; el.style.opacity = ""; }
+    if (svg) { svg.style.transition = "opacity 180ms ease-out"; svg.style.opacity = "0"; }
+    setMorphing(false);
+  }
+
+  function startMorph() {
+    const from = captureLine();
+    const svg = ghostSvgRef.current, path = ghostPathRef.current, el = containerRef.current;
+    if (from.length < 2 || !svg || !path || !el) return;
+    morphFromRef.current = resample(from, MORPH_N);
+    path.setAttribute("d", pathD(morphFromRef.current));
+    svg.style.transition = "none";
+    svg.style.filter = "";
+    svg.style.opacity = "0.55";
+    el.style.transition = "none";
+    el.style.opacity = "0";
+    setMorphing(true);
+    // A series that never arrives must not leave the chart hidden.
+    if (morphTimerRef.current) clearTimeout(morphTimerRef.current);
+    morphTimerRef.current = setTimeout(endMorph, 8000);
+  }
+
+  /** New series loaded under the hidden chart: tween the ghost onto it, then reveal. */
+  function runMorph(tries = 0) {
+    const from = morphFromRef.current;
+    const svg = ghostSvgRef.current, path = ghostPathRef.current;
+    if (!from || !svg || !path) return;
+    const to = captureLine();
+    if (to.length < 2) {
+      if (tries < 20) requestAnimationFrame(() => runMorph(tries + 1));
+      else endMorph();
+      return;
+    }
+    const target = resample(to, MORPH_N);
+    svg.style.transition = "none";
+    svg.style.opacity = "1";
+    const t0 = performance.now(), dur = 520;
+    const step = (now: number) => {
+      if (morphFromRef.current !== from) return;
+      const k = Math.min(1, (now - t0) / dur);
+      const e = 1 - Math.pow(1 - k, 3);
+      path.setAttribute("d", pathD(from.map((p, i) => ({ x: p.x + (target[i].x - p.x) * e, y: p.y + (target[i].y - p.y) * e }))));
+      svg.style.filter = `blur(${(2.5 * (1 - e)).toFixed(2)}px)`;
+      if (k < 1) requestAnimationFrame(step);
+      else endMorph();
+    };
+    requestAnimationFrame(step);
+  }
 
   // ---- data ---------------------------------------------------------------
   useEffect(() => {
@@ -696,7 +796,11 @@ export function KLineChart({
       // Switching series (timeframe, coin): blur in from a small slide instead of a
       // hard cut, so the line reads as moving to its new shape.
       const el = containerRef.current;
-      if (el && prev.length > 0) {
+      const switched = prev.length > 0 || switchingRef.current;
+      switchingRef.current = false;
+      if (morphFromRef.current) {
+        requestAnimationFrame(() => requestAnimationFrame(() => runMorph()));
+      } else if (el && switched) {
         el.style.transition = "none";
         el.style.filter = "blur(6px)";
         el.style.opacity = "0.35";
@@ -1214,6 +1318,9 @@ export function KLineChart({
 
       {/* Chart container, always mounted so the chart can attach even before data */}
       <div ref={containerRef} className="h-full w-full" />
+      <svg ref={ghostSvgRef} className="pointer-events-none absolute inset-0 z-10 h-full w-full" style={{ opacity: 0 }} aria-hidden>
+        <path ref={ghostPathRef} fill="none" stroke={ACCENT} strokeWidth={2} strokeLinejoin="round" strokeLinecap="round" />
+      </svg>
 
       {/* Phones: the time axis is a thin strip the chart barely registers, so give it a
           wide touch target of its own. Drag right to zoom in, left to zoom out. */}
@@ -1329,12 +1436,12 @@ export function KLineChart({
       </div>
 
       {/* Loading / empty as overlays (never early-return the container away) */}
-      {isLoading && (!data || data.length === 0) && (
+      {isLoading && !morphing && (!data || data.length === 0) && (
         <div className={`absolute inset-0 flex items-center justify-center ${isDark ? "bg-[#0a0a0a]" : "bg-white"}`}>
           <div className={`h-6 w-6 animate-spin rounded-full border-2 border-t-transparent ${isDark ? "border-white/25" : "border-black/20"}`} />
         </div>
       )}
-      {!isLoading && (!data || data.length === 0) && (
+      {!isLoading && !morphing && (!data || data.length === 0) && (
         <div
           className={`absolute inset-0 flex items-center justify-center text-sm ${
             isDark ? "bg-[#0a0a0a] text-white/35" : "bg-white text-gray-400"

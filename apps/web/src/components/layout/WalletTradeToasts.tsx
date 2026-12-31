@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui/Toast";
 import { getTrackedWallets } from "@/stores/pulseStore";
 import { shortenAddress } from "@/lib/wallet";
+import { pushNotif } from "@/lib/notifications";
 
 /**
  * App-wide listener for tracked-wallet trades (pushed over the pulse socket,
@@ -25,6 +26,7 @@ export function WalletTradeToasts() {
       const verb = t.type === "buy" ? "bought" : "sold";
       const msg = `${who} ${verb} ${Number(t.solAmount).toFixed(2)} SOL of ${t.symbol}`;
       showToast(msg, t.type === "buy" ? "success" : "error");
+      pushNotif({ trader: t.trader, type: t.type === "buy" ? "buy" : "sell", solAmount: Number(t.solAmount) || 0, symbol: t.symbol || "?", mint: t.mint });
       try {
         if ("Notification" in window && Notification.permission === "granted" && document.hidden) {
           const n = new Notification("Polyx, wallet activity", { body: msg });

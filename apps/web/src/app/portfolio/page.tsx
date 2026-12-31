@@ -9,7 +9,9 @@ import { PumpCashbackCard } from "@/components/portfolio/PumpCashbackCard";
 import { useTradeLogStore, type LoggedTrade } from "@/stores/tradeLogStore";
 import { useDemoStore } from "@/stores/demoStore";
 import { tokenPnl } from "@/lib/portfolio";
-import { PnlLine, type PnlPoint } from "@/components/charts/PnlLine";
+import type { PnlPoint } from "@/components/charts/PnlLine";
+import { PnlChart } from "@/components/portfolio/PnlChart";
+import { Sol } from "@/components/ui/Sol";
 import { imgSrc } from "@/lib/imgSrc";
 import { formatNumber, shortenAddress, cn } from "@/lib/utils";
 import {
@@ -23,13 +25,8 @@ import Link from "next/link";
 import {
   ChevronLeft,
   ChevronRight,
-  TrendingUp,
-  Flame,
-  Trophy,
-  BarChart3,
-  ArrowUpRight,
-  ArrowDownRight,
-  Share2,
+  CalendarDays,
+  Share,
   X,
   Download,
   Copy,
@@ -216,7 +213,10 @@ export default function PortfolioPage() {
   const [serverData, setServerData] = useState<PnLData | null>(null);
   const [market, setMarket] = useState<Map<string, MarketInfo>>(new Map());
   const [isLoading, setIsLoading] = useState(true);
-  const [activeTab, setActiveTab] = useState<"overview" | "positions" | "launched">("overview");
+  const [activeTab, setActiveTab] = useState<"open" | "closed" | "launched">("open");
+  // The range to go back to when the calendar is closed.
+  const [lastRange, setLastRange] = useState<Range>("30d");
+  const [scrub, setScrub] = useState<number | null>(null);
 
   // Share card state
   const [showShareModal, setShowShareModal] = useState(false);
@@ -449,18 +449,16 @@ export default function PortfolioPage() {
         img.src = customBgImage;
       });
     } else {
-      // Default gradient background
-      const gradient = ctx.createLinearGradient(0, 0, width, height);
-      gradient.addColorStop(0, "#D4785A");
-      gradient.addColorStop(0.5, "#DE8A6E");
-      gradient.addColorStop(1, "#FFB088");
-      ctx.fillStyle = gradient;
+      // Default: a solid dark card, no gradient.
+      ctx.fillStyle = SHARE_BG;
       ctx.fillRect(0, 0, width, height);
     }
 
-    // Dark overlay
-    ctx.fillStyle = "rgba(0, 0, 0, 0.3)";
-    ctx.fillRect(0, 0, width, height);
+    // Dark overlay so text reads over a custom photo
+    if (customBgImage) {
+      ctx.fillStyle = "rgba(0, 0, 0, 0.3)";
+      ctx.fillRect(0, 0, width, height);
+    }
 
     // Get PnL data
     const pnl = selectedDayForShare?.pnl ?? data?.summary.totalRealizedPnl ?? 0;
@@ -493,7 +491,7 @@ export default function PortfolioPage() {
 
     // PnL value
     ctx.font = "bold 72px system-ui, -apple-system, sans-serif";
-    ctx.fillStyle = isPositive ? "#4ade80" : "#f87171";
+    ctx.fillStyle = isPositive ? "#7FD39B" : "#EF8A80";
     const pnlText = `${isPositive ? "+" : ""}${pnl.toFixed(4)} SOL`;
     ctx.fillText(pnlText, width / 2, height * 0.52);
 
@@ -581,457 +579,393 @@ export default function PortfolioPage() {
     }
   };
 
+  const strong = isDark ? "text-white" : "text-black";
+  const muted = isDark ? "text-white/45" : "text-black/45";
+  const isCalendar = period === "calendar";
+
+  // Local history has no calendar map of its own; it's the same days, keyed by date.
+  const calendarData = useMemo<Record<string, DailyPnL>>(
+    () => data?.calendarData ?? Object.fromEntries((data?.dailyPnL || []).map((d) => [d.date, d])),
+    [data]
+  );
+  const monthKey = `${calendarYear}-${String(calendarMonth).padStart(2, "0")}`;
+  const monthDays = useMemo(
+    () => Object.values(calendarData)
+      .filter((d) => d.date.startsWith(monthKey) && d.trades > 0)
+      .sort((a, b) => b.date.localeCompare(a.date)),
+    [calendarData, monthKey]
+  );
+
+  const total = data?.summary.totalRealizedPnl || 0;
+  const startPnl = pnlPoints[0]?.pnl ?? 0;
+  const scrubbed = scrub != null ? pnlPoints[scrub] : null;
+  const endPoint = scrubbed ?? pnlPoints[pnlPoints.length - 1];
+  const change = isCalendar
+    ? monthDays.reduce((s, d) => s + d.pnl, 0)
+    : endPoint ? endPoint.pnl - startPnl : 0;
+  const changeLabel = isCalendar
+    ? `${monthNames[calendarMonth - 1]} ${calendarYear}`
+    : scrubbed
+      ? new Date(scrubbed.t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })
+      : RANGE_LABEL[period as Range];
+
+  const roundBtn = (on: boolean) =>
+    `p-2 rounded-full border backdrop-blur-md transition-colors ${
+      on
+        ? isDark ? "bg-white/15 border-white/20 text-white" : "bg-black/10 border-black/15 text-black"
+        : isDark ? "bg-white/5 border-white/10 hover:bg-white/10 text-white" : "bg-black/5 border-black/10 hover:bg-black/10 text-black"
+    }`;
+
+  const open = data?.activePositions || [];
+  const closed = data?.closedPositions || [];
+
   return (
-    <div className={isDark ? "text-white" : "text-black"}>
+    <div className={strong}>
       {/* Rent to recover from emptied token accounts */}
       <div className="mb-3"><RentBanner /></div>
-      {/* Header */}
-      <div className="flex items-center justify-between mb-4">
-            <h1 className={`text-xl font-bold ${isDark ? "text-white" : "text-gray-900"}`}>
-              Portfolio
-            </h1>
-            <div className="flex items-center gap-2">
-              {/* Share Button */}
+
+      <div className="flex items-center justify-end gap-2">
+        <button
+          aria-label="Calendar"
+          onClick={() => setPeriod(isCalendar ? lastRange : "calendar")}
+          className={roundBtn(isCalendar)}
+        >
+          <CalendarDays className="h-5 w-5" />
+        </button>
+        <button
+          aria-label="Share"
+          onClick={() => {
+            setSelectedDayForShare(null);
+            setShowShareModal(true);
+          }}
+          className={roundBtn(false)}
+        >
+          <Share className="h-5 w-5" />
+        </button>
+      </div>
+
+      {/* PnL */}
+      <div className="mt-2 flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2 text-4xl font-semibold tracking-tight tabular-nums">
+            <span className="truncate">{signed(total)}</span>
+            <Sol className="h-7 w-7" />
+          </div>
+          <div className="mt-1 flex items-center gap-1.5 text-sm tabular-nums">
+            <span className={cn("font-medium", change >= 0 ? "text-up" : "text-down")}>{signed(change)} SOL</span>
+            <span className={muted}>{changeLabel}</span>
+          </div>
+        </div>
+        <div className="mt-2 flex shrink-0 items-center gap-0.5">
+          {RANGES.map((r) => (
+            <button
+              key={r}
+              onClick={() => { setPeriod(r); setLastRange(r); }}
+              className={cn(
+                "rounded-full px-2.5 py-1 text-xs font-medium transition-colors",
+                period === r
+                  ? isDark ? "bg-white/[0.08] text-white" : "bg-black/[0.06] text-black"
+                  : muted
+              )}
+            >
+              {RANGE_CHIP[r]}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* Cumulative PnL, or the month calendar with its days */}
+      {isCalendar ? (
+        <>
+          <PnLCalendar
+            year={calendarYear}
+            month={calendarMonth}
+            data={calendarData}
+            onPrevMonth={prevMonth}
+            onNextMonth={nextMonth}
+            onDayClick={(day) => {
+              setSelectedDayForShare(day);
+              setShowShareModal(true);
+            }}
+            monthName={monthNames[calendarMonth - 1]}
+            isDark={isDark}
+          />
+          <div className="mt-2">
+            {monthDays.map((day) => (
               <button
+                key={day.date}
                 onClick={() => {
-                  setSelectedDayForShare(null);
+                  setSelectedDayForShare(day);
                   setShowShareModal(true);
                 }}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4785A] text-white text-xs font-medium"
+                className="press flex w-full items-center justify-between py-3 text-left"
               >
-                <Share2 className="w-3.5 h-3.5" />
-                Share
-              </button>
-              {wallet && (
-                <div className={`text-xs font-mono px-2 py-1 rounded ${isDark ? "bg-white/10 text-white/60" : "bg-black/5 text-gray-500"}`}>
-                  {shortenAddress(wallet.publicKey, 4)}
+                <div>
+                  <div className="text-sm font-semibold">
+                    {new Date(`${day.date}T12:00:00`).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
+                  </div>
+                  <div className={`text-xs ${muted}`}>{day.trades} trade{day.trades !== 1 ? "s" : ""}</div>
                 </div>
-              )}
-            </div>
-          </div>
-
-          {/* Period Selector */}
-          <div className="flex gap-1 mb-4 overflow-x-auto pb-2">
-            {(["1d", "7d", "30d", "all", "calendar"] as Period[]).map((p) => (
-              <button
-                key={p}
-                onClick={() => setPeriod(p)}
-                className={cn(
-                  "px-3 py-1.5 text-xs font-medium rounded-lg whitespace-nowrap transition-colors",
-                  period === p
-                    ? "bg-[#D4785A] text-white"
-                    : isDark
-                    ? "bg-white/10 text-white/60 hover:bg-white/20"
-                    : "bg-black/5 text-gray-500 hover:bg-black/10"
-                )}
-              >
-                {p === "calendar" ? "Calendar" : p.toUpperCase()}
+                <div className={cn("flex items-center gap-1 text-sm font-semibold tabular-nums", day.pnl >= 0 ? "text-up" : "text-down")}>
+                  {signed(day.pnl)}
+                  <Sol className="h-3.5 w-3.5" />
+                </div>
               </button>
             ))}
+            {monthDays.length === 0 && (
+              <p className={`py-8 text-center text-sm ${muted}`}>No trades this month</p>
+            )}
           </div>
+        </>
+      ) : (
+        <div className="-mx-1 mt-4">
+          <PnlChart points={pnlPoints} onScrub={setScrub} isDark={isDark} />
+        </div>
+      )}
 
-          {/* Tabs */}
-          <div className="flex gap-2 mb-4">
-            <button
-              onClick={() => setActiveTab("overview")}
-              className={cn(
-                "flex-1 py-2 text-sm font-medium rounded-lg transition-colors",
-                activeTab === "overview"
-                  ? isDark ? "bg-white/20 text-white" : "bg-black/10 text-black"
-                  : isDark ? "text-white/50" : "text-gray-400"
-              )}
-            >
-              Overview
-            </button>
-            <button
-              onClick={() => setActiveTab("positions")}
-              className={cn(
-                "flex-1 py-2 text-sm font-medium rounded-lg transition-colors",
-                activeTab === "positions"
-                  ? isDark ? "bg-white/20 text-white" : "bg-black/10 text-black"
-                  : isDark ? "text-white/50" : "text-gray-400"
-              )}
-            >
-              Positions
-            </button>
-            <button
-              onClick={() => setActiveTab("launched")}
-              className={cn(
-                "flex-1 py-2 text-sm font-medium rounded-lg transition-colors",
-                activeTab === "launched"
-                  ? isDark ? "bg-white/20 text-white" : "bg-black/10 text-black"
-                  : isDark ? "text-white/50" : "text-gray-400"
-              )}
-            >
-              Launched
-            </button>
-          </div>
+      {/* Stats */}
+      <div className="mt-5 grid grid-cols-4 gap-2">
+        <Stat label="Volume" isDark={isDark}>
+          {formatNumber(data?.summary.totalVolume || 0, 2)}
+          <Sol className="h-3.5 w-3.5" />
+        </Stat>
+        <Stat label="Win rate" isDark={isDark}>{((data?.summary.winRate || 0) * 100).toFixed(0)}%</Stat>
+        <Stat label="Streak" isDark={isDark}>
+          {data?.summary.currentStreak || 0} day{(data?.summary.currentStreak || 0) === 1 ? "" : "s"}
+        </Stat>
+        <Stat label="Trades" isDark={isDark}>{data?.summary.totalTrades || 0}</Stat>
+      </div>
 
-          {activeTab === "launched" ? (
-            <LaunchedSection isDark={isDark} />
-          ) : isLoading ? (
-            <div className="flex items-center justify-center py-20">
-              <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4785A] border-t-transparent" />
-            </div>
-          ) : activeTab === "overview" ? (
-            <>
-              {/* Stats Cards */}
-              <div className="grid grid-cols-2 gap-3 mb-4">
-                <StatCard
-                  icon={<TrendingUp className="w-4 h-4" />}
-                  label="Total PnL"
-                  value={`${data?.summary.totalRealizedPnl && data.summary.totalRealizedPnl >= 0 ? "+" : ""}${(data?.summary.totalRealizedPnl || 0).toFixed(4)} SOL`}
-                  positive={(data?.summary.totalRealizedPnl || 0) >= 0}
-                  isDark={isDark}
-                />
-                <StatCard
-                  icon={<BarChart3 className="w-4 h-4" />}
-                  label="Volume"
-                  value={`${formatNumber(data?.summary.totalVolume || 0, 2)} SOL`}
-                  isDark={isDark}
-                />
-                <StatCard
-                  icon={<Flame className="w-4 h-4" />}
-                  label="Current Streak"
-                  value={`${data?.summary.currentStreak || 0} days`}
-                  isDark={isDark}
-                />
-                <StatCard
-                  icon={<Trophy className="w-4 h-4" />}
-                  label="Win Rate"
-                  value={`${((data?.summary.winRate || 0) * 100).toFixed(0)}%`}
-                  isDark={isDark}
-                />
-              </div>
+      {/* Tabs */}
+      <div className="mt-7 flex items-center gap-6">
+        {([
+          ["open", "Open", open.length],
+          ["closed", "Closed", closed.length],
+          ["launched", "Launched", null],
+        ] as const).map(([key, label, count]) => (
+          <button
+            key={key}
+            onClick={() => setActiveTab(key)}
+            className={cn("relative pb-2 text-sm font-semibold transition-colors", activeTab === key ? strong : muted)}
+          >
+            {label}
+            {count != null && <span className={cn("ml-1 font-normal", muted)}>{count}</span>}
+            {activeTab === key && (
+              <span className="absolute bottom-0 left-0 h-0.5 w-5 rounded-full bg-current" />
+            )}
+          </button>
+        ))}
+      </div>
 
-              {/* PnL Chart or Calendar */}
-              {period === "calendar" ? (
-                <PnLCalendar
-                  year={calendarYear}
-                  month={calendarMonth}
-                  data={data?.calendarData || {}}
-                  onPrevMonth={prevMonth}
-                  onNextMonth={nextMonth}
-                  onDayClick={(day) => {
-                    setSelectedDayForShare(day);
-                    setShowShareModal(true);
-                  }}
-                  monthName={monthNames[calendarMonth - 1]}
-                  isDark={isDark}
-                />
-              ) : (
-                <PnLChart points={pnlPoints} isDark={isDark} />
-              )}
-
-              {/* Recent Activity */}
-              <div className={`mt-4 p-4 rounded-xl border ${isDark ? "bg-white/5 border-white/10" : "bg-white border-gray-200"}`}>
-                <h3 className={`text-sm font-semibold mb-3 ${isDark ? "text-white" : "text-gray-900"}`}>
-                  Recent Daily PnL
-                </h3>
-                <div className="space-y-2">
-                  {data?.dailyPnL.slice(-5).reverse().map((day) => (
-                    <div key={day.date} className="flex items-center justify-between">
-                      <span className={`text-xs ${isDark ? "text-white/60" : "text-gray-500"}`}>
-                        {new Date(day.date).toLocaleDateString("en-US", { month: "short", day: "numeric" })}
-                      </span>
-                      <div className="flex items-center gap-2">
-                        <span className={`text-xs ${isDark ? "text-white/40" : "text-gray-400"}`}>
-                          {day.trades} trades
-                        </span>
-                        <span className={cn(
-                          "text-xs font-medium",
-                          day.pnl >= 0 ? "text-green-500" : "text-red-500"
-                        )}>
-                          {day.pnl >= 0 ? "+" : ""}{day.pnl.toFixed(4)} SOL
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                  {(!data?.dailyPnL || data.dailyPnL.length === 0) && (
-                    <p className={`text-xs text-center py-4 ${isDark ? "text-white/40" : "text-gray-400"}`}>
-                      No trading activity
-                    </p>
-                  )}
-                </div>
-              </div>
-            </>
-          ) : (
-            /* Positions Tab */
-            <div className="space-y-4">
-              <PumpCashbackCard isDark={isDark} />
-              {/* Active Positions */}
-              <div>
-                <h3 className={`text-sm font-semibold mb-3 flex items-center gap-2 ${isDark ? "text-white" : "text-gray-900"}`}>
-                  <div className="w-2 h-2 rounded-full bg-green-500" />
-                  Active Positions ({data?.activePositions?.length || 0})
-                </h3>
-                <div className="space-y-2">
-                  {data?.activePositions?.map((pos) => (
-                    <PositionCard key={pos.mint} position={pos} isDark={isDark} />
-                  ))}
-                  {(!data?.activePositions || data.activePositions.length === 0) && (
-                    <p className={`text-xs text-center py-4 ${isDark ? "text-white/40" : "text-gray-400"}`}>
-                      No active positions
-                    </p>
-                  )}
-                </div>
-              </div>
-
-              {/* Closed Positions */}
-              <div>
-                <h3 className={`text-sm font-semibold mb-3 flex items-center gap-2 ${isDark ? "text-white" : "text-gray-900"}`}>
-                  <div className="w-2 h-2 rounded-full bg-gray-500" />
-                  Closed Positions ({data?.closedPositions?.length || 0})
-                </h3>
-                <div className="space-y-2">
-                  {data?.closedPositions?.slice(0, 10).map((pos) => (
-                    <PositionCard key={pos.mint} position={pos} isDark={isDark} />
-                  ))}
-                  {(!data?.closedPositions || data.closedPositions.length === 0) && (
-                    <p className={`text-xs text-center py-4 ${isDark ? "text-white/40" : "text-gray-400"}`}>
-                      No closed positions
-                    </p>
-                  )}
-                </div>
-              </div>
-            </div>
-          )}
+      <div className="mt-1">
+        {activeTab === "launched" ? (
+          <LaunchedSection isDark={isDark} />
+        ) : isLoading && !data ? (
+          <Spinner />
+        ) : activeTab === "open" ? (
+          <>
+            <div className="mt-2"><PumpCashbackCard isDark={isDark} /></div>
+            {open.map((pos) => <PositionRow key={pos.mint} position={pos} isDark={isDark} />)}
+            {open.length === 0 && <p className={`py-12 text-center text-sm ${muted}`}>No open positions</p>}
+          </>
+        ) : (
+          <>
+            {closed.map((pos) => <PositionRow key={pos.mint} position={pos} isDark={isDark} />)}
+            {closed.length === 0 && <p className={`py-12 text-center text-sm ${muted}`}>No closed positions</p>}
+          </>
+        )}
+      </div>
 
       {/* Hidden canvas for generating share card */}
-        <canvas ref={shareCanvasRef} className="hidden" />
+      <canvas ref={shareCanvasRef} className="hidden" />
 
-        {/* Hidden file input for custom background */}
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          className="hidden"
-          onChange={(e) => {
-            const file = e.target.files?.[0];
-            if (file) {
-              const reader = new FileReader();
-              reader.onload = (ev) => {
-                setCustomBgImage(ev.target?.result as string);
-              };
-              reader.readAsDataURL(file);
-            }
-          }}
-        />
+      {/* Hidden file input for custom background */}
+      <input
+        ref={fileInputRef}
+        type="file"
+        accept="image/*"
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0];
+          if (file) {
+            const reader = new FileReader();
+            reader.onload = (ev) => {
+              setCustomBgImage(ev.target?.result as string);
+            };
+            reader.readAsDataURL(file);
+          }
+        }}
+      />
 
-        {/* Share Modal */}
-        {showShareModal && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
-            <div className={`relative w-full max-w-sm rounded-2xl overflow-hidden ${isDark ? "bg-[#111] border border-white/10" : "bg-white border border-gray-200"}`}>
-              {/* Modal Header */}
-              <div className={`flex items-center justify-between p-4 border-b ${isDark ? "border-white/10" : "border-gray-200"}`}>
-                <h3 className={`text-lg font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>Share PnL Card</h3>
-                <button
-                  onClick={() => setShowShareModal(false)}
-                  className={`p-2 rounded-lg transition-colors ${isDark ? "hover:bg-white/10 text-white/60" : "hover:bg-gray-100 text-gray-500"}`}
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
+      {/* Share Modal */}
+      {showShareModal && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 backdrop-blur-sm p-4">
+          <div className={`relative w-full max-w-sm rounded-2xl overflow-hidden border ${isDark ? "bg-[#111] border-white/10" : "bg-white border-black/10"}`}>
+            <div className="flex items-center justify-between px-4 pt-4">
+              <h3 className="text-base font-semibold">Share PnL</h3>
+              <button
+                aria-label="Close"
+                onClick={() => setShowShareModal(false)}
+                className={`p-1.5 rounded-full transition-colors ${isDark ? "hover:bg-white/10 text-white/60" : "hover:bg-black/5 text-black/50"}`}
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
 
-              {/* Card Preview */}
-              <div className="p-4">
-                <div
-                  className="relative w-full aspect-[4/3] rounded-xl overflow-hidden"
-                  style={{
-                    background: customBgImage
-                      ? `url(${customBgImage}) center/cover`
-                      : "linear-gradient(135deg, #D4785A 0%, #DE8A6E 50%, #FFB088 100%)"
-                  }}
-                >
-                  {/* Overlay */}
-                  <div className="absolute inset-0 bg-black/30" />
-
-                  {/* Card Content */}
-                  <div className="relative h-full flex flex-col justify-between p-4 text-white">
-                    {/* Logo */}
-                    <div className="flex items-center gap-2">
-                      <span className="text-xl font-bold">[poly<span className="text-[#D4785A]">x</span>]</span>
-                    </div>
-
-                    {/* PnL Display */}
-                    <div className="text-center">
-                      {selectedDayForShare ? (
-                        <>
-                          <p className="text-xs opacity-80 mb-1">
-                            {new Date(selectedDayForShare.date).toLocaleDateString(undefined, {
-                              weekday: "long", month: "long", day: "numeric"
-                            })}
-                          </p>
-                          <p className={`text-3xl font-bold ${selectedDayForShare.pnl >= 0 ? "text-green-400" : "text-red-400"}`}>
-                            {selectedDayForShare.pnl >= 0 ? "+" : ""}{selectedDayForShare.pnl.toFixed(4)} SOL
-                          </p>
-                          <p className="text-xs opacity-60 mt-1">
-                            {selectedDayForShare.trades} trade{selectedDayForShare.trades !== 1 ? "s" : ""}
-                          </p>
-                        </>
-                      ) : (
-                        <>
-                          <p className="text-xs opacity-80 mb-1">
-                            {period === "calendar"
-                              ? `${monthNames[calendarMonth - 1]} ${calendarYear}`
-                              : period === "all" ? "All Time" : `Last ${period.toUpperCase()}`} PnL
-                          </p>
-                          <p className={`text-3xl font-bold ${(data?.summary.totalRealizedPnl || 0) >= 0 ? "text-green-400" : "text-red-400"}`}>
-                            {(data?.summary.totalRealizedPnl || 0) >= 0 ? "+" : ""}{(data?.summary.totalRealizedPnl || 0).toFixed(4)} SOL
-                          </p>
-                          <p className="text-xs opacity-60 mt-1">
-                            {data?.summary.totalTrades || 0} trades • {((data?.summary.winRate || 0) * 100).toFixed(0)}% win rate
-                          </p>
-                        </>
-                      )}
-                    </div>
-
-                    {/* Footer */}
-                    <div className="flex items-center justify-between text-[10px] opacity-60">
-                      <span>{new Date().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</span>
-                      <span>polyx.trade</span>
-                    </div>
-                  </div>
-                </div>
-              </div>
-
-              {/* Actions */}
-              <div className={`p-4 border-t ${isDark ? "border-white/10" : "border-gray-200"}`}>
-                {/* Background selector */}
-                <div className="flex items-center gap-2 mb-3">
-                  <span className={`text-xs ${isDark ? "text-white/40" : "text-gray-500"}`}>Background:</span>
-                  <div className="flex gap-1">
-                    <button
-                      onClick={() => setCustomBgImage(null)}
-                      className={cn(
-                        "px-2 py-1 text-xs rounded transition-colors",
-                        !customBgImage
-                          ? "bg-[#D4785A] text-white"
-                          : isDark ? "bg-white/5 text-white/60 hover:bg-white/10" : "bg-gray-100 text-gray-600"
-                      )}
-                    >
-                      Default
-                    </button>
-                    <button
-                      onClick={() => fileInputRef.current?.click()}
-                      className={cn(
-                        "px-2 py-1 text-xs rounded transition-colors flex items-center gap-1",
-                        customBgImage
-                          ? "bg-[#D4785A] text-white"
-                          : isDark ? "bg-white/5 text-white/60 hover:bg-white/10" : "bg-gray-100 text-gray-600"
-                      )}
-                    >
-                      <ImageIcon className="w-3 h-3" />
-                      Custom
-                    </button>
-                  </div>
-                </div>
-
-                {/* Buttons */}
-                <div className="flex items-center gap-2">
-                  <button
-                    onClick={handleCopyCard}
-                    disabled={isGeneratingCard}
-                    className={cn(
-                      "flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg transition-colors disabled:opacity-50",
-                      isDark ? "bg-white/5 hover:bg-white/10 border border-white/10 text-white" : "bg-gray-100 hover:bg-gray-200 text-gray-900"
-                    )}
-                  >
-                    {cardCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
-                    <span className="text-sm font-medium">{cardCopied ? "Copied" : "Copy"}</span>
-                  </button>
-                  <button
-                    onClick={handleDownloadCard}
-                    disabled={isGeneratingCard}
-                    className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg bg-[#D4785A] hover:bg-[#DE8A6E] text-white transition-colors disabled:opacity-50"
-                  >
-                    {isGeneratingCard ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
+            {/* Card Preview */}
+            <div className="p-4">
+              <div
+                className="relative w-full aspect-[4/3] rounded-xl overflow-hidden"
+                style={{ background: customBgImage ? `url(${customBgImage}) center/cover` : SHARE_BG }}
+              >
+                {customBgImage && <div className="absolute inset-0 bg-black/30" />}
+                <div className="relative h-full flex flex-col justify-between p-4 text-white">
+                  <span className="text-xl font-bold">[poly<span className="text-[#D4785A]">x</span>]</span>
+                  <div className="text-center">
+                    {selectedDayForShare ? (
+                      <>
+                        <p className="text-xs opacity-80 mb-1">
+                          {new Date(selectedDayForShare.date).toLocaleDateString(undefined, {
+                            weekday: "long", month: "long", day: "numeric"
+                          })}
+                        </p>
+                        <p className={`text-3xl font-bold ${selectedDayForShare.pnl >= 0 ? "text-up" : "text-down"}`}>
+                          {selectedDayForShare.pnl >= 0 ? "+" : ""}{selectedDayForShare.pnl.toFixed(4)} SOL
+                        </p>
+                        <p className="text-xs opacity-60 mt-1">
+                          {selectedDayForShare.trades} trade{selectedDayForShare.trades !== 1 ? "s" : ""}
+                        </p>
+                      </>
                     ) : (
-                      <Download className="h-4 w-4" />
+                      <>
+                        <p className="text-xs opacity-80 mb-1">
+                          {period === "calendar"
+                            ? `${monthNames[calendarMonth - 1]} ${calendarYear}`
+                            : period === "all" ? "All Time" : `Last ${period.toUpperCase()}`} PnL
+                        </p>
+                        <p className={`text-3xl font-bold ${total >= 0 ? "text-up" : "text-down"}`}>
+                          {total >= 0 ? "+" : ""}{total.toFixed(4)} SOL
+                        </p>
+                        <p className="text-xs opacity-60 mt-1">
+                          {data?.summary.totalTrades || 0} trades • {((data?.summary.winRate || 0) * 100).toFixed(0)}% win rate
+                        </p>
+                      </>
                     )}
-                    <span className="text-sm font-medium">Download</span>
-                  </button>
+                  </div>
+                  <div className="flex items-center justify-between text-[10px] opacity-60">
+                    <span>{new Date().toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" })}</span>
+                    <span>polyx.trade</span>
+                  </div>
                 </div>
               </div>
             </div>
+
+            <div className="px-4 pb-4">
+              {/* Background */}
+              <div className="flex gap-1 mb-3">
+                {([
+                  [!customBgImage, "Default", () => setCustomBgImage(null)],
+                  [!!customBgImage, "Custom", () => fileInputRef.current?.click()],
+                ] as const).map(([on, label, act]) => (
+                  <button
+                    key={label}
+                    onClick={act}
+                    className={cn(
+                      "flex items-center gap-1 rounded-full px-3 py-1 text-xs font-medium transition-colors",
+                      on
+                        ? isDark ? "bg-white/[0.12] text-white" : "bg-black/[0.08] text-black"
+                        : muted
+                    )}
+                  >
+                    {label === "Custom" && <ImageIcon className="w-3 h-3" />}
+                    {label}
+                  </button>
+                ))}
+              </div>
+
+              <div className="flex items-center gap-2">
+                <button
+                  onClick={handleCopyCard}
+                  disabled={isGeneratingCard}
+                  className={cn(
+                    "flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl transition-colors disabled:opacity-50",
+                    isDark ? "bg-white/[0.08] hover:bg-white/[0.12] text-white" : "bg-black/[0.06] hover:bg-black/10 text-black"
+                  )}
+                >
+                  {cardCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                  <span className="text-sm font-medium">{cardCopied ? "Copied" : "Copy"}</span>
+                </button>
+                <button
+                  onClick={handleDownloadCard}
+                  disabled={isGeneratingCard}
+                  className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#D4785A] text-white transition-opacity disabled:opacity-50"
+                >
+                  {isGeneratingCard ? <Loader2 className="h-4 w-4 animate-spin" /> : <Download className="h-4 w-4" />}
+                  <span className="text-sm font-medium">Download</span>
+                </button>
+              </div>
+            </div>
           </div>
+        </div>
       )}
     </div>
   );
 }
 
-// Stat Card Component
-function StatCard({
-  icon,
-  label,
-  value,
-  positive,
-  isDark,
-}: {
-  icon: React.ReactNode;
-  label: string;
-  value: string;
-  positive?: boolean;
-  isDark: boolean;
-}) {
+type Range = "1d" | "7d" | "30d" | "all";
+const RANGES: Range[] = ["1d", "7d", "30d", "all"];
+const RANGE_CHIP: Record<Range, string> = { "1d": "24h", "7d": "7d", "30d": "30d", all: "All" };
+const RANGE_LABEL: Record<Range, string> = { "1d": "Past 24h", "7d": "Past 7 days", "30d": "Past 30 days", all: "All time" };
+/** The share card's default background: solid, no gradient. */
+const SHARE_BG = "#141414";
+
+/** Signed SOL amount: 4 decimals, 2 once it's in the hundreds. */
+function signed(v: number) {
+  const a = Math.abs(v);
+  return `${v < 0 ? "-" : "+"}${a.toFixed(a >= 100 ? 2 : 4)}`;
+}
+
+function Spinner() {
   return (
-    <div className={`p-3 rounded-xl border ${isDark ? "bg-white/5 border-white/10" : "bg-white border-gray-200"}`}>
-      <div className="flex items-center gap-2 mb-1">
-        <span className={isDark ? "text-[#D4785A]" : "text-[#D4785A]"}>{icon}</span>
-        <span className={`text-xs ${isDark ? "text-white/50" : "text-gray-500"}`}>{label}</span>
-      </div>
-      <p className={cn(
-        "text-sm font-semibold",
-        positive !== undefined
-          ? positive ? "text-green-500" : "text-red-500"
-          : isDark ? "text-white" : "text-gray-900"
-      )}>
-        {value}
-      </p>
+    <div className="flex items-center justify-center py-16">
+      <div className="h-6 w-6 animate-spin rounded-full border-2 border-current border-t-transparent opacity-40" />
     </div>
   );
 }
 
-// PnL Chart: the same press-and-hold, drag-to-scrub line (with haptics) as the KOL view.
-function PnLChart({ points, isDark }: { points: PnlPoint[]; isDark: boolean }) {
-  const [scrub, setScrub] = useState<number | null>(null);
-  const card = `p-4 rounded-xl border ${isDark ? "bg-white/5 border-white/10" : "bg-white border-gray-200"}`;
-  const muted = isDark ? "text-white/40" : "text-gray-400";
-
-  if (points.length < 2) {
-    return (
-      <div className={`h-48 rounded-xl border flex items-center justify-center ${isDark ? "bg-white/5 border-white/10" : "bg-white border-gray-200"}`}>
-        <p className={`text-sm ${muted}`}>No trades</p>
-      </div>
-    );
-  }
-
-  const at = points[scrub ?? points.length - 1];
-  const up = at.pnl >= 0;
-  const when = new Date(at.t);
-  const day = (t: number) => new Date(t).toLocaleDateString("en-US", { month: "short", day: "numeric" });
-
+function Stat({ label, isDark, children }: { label: string; isDark: boolean; children: React.ReactNode }) {
   return (
-    <div className={card}>
-      <div className="flex items-start justify-between mb-3">
-        <div>
-          <h3 className={`text-sm font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>Cumulative PnL</h3>
-          {scrub != null && (
-            <div className={`text-[11px] tabular-nums ${muted}`}>
-              {day(at.t)} {when.toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" })}
-            </div>
-          )}
+    <div className="min-w-0">
+      <div className={`text-xs ${isDark ? "text-white/45" : "text-black/45"}`}>{label}</div>
+      <div className="mt-0.5 flex items-center gap-1 truncate text-sm font-semibold tabular-nums">{children}</div>
+    </div>
+  );
+}
+
+function TokenLogo({ src, label }: { src: string | null; label: string }) {
+  const [failed, setFailed] = useState(false);
+  // The logo arrives on a later poll for fresh launches, so a failure against the
+  // old (null/stale) src must not stick.
+  useEffect(() => { setFailed(false); }, [src]);
+  return (
+    <div className="w-10 h-10 rounded-full overflow-hidden bg-white/10 flex-shrink-0">
+      {/* unoptimized like every other logo on the site: these are already resized and
+          cached by our own /img service, Next's optimizer breaks them. */}
+      {src && !failed ? (
+        <Image
+          src={imgSrc(src)!}
+          alt={label}
+          width={40}
+          height={40}
+          unoptimized
+          onError={() => setFailed(true)}
+          className="w-full h-full object-cover"
+        />
+      ) : (
+        <div className="w-full h-full flex items-center justify-center text-xs font-bold opacity-50">
+          {label.slice(0, 2)}
         </div>
-        <span className={cn("text-sm font-mono font-semibold tabular-nums", up ? "text-up" : "text-down")}>
-          {up ? "+" : "-"}{Math.abs(at.pnl).toFixed(4)} SOL
-        </span>
-      </div>
-      <PnlLine points={points} onScrub={setScrub} isDark={isDark} />
-      <div className={`mt-1.5 flex justify-between text-[10px] tabular-nums ${muted}`}>
-        <span>{day(points[0].t)}</span>
-        <span>{day(points[points.length - 1].t)}</span>
-      </div>
+      )}
     </div>
   );
 }
@@ -1059,40 +993,31 @@ function PnLCalendar({
   const daysInMonth = new Date(year, month, 0).getDate();
   const firstDayOfMonth = new Date(year, month - 1, 1).getDay();
   const days = Array.from({ length: daysInMonth }, (_, i) => i + 1);
-  const weekDays = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+  const weekDays = ["S", "M", "T", "W", "T", "F", "S"];
+  const muted = isDark ? "text-white/40" : "text-black/40";
 
   return (
-    <div className={`p-4 rounded-xl border ${isDark ? "bg-white/5 border-white/10" : "bg-white border-gray-200"}`}>
-      {/* Month Navigation */}
-      <div className="flex items-center justify-between mb-4">
-        <button onClick={onPrevMonth} className={`p-1 rounded ${isDark ? "hover:bg-white/10" : "hover:bg-black/5"}`}>
-          <ChevronLeft className="w-5 h-5" />
+    <div className="mt-4">
+      <div className="flex items-center justify-between mb-3">
+        <button aria-label="Previous month" onClick={onPrevMonth} className={`p-1.5 rounded-full ${isDark ? "hover:bg-white/10" : "hover:bg-black/5"}`}>
+          <ChevronLeft className="w-4 h-4" />
         </button>
-        <h3 className={`text-sm font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>
-          {monthName} {year}
-        </h3>
-        <button onClick={onNextMonth} className={`p-1 rounded ${isDark ? "hover:bg-white/10" : "hover:bg-black/5"}`}>
-          <ChevronRight className="w-5 h-5" />
+        <h3 className="text-sm font-semibold">{monthName} {year}</h3>
+        <button aria-label="Next month" onClick={onNextMonth} className={`p-1.5 rounded-full ${isDark ? "hover:bg-white/10" : "hover:bg-black/5"}`}>
+          <ChevronRight className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Week Days Header */}
-      <div className="grid grid-cols-7 gap-1 mb-2">
-        {weekDays.map((day) => (
-          <div key={day} className={`text-center text-[10px] font-medium ${isDark ? "text-white/40" : "text-gray-400"}`}>
-            {day}
-          </div>
+      <div className="grid grid-cols-7 gap-1 mb-1">
+        {weekDays.map((day, i) => (
+          <div key={i} className={`text-center text-[10px] font-medium ${muted}`}>{day}</div>
         ))}
       </div>
 
-      {/* Calendar Grid */}
       <div className="grid grid-cols-7 gap-1">
-        {/* Empty cells for days before first of month */}
         {Array.from({ length: firstDayOfMonth }).map((_, i) => (
           <div key={`empty-${i}`} className="aspect-square" />
         ))}
-
-        {/* Day cells */}
         {days.map((day) => {
           const dateStr = `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
           const dayData = data[dateStr];
@@ -1104,14 +1029,14 @@ function PnLCalendar({
               key={day}
               onClick={() => hasTrades && dayData && onDayClick?.(dayData)}
               className={cn(
-                "aspect-square rounded-md flex flex-col items-center justify-center text-[10px] relative transition-transform",
+                "aspect-square rounded-lg flex flex-col items-center justify-center text-[10px] tabular-nums transition-transform",
                 hasTrades
                   ? pnl > 0
-                    ? "bg-green-500/20 text-green-500 cursor-pointer active:scale-95"
+                    ? "bg-up/15 text-up cursor-pointer active:scale-95"
                     : pnl < 0
-                    ? "bg-red-500/20 text-red-500 cursor-pointer active:scale-95"
-                    : isDark ? "bg-white/5 text-white/60" : "bg-black/5 text-gray-500"
-                  : isDark ? "text-white/30" : "text-gray-300"
+                    ? "bg-down/15 text-down cursor-pointer active:scale-95"
+                    : isDark ? "bg-white/5 text-white/60" : "bg-black/5 text-black/50"
+                  : isDark ? "text-white/30" : "text-black/25"
               )}
             >
               <span className="font-medium">{day}</span>
@@ -1128,79 +1053,40 @@ function PnLCalendar({
   );
 }
 
-// Position Card Component
-function PositionCard({ position, isDark }: { position: Position; isDark: boolean }) {
+function PositionRow({ position, isDark }: { position: Position; isDark: boolean }) {
   const router = useRouter();
-  const [imgFailed, setImgFailed] = useState(false);
-  // The logo arrives on a later poll for fresh launches, so a failure against the
-  // old (null/stale) src must not stick.
-  useEffect(() => { setImgFailed(false); }, [position.image]);
   // Realized + unrealized. Showing realized alone meant every open position read
   // "+0.0000 / +0.0%" forever, you haven't sold, so nothing is realized yet.
   const pnl = position.realizedPnl + position.unrealizedPnl;
   const pnlPercent = position.totalBuyCost > 0 ? (pnl / position.totalBuyCost) * 100 : 0;
   const up = pnl >= 0;
+  const label = position.symbol || shortenAddress(position.mint, 4);
+  const muted = isDark ? "text-white/45" : "text-black/45";
 
   return (
-    <div
+    <button
       onClick={() => router.push(`/token/${position.mint}?source=pulse`)}
-      className={`p-3 rounded-xl border cursor-pointer transition-colors ${isDark ? "bg-white/5 border-white/10 hover:bg-white/10" : "bg-white border-gray-200 hover:bg-gray-50"}`}
+      className="press flex w-full items-center gap-3 py-3 text-left"
     >
-      <div className="flex items-center gap-3">
-        {/* Token Image. unoptimized like every other logo on the site, routing these
-            through Next's image optimizer breaks them (the logos are already resized
-            and cached by our own /img service). */}
-        <div className="w-10 h-10 rounded-full overflow-hidden bg-white/10 flex-shrink-0">
-          {position.image && !imgFailed ? (
-            <Image
-              src={imgSrc(position.image)!}
-              alt={position.symbol}
-              width={40}
-              height={40}
-              unoptimized
-              onError={() => setImgFailed(true)}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center text-xs font-bold text-white/50">
-              {position.symbol?.slice(0, 2)}
-            </div>
-          )}
-        </div>
-
-        {/* Token Info */}
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <span className={`font-semibold text-sm truncate ${isDark ? "text-white" : "text-gray-900"}`}>
-              {position.symbol || shortenAddress(position.mint, 4)}
-            </span>
-          </div>
-          <div className={`text-xs ${isDark ? "text-white/50" : "text-gray-500"}`}>
-            {position.trades} trades
-            {position.isOpen && ` | ${formatNumber(position.currentBalance, 0)} held`}
-          </div>
-        </div>
-
-        {/* PnL */}
-        <div className="text-right">
-          <div className={cn(
-            "text-sm font-semibold flex items-center justify-end gap-1",
-            up ? "text-green-500" : "text-red-500"
-          )}>
-            {up ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
-            {up ? "+" : ""}{pnl.toFixed(4)} SOL
-          </div>
-          <div className={`text-xs ${isDark ? "text-white/40" : "text-gray-400"}`}>
-            {pnlPercent >= 0 ? "+" : ""}{pnlPercent.toFixed(1)}%
-            {position.isOpen && position.realizedPnl !== 0 && (
-              <span className="ml-1">
-                ({position.realizedPnl >= 0 ? "+" : ""}{position.realizedPnl.toFixed(3)} real)
-              </span>
-            )}
-          </div>
+      <TokenLogo src={position.image} label={label} />
+      <div className="flex-1 min-w-0">
+        <div className="text-sm font-semibold truncate">{label}</div>
+        <div className={`text-xs tabular-nums ${muted}`}>
+          {position.isOpen
+            ? `${formatNumber(position.currentBalance, 2)} held`
+            : `${position.trades} trade${position.trades !== 1 ? "s" : ""}`}
         </div>
       </div>
-    </div>
+      <div className="text-right flex-shrink-0">
+        <div className={cn("flex items-center justify-end gap-1 text-sm font-semibold tabular-nums", up ? "text-up" : "text-down")}>
+          {signed(pnl)}
+          <Sol className="h-3.5 w-3.5" />
+        </div>
+        <div className={cn("text-xs tabular-nums", up ? "text-up" : "text-down")}>
+          {pnlPercent >= 0 ? "+" : ""}{pnlPercent.toFixed(1)}%
+        </div>
+      </div>
+    </button>
   );
 }
 
@@ -1247,6 +1133,7 @@ function LaunchedSection({ isDark }: { isDark: boolean }) {
 
   const total = useMemo(() => (coins || []).reduce((s, c) => s + claimableSol(c), 0), [coins]);
   const canClaim = !!coins?.some(hasClaimable);
+  const muted = isDark ? "text-white/45" : "text-black/45";
 
   const onClaimAll = async () => {
     if (!coins || !canClaim || claiming) return;
@@ -1264,117 +1151,65 @@ function LaunchedSection({ isDark }: { isDark: boolean }) {
     }
   };
 
+  if (coins === null) return <Spinner />;
+  if (coins.length === 0) return <p className={`py-12 text-center text-sm ${muted}`}>No launched coins</p>;
+
   return (
     <div>
-      <div className="flex items-center justify-between mb-3 gap-2">
-        <h3 className={`text-sm font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>
-          Launched ({coins?.length || 0})
-        </h3>
-        <div className="flex items-center gap-2">
-          <span className={`text-sm font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>
-            {total.toFixed(4)} SOL
-          </span>
-          <button
-            onClick={onClaimAll}
-            disabled={!canClaim || claiming}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#D4785A] text-white text-xs font-medium disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {claiming && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
-            Claim all
-          </button>
+      <div className="flex items-center justify-between gap-2 py-3">
+        <div>
+          <div className={`text-xs ${muted}`}>Claimable</div>
+          <div className="mt-0.5 flex items-center gap-1 text-sm font-semibold tabular-nums">
+            {total.toFixed(4)}
+            <Sol className="h-3.5 w-3.5" />
+          </div>
         </div>
+        <button
+          onClick={onClaimAll}
+          disabled={!canClaim || claiming}
+          className="flex items-center gap-1.5 px-4 py-1.5 rounded-full bg-[#D4785A] text-white text-xs font-semibold disabled:opacity-50 disabled:cursor-not-allowed"
+        >
+          {claiming && <Loader2 className="w-3.5 h-3.5 animate-spin" />}
+          Claim all
+        </button>
       </div>
 
       {error && (
-        <div className="mb-3 text-xs text-down bg-down/10 border border-down/20 rounded-xl px-3 py-2">{error}</div>
+        <div className="mb-2 text-xs text-down bg-down/10 border border-down/20 rounded-xl px-3 py-2">{error}</div>
       )}
 
-      {coins === null ? (
-        <div className="flex items-center justify-center py-20">
-          <div className="h-8 w-8 animate-spin rounded-full border-2 border-[#D4785A] border-t-transparent" />
-        </div>
-      ) : coins.length === 0 ? (
-        <p className={`text-xs text-center py-4 ${isDark ? "text-white/40" : "text-gray-400"}`}>
-          No launched coins
-        </p>
-      ) : (
-        <div className="space-y-2">
-          {coins.map((c) => (
-            <LaunchedRow key={c.mint} coin={c} isDark={isDark} />
-          ))}
-        </div>
-      )}
+      {coins.map((c) => (
+        <LaunchedRow key={c.mint} coin={c} isDark={isDark} />
+      ))}
     </div>
   );
 }
 
 function LaunchedRow({ coin, isDark }: { coin: LaunchedCoin; isDark: boolean }) {
-  const [imgFailed, setImgFailed] = useState(false);
-  useEffect(() => { setImgFailed(false); }, [coin.image]);
   const label = coin.symbol || shortenAddress(coin.mint, 4);
   const sol = claimableSol(coin);
   const tokens = Number(coin.poolTokenFees) / 10 ** coin.decimals;
+  const muted = isDark ? "text-white/45" : "text-black/45";
 
   return (
-    <Link
-      href={`/token/${coin.mint}?source=pulse`}
-      className={`block p-3 rounded-xl border transition-colors ${isDark ? "bg-white/5 border-white/10 hover:bg-white/10" : "bg-white border-gray-200 hover:bg-gray-50"}`}
-    >
-      <div className="flex items-center gap-3">
-        <div className="w-10 h-10 rounded-full overflow-hidden bg-white/10 flex-shrink-0">
-          {coin.image && !imgFailed ? (
-            <Image
-              src={imgSrc(coin.image)!}
-              alt={label}
-              width={40}
-              height={40}
-              unoptimized
-              onError={() => setImgFailed(true)}
-              className="w-full h-full object-cover"
-            />
-          ) : (
-            <div className="w-full h-full flex items-center justify-center text-xs font-bold text-white/50">
-              {label.slice(0, 2)}
-            </div>
-          )}
+    <Link href={`/token/${coin.mint}?source=pulse`} className="press flex items-center gap-3 py-3">
+      <TokenLogo src={coin.image} label={label} />
+      <div className="flex-1 min-w-0">
+        <div className="text-sm font-semibold truncate">{label}</div>
+        <div className={`text-xs truncate ${muted}`}>
+          {coin.name ? `${coin.name} · ` : ""}{coin.graduated ? "Graduated" : "Bonding"}
         </div>
-
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <span className={`font-semibold text-sm truncate ${isDark ? "text-white" : "text-gray-900"}`}>
-              {label}
-            </span>
-            <span
-              className={cn(
-                "px-1.5 py-0.5 rounded text-[10px] font-medium flex-shrink-0",
-                coin.graduated
-                  ? "bg-[#D4785A] text-white"
-                  : isDark ? "bg-white/10 text-white/60" : "bg-black/5 text-gray-500"
-              )}
-            >
-              {coin.graduated ? "Graduated" : "Bonding"}
-            </span>
+      </div>
+      <div className="text-right flex-shrink-0">
+        <div className={cn("flex items-center justify-end gap-1 text-sm font-semibold tabular-nums", sol > 0 ? "text-up" : muted)}>
+          {sol.toFixed(4)}
+          <Sol className="h-3.5 w-3.5" />
+        </div>
+        {tokens > 0 && (
+          <div className={`text-xs tabular-nums ${muted}`}>
+            {formatNumber(tokens, 2)} {coin.symbol || ""}
           </div>
-          {coin.name && (
-            <div className={`text-xs truncate ${isDark ? "text-white/50" : "text-gray-500"}`}>
-              {coin.name}
-            </div>
-          )}
-        </div>
-
-        <div className="text-right flex-shrink-0">
-          <div className={cn(
-            "text-sm font-semibold",
-            sol > 0 ? "text-up" : isDark ? "text-white/40" : "text-gray-400"
-          )}>
-            {sol.toFixed(4)} SOL
-          </div>
-          {tokens > 0 && (
-            <div className={`text-xs ${isDark ? "text-white/40" : "text-gray-400"}`}>
-              {formatNumber(tokens, 2)} {coin.symbol || ""}
-            </div>
-          )}
-        </div>
+        )}
       </div>
     </Link>
   );
