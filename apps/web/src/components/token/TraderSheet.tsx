@@ -110,7 +110,11 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
         style={{ paddingBottom: "max(var(--sab), 20px)" }}
       >
         <div className="flex items-start gap-3">
-          <WalletFace image={tracked?.image} emoji={tracked?.emoji} label={label} isDark={isDark} />
+          {/* A face only once you have tracked it and given it one; a stranger's wallet
+              gets no placeholder letter. */}
+          {tracked && (tracked.image || tracked.emoji) && (
+            <WalletFace image={tracked.image} emoji={tracked.emoji} label={label} isDark={isDark} />
+          )}
           <div className="flex-1 min-w-0">
             <h2 className="text-lg font-semibold leading-tight break-words">{label}</h2>
             <div className="mt-0.5 flex items-center gap-2">

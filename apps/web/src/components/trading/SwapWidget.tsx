@@ -7,7 +7,7 @@ import { useDemoStore } from "@/stores/demoStore";
 import { useTradeLogStore } from "@/stores/tradeLogStore";
 import { tokenPnl } from "@/lib/portfolio";
 import { FEE_HEADROOM_SOL } from "@/lib/instantBuy";
-import { Loader2, RefreshCw, RotateCcw, Pencil, X } from "lucide-react";
+import { Loader2, RefreshCw, RotateCcw, Pencil, X, ArrowLeftRight } from "lucide-react";
 import { useThemeStore } from "@/stores/themeStore";
 import { useToast } from "@/components/ui/Toast";
 import { cn } from "@/lib/utils";
@@ -207,6 +207,7 @@ export function SwapWidget({
   const loggedTrades = useTradeLogStore((s) => s.trades);
   const isDemoStats = useDemoStore((s) => s.isDemo);
   const demoTradesStats = useDemoStore((s) => s.trades);
+  const demoPositions = useDemoStore((s) => s.positions);
   const tokenStats = useMemo<TokenStats | null>(() => {
     if (!defaultOutputMint) return null;
     const rows = isDemoStats
@@ -219,15 +220,93 @@ export function SwapWidget({
     // Holding is what the wallet actually holds once the balance has loaded. The log
     // can only approximate it (a buy is logged at its quote, not its exact fill), and
     // after a 100% sell that left a phantom remainder nobody could sell.
-    const onChain = !isDemoStats && balance && balance.walletAddress === wallet?.publicKey
-      ? balance.tokens.find((t) => t.mint === defaultOutputMint)?.uiBalance ?? 0
-      : null;
+    // Same source the sell button checks, so "Holding 32.6M" can never sit next to
+    // "Insufficient": the paper wallet in demo, the chain otherwise.
+    const onChain = isDemoStats
+      ? demoPositions[defaultOutputMint]?.uiAmount ?? 0
+      : balance && balance.walletAddress === wallet?.publicKey
+        ? balance.tokens.find((t) => t.mint === defaultOutputMint)?.uiBalance ?? 0
+        : null;
     return {
       bought: p.bought, sold: p.sold, holding: onChain ?? p.holding,
       solSpent: p.solSpent, solReceived: p.solReceived,
       pnlSol: p.totalPnl, pnlPercent: p.pnlPercent,
     };
-  }, [defaultOutputMint, loggedTrades, demoTradesStats, isDemoStats, wallet?.publicKey, currentPriceSol, balance]);
+  }, [defaultOutputMint, loggedTrades, demoTradesStats, demoPositions, isDemoStats, wallet?.publicKey, currentPriceSol, balance]);
+
+  // Position row units: USD, SOL, or token amounts. Tap the switch to cycle; remembered.
+  const [statUnit, setStatUnit] = useState<"usd" | "sol" | "tok">("usd");
+  useEffect(() => {
+    try { const u = localStorage.getItem("polyx-stat-unit"); if (u === "usd" || u === "sol" || u === "tok") setStatUnit(u); } catch {}
+  }, []);
+  const cycleStatUnit = () => setStatUnit((u) => {
+    const next = u === "usd" ? "sol" : u === "sol" ? "tok" : "usd";
+    try { localStorage.setItem("polyx-stat-unit", next); } catch {}
+    return next;
+  });
+  const [solUsd, setSolUsd] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    const load = () => fetch("/api/tickers").then((r) => r.json()).then((t) => {
+      const p = Array.isArray(t) ? Number(t.find((x: { symbol: string }) => x.symbol === "SOL")?.price) : 0;
+      if (alive && p > 0) setSolUsd(p);
+    }).catch(() => {});
+    load();
+    const id = setInterval(load, 60_000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+
+  const fmtTokAmt = (v: number) =>
+    v >= 1e9 ? `${(v / 1e9).toFixed(2)}B` : v >= 1e6 ? `${(v / 1e6).toFixed(1)}M` : v >= 1e3 ? `${(v / 1e3).toFixed(1)}K` : v.toFixed(v < 1 && v > 0 ? 4 : 0);
+  const fmtUsdAmt = (v: number) => {
+    const a = Math.abs(v);
+    const n = a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(1)}K` : a >= 1 ? a.toFixed(2) : a.toFixed(a === 0 ? 0 : 3);
+    return `${n}`;
+  };
+  const statsRow = (() => {
+    const st = tokenStats ?? { bought: 0, sold: 0, holding: 0, solSpent: 0, solReceived: 0, pnlSol: 0, pnlPercent: 0 };
+    const holdSol = st.holding * (currentPriceSol || 0);
+    const usdOk = solUsd > 0;
+    const unit = statUnit === "usd" && !usdOk ? "sol" : statUnit;
+    const money = (sol: number) => (unit === "usd" ? fmtUsdAmt(sol * solUsd) : `${fmtSol(sol)} SOL`);
+    const bought = unit === "tok" ? fmtTokAmt(st.bought) : money(st.solSpent);
+    const sold = unit === "tok" ? fmtTokAmt(st.sold) : money(st.solReceived);
+    const holding = unit === "tok" ? fmtTokAmt(st.holding) : money(holdSol);
+    const pnlAbs = unit === "usd" ? fmtUsdAmt(st.pnlSol * solUsd) : `${fmtSol(Math.abs(st.pnlSol))} SOL`;
+    const sign = st.pnlSol > 0 ? "+" : st.pnlSol < 0 ? "-" : "+";
+    const pnlTone = st.pnlSol > 0 ? "text-up" : st.pnlSol < 0 ? "text-down" : isDark ? "text-white/50" : "text-gray-500";
+    const label = cn("text-[11px]", isDark ? "text-white/30" : "text-gray-400");
+    return (
+      <div className="grid grid-cols-4 gap-2 text-center">
+        <div>
+          <div className={label}>Bought</div>
+          <div className="text-xs font-mono tabular-nums text-up">{bought}</div>
+        </div>
+        <div>
+          <div className={label}>Sold</div>
+          <div className="text-xs font-mono tabular-nums text-down">{sold}</div>
+        </div>
+        <div>
+          <div className={label}>Holding</div>
+          <div className={cn("text-xs font-mono tabular-nums", isDark ? "text-white/70" : "text-gray-700")}>{holding}</div>
+        </div>
+        <div>
+          <button
+            type="button"
+            onClick={cycleStatUnit}
+            aria-label={`Show in ${unit === "usd" ? "SOL" : unit === "sol" ? "tokens" : "USD"}`}
+            className={cn("inline-flex items-center gap-1", label)}
+          >
+            PnL <ArrowLeftRight className="h-3 w-3 text-[#D4785A]" />
+          </button>
+          <div className={cn("text-xs font-mono tabular-nums leading-tight", pnlTone)}>
+            <div>{sign}{unit === "usd" ? pnlAbs.replace("$-", "$") : pnlAbs}</div>
+            <div className="text-[10px] opacity-70">{st.pnlPercent >= 0 ? "+" : ""}{st.pnlPercent.toFixed(1)}%</div>
+          </div>
+        </div>
+      </div>
+    );
+  })();
 
   const inputMint = isBuy ? SOL_MINT : defaultOutputMint;
   const outputMint = isBuy ? defaultOutputMint : SOL_MINT;
@@ -910,33 +989,7 @@ export function SwapWidget({
           </div>
         )}
 
-        {/* Stats Row - Holding & PnL - always show */}
-        <div className={cn(
-          "mt-3 pt-2 border-t grid grid-cols-2 gap-2 text-center",
-          isDark ? "border-white/10" : "border-black/10"
-        )}>
-          <div>
-            <div className={cn("text-[11px]", isDark ? "text-white/30" : "text-gray-400")}>Holding</div>
-            <div className={cn("text-xs font-mono", isDark ? "text-white/60" : "text-gray-600")}>
-              {tokenStats ? (
-                tokenStats.holding >= 1000000 ? `${(tokenStats.holding / 1000000).toFixed(1)}M` :
-                tokenStats.holding >= 1000 ? `${(tokenStats.holding / 1000).toFixed(1)}K` :
-                tokenStats.holding.toFixed(tokenStats.holding < 1 ? 4 : 2)
-              ) : "0"}
-            </div>
-          </div>
-          <div>
-            <div className={cn("text-[11px]", isDark ? "text-white/30" : "text-gray-400")}>PnL</div>
-            <div className={cn(
-              "text-xs font-mono",
-              tokenStats && tokenStats.pnlPercent !== 0
-                ? tokenStats.pnlPercent > 0 ? "text-up" : "text-down"
-                : isDark ? "text-white/50" : "text-gray-500"
-            )}>
-              {tokenStats ? `${tokenStats.pnlPercent >= 0 ? "+" : ""}${tokenStats.pnlPercent.toFixed(1)}%` : "+0.0%"}
-            </div>
-          </div>
-        </div>
+        <div className={cn("mt-3 pt-2 border-t", isDark ? "border-white/10" : "border-black/10")}>{statsRow}</div>
       </div>
     );
   }
@@ -1314,55 +1367,8 @@ export function SwapWidget({
           )}
         </button>
 
-        {/* Stats Row, ALWAYS rendered. It was gated on `balance`, so your own
-            bought/sold/holding/PnL vanished whenever the balance fetch hadn't landed
-            or had failed, which is exactly when you want to look at it. None of these
-            numbers come from that fetch; they're computed from the local trade log. */}
-        {(
-          <div className={cn(
-            "mt-4 pt-3 border-t grid grid-cols-4 gap-2 text-center",
-            isDark ? "border-white/5" : "border-black/5"
-          )}>
-            <div>
-              <div className={cn("text-[11px]", isDark ? "text-white/30" : "text-gray-400")}>Bought</div>
-              <div className={cn("text-xs font-mono", isDark ? "text-white/50" : "text-gray-500")}>
-                {tokenStats ? `${fmtSol(tokenStats.solSpent)} SOL` : "0 SOL"}
-              </div>
-            </div>
-            <div>
-              <div className={cn("text-[11px]", isDark ? "text-white/30" : "text-gray-400")}>Sold</div>
-              <div className={cn("text-xs font-mono", isDark ? "text-white/50" : "text-gray-500")}>
-                {tokenStats ? `${fmtSol(tokenStats.solReceived)} SOL` : "0 SOL"}
-              </div>
-            </div>
-            <div>
-              <div className={cn("text-[11px]", isDark ? "text-white/30" : "text-gray-400")}>Holding</div>
-              <div className={cn("text-xs font-mono", isDark ? "text-white/50" : "text-gray-500")}>
-                {tokenStats ? (tokenStats.holding >= 1000000 ? `${(tokenStats.holding / 1000000).toFixed(1)}M` :
-                  tokenStats.holding >= 1000 ? `${(tokenStats.holding / 1000).toFixed(1)}K` :
-                  tokenStats.holding.toFixed(tokenStats.holding < 1 ? 4 : 2)) : "0"}
-              </div>
-            </div>
-            <div>
-              <div className={cn("text-[11px]", isDark ? "text-white/30" : "text-gray-400")}>PnL</div>
-              {/* SOL and % on separate lines. Together they overflowed a quarter-width
-                  column and wrapped into the row below it. */}
-              <div className={cn(
-                "text-xs font-mono leading-tight",
-                tokenStats && tokenStats.pnlSol !== 0
-                  ? tokenStats.pnlSol > 0 ? "text-up" : "text-down"
-                  : isDark ? "text-white/50" : "text-gray-500"
-              )}>
-                <div>
-                  {tokenStats ? `${tokenStats.pnlSol >= 0 ? "+" : ""}${fmtSol(tokenStats.pnlSol)}` : "0"}
-                </div>
-                <div className="text-[10px] opacity-70">
-                  {tokenStats ? `${tokenStats.pnlPercent >= 0 ? "+" : ""}${tokenStats.pnlPercent.toFixed(1)}%` : "0.0%"}
-                </div>
-              </div>
-            </div>
-          </div>
-        )}
+        {/* Stats row, ALWAYS rendered (computed from the trade log, not the balance fetch). */}
+        <div className={cn("mt-4 pt-3 border-t", isDark ? "border-white/5" : "border-black/5")}>{statsRow}</div>
       </div>
     </div>
   );
