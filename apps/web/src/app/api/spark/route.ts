@@ -67,19 +67,27 @@ async function birdeye(mint: string): Promise<Bar[]> {
   }
 }
 
+/** Candles that actually move: a source that answers one price over and over (a
+ *  pool it barely indexes) is treated as having nothing. */
+const lively = (bars: Bar[]) => new Set(bars.filter((b) => b.close > 0).map((b) => b.close)).size >= 3;
+
 async function line(mint: string): Promise<number[] | null> {
   const feed: Bar[] = (await feedFetch(`/api/feed/ohlcv/${mint}?timeframe=5m`))?.data || [];
   const first = feed.reduce((t, b) => Math.min(t, b.timestamp), Infinity);
   // The feed is complete for coins it has watched all along; an older coin whose 5m
   // history stops short of a day reads better from 15m bars that span it.
-  const short = feed.length < 2 || (feed.length >= 90 && first > Date.now() - DAY_MS * 0.8);
-  let bars = feed;
-  if (short) {
+  const full = lively(feed) && !(feed.length >= 90 && first > Date.now() - DAY_MS * 0.8);
+  let bars = full ? feed : null;
+  if (!bars) {
     const be = await birdeye(mint);
-    if (be.length >= 2) bars = be;
-    else if (feed.length < 2) bars = (await fallbackOHLCV(mint, "15m", 100).catch(() => null)) || [];
+    if (lively(be)) bars = be;
   }
-  const pts = resample(bars);
+  if (!bars) {
+    const gt: Bar[] = (await fallbackOHLCV(mint, "15m", 100).catch(() => null)) || [];
+    if (lively(gt)) bars = gt;
+  }
+  if (!bars && lively(feed)) bars = feed;
+  const pts = bars ? resample(bars) : [];
   return pts.length ? pts : null;
 }
 
