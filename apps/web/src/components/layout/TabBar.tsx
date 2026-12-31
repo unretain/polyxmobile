@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { House, Search, Activity, Rocket, ChartPie, Wallet } from "lucide-react";
@@ -17,6 +17,12 @@ const TABS = [
   { href: "/wallet", label: "Wallet", Icon: Wallet },
 ];
 
+/**
+ * Where the capsule last sat. Pages mount their own bar, so a fresh bar starts at the
+ * old tab and slides to the new one instead of appearing there.
+ */
+let lastIndex = -1;
+
 /** Space a scrolling page leaves at the bottom so its last row clears the bar. */
 export const TAB_BAR_SPACE = "calc(var(--sab) + 6.5rem)";
 
@@ -31,11 +37,18 @@ export function TabBar() {
     document.documentElement.style.setProperty("--tabbar", "calc(var(--sab) + 84px)");
     return () => { document.documentElement.style.removeProperty("--tabbar"); };
   }, [wallet]);
-  if (!wallet) return null;
-
   const active = TABS.findIndex((t) =>
     t.href === "/" ? pathname === "/" : pathname === t.href || pathname.startsWith(t.href + "/")
   );
+  const [shown, setShown] = useState(() => (lastIndex >= 0 ? lastIndex : active));
+  useEffect(() => {
+    if (active < 0) { setShown(-1); return; }
+    lastIndex = active;
+    // Two frames: the old position paints first, so the move is a transition.
+    let id = requestAnimationFrame(() => { id = requestAnimationFrame(() => setShown(active)); });
+    return () => cancelAnimationFrame(id);
+  }, [active]);
+  if (!wallet) return null;
 
   return (
     <nav
@@ -53,7 +66,7 @@ export function TabBar() {
         style={{ backdropFilter: "blur(24px) saturate(70%) brightness(0.85)", WebkitBackdropFilter: "blur(24px) saturate(70%) brightness(0.85)" }}
       >
         {/* The selected capsule slides between tabs. */}
-        {active >= 0 && (
+        {shown >= 0 && (
           <span
             aria-hidden
             className={`absolute top-1.5 bottom-1.5 left-1.5 rounded-full transition-transform duration-500 ease-[cubic-bezier(0.32,1.25,0.5,1)] ${
@@ -61,17 +74,18 @@ export function TabBar() {
                 ? "bg-white/[0.13] shadow-[inset_0_1px_0_rgba(255,255,255,0.25),inset_0_-1px_0_rgba(0,0,0,0.25)]"
                 : "bg-black/[0.07] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]"
             }`}
-            style={{ width: `calc((100% - 12px) / ${TABS.length})`, transform: `translateX(${active * 100}%)` }}
+            style={{ width: `calc((100% - 12px) / ${TABS.length})`, transform: `translateX(${shown * 100}%)` }}
           />
         )}
         {TABS.map(({ href, label, Icon }, i) => {
-          const on = i === active;
+          const on = i === shown;
           return (
             <Link
               key={href}
               href={href}
               aria-label={label}
-              onClick={() => { if (!on) haptic("select"); }}
+              // The capsule leaves on the tap, not when the next page arrives.
+              onClick={() => { if (!on) { haptic("select"); lastIndex = i; setShown(i); } }}
               className={`relative z-10 flex-1 h-12 flex items-center justify-center rounded-full transition-colors active:scale-95 ${
                 on ? (isDark ? "text-white" : "text-black") : isDark ? "text-white/50" : "text-black/45"
               }`}
