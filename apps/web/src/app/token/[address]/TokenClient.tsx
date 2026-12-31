@@ -224,11 +224,14 @@ function TradeRow({ trade, symbol, isDark, onOpen }: { trade: Trade; symbol: str
       onClick={() => trade.wallet && onOpen(trade.wallet)}
       className={`press w-full flex items-center gap-3 px-1 py-2.5 rounded-xl text-left ${isDark ? "hover:bg-white/5" : "hover:bg-black/[0.04]"}`}
     >
-      <div className={`relative h-9 w-9 shrink-0 overflow-hidden rounded-full flex items-center justify-center text-sm font-bold ${isDark ? "bg-white/10 text-white/50" : "bg-black/10 text-black/50"}`}>
-        {tracked?.emoji && !face ? tracked.emoji : name.charAt(0).toUpperCase()}
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        {face && <img src={face} alt="" className="absolute inset-0 h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
-      </div>
+      {/* Only KOLs and tracked wallets get a picture; anonymous wallets have none. */}
+      {(face || tracked?.emoji) && (
+        <div className={`relative h-9 w-9 shrink-0 overflow-hidden rounded-full flex items-center justify-center text-sm ${isDark ? "bg-white/10" : "bg-black/10"}`}>
+          {tracked?.emoji && !face ? tracked.emoji : null}
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {face && <img src={face} alt="" className="absolute inset-0 h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
+        </div>
+      )}
       <div className="flex-1 min-w-0">
         <div className="text-sm font-semibold truncate">{name}</div>
         <div className="text-xs">
