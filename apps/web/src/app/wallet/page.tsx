@@ -19,9 +19,10 @@ import { SwapPanel } from "@/components/trading/SwapPanel";
 import { useWalletValue } from "@/lib/useWalletValue";
 import { OnrampModal } from "@/components/onramp/OnrampModal";
 import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
-import { KeyRound, Plus, Pencil, ChevronDown, Download, Trash2 } from "lucide-react";
+import { ArrowDownLeft as ReceiveIcon, KeyRound, Plus, Pencil, ChevronDown, Download, Trash2 } from "lucide-react";
 import { ExportKeySheet } from "@/components/wallet/ExportKeySheet";
 import { SendSheet } from "@/components/wallet/SendSheet";
+import { ReceiveSheet } from "@/components/wallet/ReceiveSheet";
 import { Sheet } from "@/components/ui/Sheet";
 
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -83,6 +84,7 @@ export default function WalletPage() {
 
   // Account management
   const [exportOpen, setExportOpen] = useState(false);
+  const [receiveOpen, setReceiveOpen] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
   const [onboardOpen, setOnboardOpen] = useState(false);
@@ -239,13 +241,13 @@ export default function WalletPage() {
         {([
           ["swap", "Swap", Repeat],
           ["send", "Send", ArrowUpRight],
-          ["export", "Export", KeyRound],
+          ["receive", "Receive", ReceiveIcon],
         ] as const).map(([id, label, Icon]) => (
           <button
             key={id}
             onClick={() => {
               if (id === "send") setSendOpen(true);
-              else if (id === "export") setExportOpen(true);
+              else if (id === "receive") setReceiveOpen(true);
               else setPanel(panel === "swap" ? null : "swap");
             }}
             className={`press flex flex-col items-center justify-center gap-1.5 rounded-2xl py-4 ${
@@ -403,6 +405,7 @@ export default function WalletPage() {
       </Sheet>
 
       <ExportKeySheet open={exportOpen} onClose={() => setExportOpen(false)} isDark={isDark} />
+      <ReceiveSheet address={wallet.publicKey} open={receiveOpen} onClose={() => setReceiveOpen(false)} isDark={isDark} />
 
       {/* Create / import another wallet (reuses onboarding) */}
       <WalletOnboarding isOpen={onboardOpen} start={onboardStart} onClose={() => { setOnboardOpen(false); setOnboardStart(undefined); fetchBalance(); }} />
