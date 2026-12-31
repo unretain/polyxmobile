@@ -68,6 +68,7 @@ function scrubTime(ts: number, data?: OHLCV[] | null): string {
   const d = new Date(ts);
   const span = data && data.length > 1 ? data[data.length - 1].timestamp - data[0].timestamp : 0;
   const time = d.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (span > 180 * 86_400_000) return d.toLocaleDateString([], { month: "short", day: "numeric", year: "numeric" });
   return span > 86_400_000 ? `${d.toLocaleDateString([], { month: "short", day: "numeric" })}, ${time}` : time;
 }
 
@@ -461,8 +462,12 @@ interface KLineChartProps {
   avgExit?: number | null;
   /** Drawing toolbar + Indicators menu. Off: just the chart. */
   tools?: boolean;
-  /** Stretch each new series to the full width (fixed-range charts like majors). */
+  /** Stretch each new series to the full width, no scrolling (line ranges). */
   fit?: boolean;
+  /** Line range shown (1H … ALL). A change morphs the line like a timeframe change. */
+  range?: string;
+  /** Candle mode: bars older than `beforeMs`, fetched when the user pans to the left edge. */
+  loadOlder?: (beforeMs: number) => Promise<OHLCV[]>;
 }
 
 const TIMEFRAMES: { value: Timeframe; label: string }[] = [
@@ -536,6 +541,8 @@ export function KLineChart({
   avgExit,
   tools = false,
   fit = false,
+  range,
+  loadOlder,
 }: KLineChartProps) {
   const { isDark } = useThemeStore();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -580,20 +587,46 @@ export function KLineChart({
   useEffect(() => {
     tfRef.current = timeframe;
   }, [timeframe]);
+  // Supply the bars on screen were scaled by: a new supply rescales every bar.
+  const prevSupplyRef = useRef(supply);
+  const fitRef = useRef(fit);
+  fitRef.current = fit;
+  const wasFitRef = useRef(false);
+  // Older history paged in on a pan to the left edge, held here (oldest first) in
+  // front of `data`. It belongs to the series whose first bar is `olderAnchorRef`;
+  // a different series (timeframe, coin) drops it. `pageGenRef` voids a page that
+  // lands after the series it was asked for has gone.
+  const loadOlderRef = useRef(loadOlder);
+  loadOlderRef.current = loadOlder;
+  const canPageRef = useRef(false);
+  canPageRef.current = !!loadOlder && !fit && chartTypeProp !== "line";
+  const olderRef = useRef<OHLCV[]>([]);
+  const olderAnchorRef = useRef<number | null>(null);
+  const pageGenRef = useRef(0);
+  // Off from a timeframe switch until its new series is on screen.
+  const pageReadyRef = useRef(false);
 
   // Convert OHLCV -> KLineData, scaling price into market cap (price * supply) so
   // the chart reads in dollars people recognise ($3.7K) instead of $0.00.
-  const bars: KLineData[] = (data || [])
+  const toBar = (d: OHLCV): KLineData => ({
+    timestamp: d.timestamp,
+    open: d.open * supply,
+    high: d.high * supply,
+    low: d.low * supply,
+    close: d.close * supply,
+    volume: d.volume,
+  });
+  const own: KLineData[] = (data || [])
     .filter((d) => d && typeof d.timestamp === "number")
-    .map((d) => ({
-      timestamp: d.timestamp,
-      open: d.open * supply,
-      high: d.high * supply,
-      low: d.low * supply,
-      close: d.close * supply,
-      volume: d.volume,
-    }))
+    .map(toBar)
     .sort((a, b) => a.timestamp - b.timestamp);
+  const anchor = own.length ? own[0].timestamp : null;
+  if (anchor !== olderAnchorRef.current) {
+    olderAnchorRef.current = anchor;
+    olderRef.current = [];
+    pageGenRef.current++;
+  }
+  const bars: KLineData[] = olderRef.current.length ? [...olderRef.current.map(toBar), ...own] : own;
   barsRef.current = bars;
   spanRef.current = bars.length > 1 ? bars[bars.length - 1].timestamp - bars[0].timestamp : 0;
 
@@ -607,26 +640,63 @@ export function KLineChart({
 
     const chart = init(containerRef.current, {
       formatter: {
-        formatDate: ({ timestamp, type }) =>
-          // Crosshair wants full precision; the axis follows the timeframe.
-          type === "xAxis" && spanRef.current > 2 * 86_400_000
-            ? new Date(timestamp).toLocaleDateString([], { month: "short", day: "numeric" })
-            : fmtClock(timestamp, type === "xAxis" ? tfRef.current : "1s"),
+        formatDate: ({ timestamp, type }) => {
+          // Crosshair wants full precision; the axis follows the timeframe. Spans over
+          // two days read as dates, and multi-year spans as month and year.
+          if (type === "xAxis" && spanRef.current > 400 * 86_400_000)
+            return new Date(timestamp).toLocaleDateString([], { month: "short", year: "numeric" });
+          if (type === "xAxis" && spanRef.current > 2 * 86_400_000)
+            return new Date(timestamp).toLocaleDateString([], { month: "short", day: "numeric" });
+          return fmtClock(timestamp, type === "xAxis" ? tfRef.current : "1s");
+        },
         formatBigNumber: (value) => formatCompactUsd(Number(value)),
       },
       styles: buildStyles(isDark, chartType),
       // Plain digits: no "0.0{5}205" zero folding on sub-cent prices.
       decimalFold: { threshold: 30 },
+      // A fitted line packs up to 1000 points into a phone's width: under a pixel each.
+      layout: { barSpaceLimit: { min: 0.2, max: 50 } },
     });
     if (!chart) return;
     chartRef.current = chart;
 
     chart.setDataLoader({
-      getBars: ({ type, callback }) => {
-        // We always hold the entire series in memory, so there is nothing to page
-        // in: answer the initial load with everything and refuse both directions.
-        if (type === "init") callback(barsRef.current.slice(), false);
-        else callback([], false);
+      getBars: ({ type, timestamp, callback }) => {
+        if (type === "init") {
+          callback(barsRef.current.slice(), { forward: canPageRef.current && pageReadyRef.current, backward: false });
+          return;
+        }
+        // Panned to the left edge: page in the bars before the oldest one shown.
+        const load = loadOlderRef.current;
+        if (type !== "forward" || !load || !canPageRef.current || !pageReadyRef.current || timestamp == null) {
+          callback([], false);
+          return;
+        }
+        const gen = pageGenRef.current;
+        load(timestamp)
+          .then((rows) => {
+            // The series changed while this page was loading: it belongs to no one.
+            if (gen !== pageGenRef.current) return;
+            const seen = new Set<number>();
+            const older = (rows || [])
+              .filter((r) => r && r.timestamp < timestamp && !seen.has(r.timestamp) && seen.add(r.timestamp))
+              .sort((a, b) => a.timestamp - b.timestamp);
+            if (!older.length) {
+              callback([], { forward: false });
+              return;
+            }
+            olderRef.current = [...older, ...olderRef.current];
+            const s = prevSupplyRef.current;
+            const conv = older.map((d) => ({ timestamp: d.timestamp, open: d.open * s, high: d.high * s, low: d.low * s, close: d.close * s, volume: d.volume }));
+            // The data effect compares against these, so they must carry the page too.
+            barsRef.current = [...conv, ...barsRef.current];
+            prevBarsRef.current = [...conv, ...prevBarsRef.current];
+            spanRef.current = barsRef.current.length > 1 ? barsRef.current[barsRef.current.length - 1].timestamp - barsRef.current[0].timestamp : 0;
+            callback(conv, { forward: true });
+          })
+          .catch(() => {
+            if (gen === pageGenRef.current) callback([], { forward: false });
+          });
       },
       subscribeBar: ({ callback }) => {
         pushBarRef.current = callback;
@@ -642,7 +712,10 @@ export function KLineChart({
     prevBarsRef.current = [];
     setChartReady(true);
 
-    const onResize = () => chart.resize();
+    const onResize = () => {
+      chart.resize();
+      if (fitRef.current) refit();
+    };
     window.addEventListener("resize", onResize);
     const ro = new ResizeObserver(onResize);
     ro.observe(containerRef.current);
@@ -668,14 +741,38 @@ export function KLineChart({
   // ---- timeframe ----------------------------------------------------------
   // setPeriod re-runs the loader, which is what we want: a timeframe switch is a
   // different series and should refit rather than append.
+  // A line range switch is the same kind of change, even when two ranges share an
+  // axis timeframe, so it morphs too.
   useEffect(() => {
     if (!chartReady || !chartRef.current) return;
     switchingRef.current = prevBarsRef.current.length > 0;
     if (chartType === "line" && switchingRef.current) startMorph();
     prevBarsRef.current = [];
+    pageGenRef.current++;
+    pageReadyRef.current = false;
     chartRef.current.setPeriod(PERIODS[timeframe]);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [timeframe, chartReady]);
+  }, [timeframe, range, chartReady]);
+
+  // A fitted range is the whole picture: nothing to scroll to or zoom into.
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chartReady || !chart) return;
+    chart.setScrollEnabled(!fit);
+    chart.setZoomEnabled(!fit);
+  }, [fit, chartReady]);
+
+  /** Spread the loaded series across the full plot width. */
+  function refit() {
+    const chart = chartRef.current;
+    const n = barsRef.current.length;
+    if (!chart || n < 2) return;
+    const w = chart.getSize(CANDLE_PANE, "main")?.width;
+    if (!w) return;
+    const pad = 12;
+    chart.setBarSpace(Math.max(0.2, (w - pad) / n));
+    chart.setOffsetRightDistance(pad);
+  }
 
   /** The line as drawn now, in container pixels, visible bars only. */
   function captureLine(): Pt[] {
@@ -767,7 +864,9 @@ export function KLineChart({
     const isSameSeries =
       prev.length > 0 &&
       next.length >= prev.length &&
-      next[0].timestamp === prev[0].timestamp;
+      next[0].timestamp === prev[0].timestamp &&
+      supply === prevSupplyRef.current;
+    prevSupplyRef.current = supply;
 
     if (!isSameSeries) {
       // Enough decimals for the smallest price in the series: 2 for market caps and
@@ -780,18 +879,19 @@ export function KLineChart({
         chart.setSymbol({ ticker: "POLYX", pricePrecision: precision, volumePrecision: 0 });
       }
       // resetData drops the cache so the loader is asked for the new series.
+      pageReadyRef.current = true;
       chart.resetData();
       if (fit) {
-        // Spread the whole series across the plot: without this a 1W range sat in the
+        // Spread the whole range across the plot: without this a 1W range sat in the
         // left two thirds with empty space after it.
-        const n = next.length;
-        requestAnimationFrame(() => {
-          const w = chart.getSize(CANDLE_PANE, "main")?.width;
-          if (!w || n < 2) return;
-          const pad = 12;
-          chart.setOffsetRightDistance(pad);
-          chart.setBarSpace(Math.max(1, (w - pad) / n));
-        });
+        wasFitRef.current = true;
+        refit();
+        requestAnimationFrame(refit);
+      } else if (wasFitRef.current) {
+        // Back to candles from a fitted line: candle-sized bars again, room on the right.
+        wasFitRef.current = false;
+        chart.setBarSpace(10);
+        chart.setOffsetRightDistance(80);
       }
       // Switching series (timeframe, coin): blur in from a small slide instead of a
       // hard cut, so the line reads as moving to its new shape.
@@ -836,7 +936,10 @@ export function KLineChart({
         continue;
       push(bar);
     }
+    // A live point added to a fitted range: squeeze it back into the width.
+    if (fit && next.length > prev.length) refit();
     prevBarsRef.current = next.slice();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data, chartReady, supply]);
 
   // ---- average entry / exit lines -----------------------------------------
@@ -1324,7 +1427,7 @@ export function KLineChart({
 
       {/* Phones: the time axis is a thin strip the chart barely registers, so give it a
           wide touch target of its own. Drag right to zoom in, left to zoom out. */}
-      <div
+      {!fit && <div
         className="absolute inset-x-0 bottom-0 z-20 h-11 [@media(hover:hover)]:hidden"
         style={{ touchAction: "none" }}
         onPointerDown={(e) => {
@@ -1344,7 +1447,7 @@ export function KLineChart({
         }}
         onPointerUp={() => { axisDrag.current = null; }}
         onPointerCancel={() => { axisDrag.current = null; }}
-      />
+      />}
 
       {/* Line-mode scrubber: dot on the line under the finger, market cap + time above. */}
       {scrub && chartType === "line" && (

@@ -13,7 +13,6 @@ import {
   ArrowLeft,
   Copy,
   Globe,
-  Twitter,
   Star,
 } from "lucide-react";
 import { formatPercent, shortenAddress, cn } from "@/lib/utils";
@@ -22,7 +21,17 @@ import { usePulseStore, getTrackedWallets, type OHLCV } from "@/stores/pulseStor
 import { useThemeStore } from "@/stores/themeStore";
 import { useWatchlistStore, type WatchMeta } from "@/stores/watchlistStore";
 import { feel } from "@/lib/feel";
-import { MAJORS, MAJOR_RANGES, type MajorQuote, type MajorRange } from "@/lib/majors";
+import { MAJORS, type MajorQuote } from "@/lib/majors";
+import {
+  LINE_RANGES,
+  PULSE_CANDLE_TFS,
+  OTHER_CANDLE_TFS,
+  CANDLE_TF_MS,
+  isCandleTf,
+  isLineRange,
+  type CandleTf,
+  type LineRange,
+} from "@/lib/chartRanges";
 
 // Dynamic imports for heavy chart components
 const KLineChart = dynamic(
@@ -70,119 +79,22 @@ function getTokenLogoUrl(logoUri: string | undefined, tokenAddress: string): str
   return imgSrc(logoUri) || null;
 }
 
-// ============================================================================
-// BIRDEYE API CONFIGS (for Dashboard tokens like ETH, SOL, etc.)
-// Birdeye intervals: "1m" | "5m" | "15m" | "1h" | "4h" | "1d"
-// ============================================================================
-// LINE CHART: period = time range (how far back to show)
-const BIRDEYE_LINE_CONFIG: Record<string, { interval: string; seconds: number }> = {
-  "1m": { interval: "1m", seconds: 60 },          // 1 min candles for last 1 minute (will show 1 point)
-  "15m": { interval: "1m", seconds: 900 },        // 1 min candles for last 15 minutes
-  "1h": { interval: "1m", seconds: 3600 },        // 1 min candles for 1 hour
-  "24h": { interval: "5m", seconds: 86400 },      // 5 min candles for 24 hours
-  "7d": { interval: "1h", seconds: 86400 * 7 },   // 1 hour candles for 7 days
-  "30d": { interval: "4h", seconds: 86400 * 30 }, // 4 hour candles for 30 days
-  "3m": { interval: "1d", seconds: 86400 * 90 },  // 1 day candles for 3 months
-  "1y": { interval: "1d", seconds: 86400 * 365 }, // 1 day candles for 1 year
-  "5y": { interval: "1d", seconds: 86400 * 365 * 5 }, // 1 day candles for 5 years
-};
-
-const BIRDEYE_CANDLE_CONFIG: Record<string, { interval: string; seconds: number }> = {
-  "1m": { interval: "1m", seconds: 86400 * 7 },       // 1 min candles, 7 days of data (max ~10080 candles)
-  "5m": { interval: "5m", seconds: 86400 * 30 },      // 5 min candles, 30 days of data
-  "15m": { interval: "15m", seconds: 86400 * 90 },    // 15 min candles, 90 days of data
-  "1h": { interval: "1h", seconds: 86400 * 365 * 2 }, // 1 hour candles, 2 years of data
-  "4h": { interval: "4h", seconds: 86400 * 365 * 3 }, // 4 hour candles, 3 years of data
-  "1d": { interval: "1d", seconds: 86400 * 365 * 5 }, // 1 day candles, 5 years of data
-  "1w": { interval: "1w", seconds: 86400 * 365 * 10 }, // Weekly candles from DB cache (10 years)
-  "1M": { interval: "1M", seconds: 86400 * 365 * 10 }, // Monthly candles from DB cache (10 years)
-};
-
-// ============================================================================
-// MORALIS API CONFIGS (for Pulse tokens - pump.fun memecoins)
-// Moralis intervals: "1s" | "10s" | "30s" | "1min" | "5min" | "10min" | "30min" | "1h" | "4h" | "12h" | "1d" | "1w" | "1M"
-// ============================================================================
-// LINE CHART: period = time range (how far back to show)
-const MORALIS_LINE_CONFIG: Record<string, { interval: string; seconds: number }> = {
-  "1m": { interval: "1s", seconds: 60 },          // 1s candles for last 1 minute
-  "15m": { interval: "1s", seconds: 900 },        // 1s candles for last 15 minutes
-  "1h": { interval: "1min", seconds: 3600 },      // 1 min candles for 1 hour
-  "24h": { interval: "5min", seconds: 86400 },    // 5 min candles for 24 hours
-  "7d": { interval: "1h", seconds: 86400 * 7 },   // 1 hour candles for 7 days
-  "30d": { interval: "4h", seconds: 86400 * 30 }, // 4 hour candles for 30 days
-  "3m": { interval: "1d", seconds: 86400 * 90 },  // 1 day candles for 3 months
-  "1y": { interval: "1d", seconds: 86400 * 365 }, // 1 day candles for 1 year
-  "5y": { interval: "1w", seconds: 86400 * 365 * 5 }, // 1 week candles for 5 years
-};
-
-// CANDLESTICK CHART: period = candle interval (size of each candle)
-// Backend fetches ALL data from DB - frontend just maps intervals
-// The 'seconds' value is unused but kept for compatibility
-const MORALIS_CANDLE_CONFIG: Record<string, { interval: string; seconds: number }> = {
-  "1s": { interval: "1s", seconds: 0 },       // 250ms fine candles (server maps "1s" -> 250ms)
-  "5s": { interval: "5s", seconds: 0 },
-  "15s": { interval: "15s", seconds: 0 },
-  "30s": { interval: "30s", seconds: 0 },
-  "1m": { interval: "1min", seconds: 0 },     // 1 minute candles
-  "5m": { interval: "5min", seconds: 0 },     // 5 minute candles
-  "15m": { interval: "15min", seconds: 0 },   // 15 minute candles
-  "1h": { interval: "1h", seconds: 0 },       // 1 hour candles
-  "4h": { interval: "4h", seconds: 0 },       // 4 hour candles
-  "1d": { interval: "1d", seconds: 0 },       // 1 day candles
-  "1w": { interval: "1w", seconds: 0 },       // 1 week candles
-  "1M": { interval: "1M", seconds: 0 },       // 1 month candles
-};
-
-// Get the appropriate config based on API source, chart type, and period
-// Candle bucket size per timeframe, used to tick the live candle from trades.
-const CANDLE_INTERVAL_MS: Record<string, number> = {
-  // "1s" builds 250ms candles (4/sec) to match the server's fine tier, so trades
-  // spread into thin distinct candles like Axiom instead of chunky 1s blocks.
-  "1s": 250, "5s": 5000, "15s": 15000, "30s": 30000,
-  "1m": 60000, "5m": 300000, "15m": 900000,
-  "1h": 3600000, "4h": 14400000, "1d": 86400000, "1w": 604800000, "1M": 2592000000,
-};
-
-function getChartConfig(chartType: ChartType, period: string, isPulse: boolean) {
-  if (isPulse) {
-    // Pulse tokens use Moralis API
-    if (chartType === "candle") {
-      return MORALIS_CANDLE_CONFIG[period] || MORALIS_CANDLE_CONFIG["1m"];
-    }
-    return MORALIS_LINE_CONFIG[period] || MORALIS_LINE_CONFIG["24h"];
-  } else {
-    // Dashboard tokens use Birdeye API
-    if (chartType === "candle") {
-      return BIRDEYE_CANDLE_CONFIG[period] || BIRDEYE_CANDLE_CONFIG["1m"];
-    }
-    return BIRDEYE_LINE_CONFIG[period] || BIRDEYE_LINE_CONFIG["24h"];
-  }
-}
-
-// Timeframes shown under the chart. Pump coins get the fast tiers; anything
-// else (no feed) starts at a minute.
-const PULSE_TIMEFRAMES = [
-  { value: "1s", label: "1s" },
-  { value: "5s", label: "5s" },
-  { value: "15s", label: "15s" },
-  { value: "1m", label: "1m" },
-  { value: "5m", label: "5m" },
-  { value: "15m", label: "15m" },
-  { value: "1h", label: "1h" },
-  { value: "4h", label: "4h" },
-];
-const DASHBOARD_TIMEFRAMES = [
-  { value: "1m", label: "1m" },
-  { value: "5m", label: "5m" },
-  { value: "15m", label: "15m" },
-  { value: "1h", label: "1h" },
-  { value: "4h", label: "4h" },
-  { value: "1d", label: "1d" },
-  { value: "1w", label: "1w" },
-];
+// Chart chips. Line mode shows ranges (the line covers that real span, ending now);
+// candle mode shows candle sizes. Both come from /api/chart.
 type ChartTf = "1s" | "5s" | "15s" | "30s" | "1m" | "5m" | "15m" | "1h" | "4h" | "1d" | "1w" | "1M";
-// Axis label granularity for each majors range (30m bars at 1D, 4h at 1W/1M, 4d at 1Y).
-const MAJOR_AXIS_TF: Record<MajorRange, ChartTf> = { "1d": "15m", "1w": "1h", "1m": "4h", "1y": "1d" };
+/** Axis labels for each line range (the chart switches to dates past two days anyway). */
+const RANGE_AXIS_TF: Record<LineRange, ChartTf> = { "1H": "1m", "1D": "5m", "1W": "1h", "1M": "4h", "1Y": "1d", ALL: "1w" };
+const LS_RANGE = "polyx-chart-range";
+const LS_TF_PULSE = "polyx-chart-tf-pulse";
+const LS_TF_OTHER = "polyx-chart-tf";
+
+/** One chart request: { data, source, live, interval } from /api/chart. */
+type ChartAnswer = { data?: OHLCV[]; source?: string; live?: boolean; interval?: number };
+async function fetchChart(address: string, q: string): Promise<ChartAnswer> {
+  const r = await fetch(`/api/chart/${address}?${q}`);
+  if (!r.ok) throw new Error(`chart ${r.status}`);
+  return r.json();
+}
 
 // Compact dollars: $16.9K, $2.4M. A dash when there is nothing real to show.
 function usd(v: number | null | undefined): string {
@@ -359,10 +271,16 @@ export default function TokenClient() {
   // whatever the link says.
   const major = MAJORS.find((m) => m.address === address) ?? null;
   const fromPulse = !major && searchParams.get("source") === "pulse";
-  // The y-axis unit: market cap (price x 1B) for pump coins, plain price for majors.
-  const chartSupply = major ? 1 : PUMP_FUN_SUPPLY;
+  // The y-axis unit: plain price for majors, market cap (price x supply) for the rest.
+  // Supply is read off the coin's own numbers (market cap / price), so a coin that is
+  // not a 1B pump.fun mint (PUMP, Mayhem coins, older SPL tokens) plots its real cap.
+  // Fixed once per coin: live ticks move price and cap a hair apart, and every change
+  // of supply redraws the whole chart.
+  const [derivedSupply, setDerivedSupply] = useState<{ address: string; supply: number } | null>(null);
+  const chartSupply = major ? 1 : derivedSupply?.address === address ? derivedSupply.supply : PUMP_FUN_SUPPLY;
   // True once our feed has actually served candles for this coin.
   const [servedByPulse, setServedByPulse] = useState(fromPulse);
+  const servedByPulseRef = useRef(fromPulse);
   const [pulseToken, setPulseToken] = useState<PulseTokenData | null>(null);
   const [panel, setPanel] = useState<"trade" | "trades" | "holders" | "bubbles">("trade");
   const [pulseTokenLoading, setPulseTokenLoading] = useState(false);
@@ -460,14 +378,29 @@ export default function TokenClient() {
     setView(v);
     try { localStorage.setItem("polyx-chart-view", v); } catch {}
   };
-  const [chartPeriod, setChartPeriod] = useState<string | null>(null); // Loaded from localStorage
+  // Chips, one choice per mode, remembered: the line's range, and the candle size
+  // (separately for coins on our feed, which get the sub-minute sizes). Null until
+  // read from localStorage, so the first fetch is the remembered one.
+  const [lineRange, setLineRange] = useState<LineRange | null>(null);
+  const [candleTfPulse, setCandleTfPulse] = useState<CandleTf>("1s");
+  const [candleTfOther, setCandleTfOther] = useState<CandleTf>("15m");
+  useEffect(() => {
+    try {
+      const r = localStorage.getItem(LS_RANGE);
+      const p = localStorage.getItem(LS_TF_PULSE);
+      const o = localStorage.getItem(LS_TF_OTHER);
+      if (isCandleTf(p) && PULSE_CANDLE_TFS.some((t) => t.value === p)) setCandleTfPulse(p);
+      if (isCandleTf(o) && OTHER_CANDLE_TFS.some((t) => t.value === o)) setCandleTfOther(o);
+      setLineRange(isLineRange(r) ? r : "1D");
+    } catch {
+      setLineRange("1D");
+    }
+  }, []);
   const [majorQuote, setMajorQuote] = useState<MajorQuote | null>(null);
   const [solUsd, setSolUsd] = useState(0);
-  const [majorRange, setMajorRange] = useState<MajorRange>("1d");
   // State for dashboard token data (from Birdeye API)
   const [dashboardToken, setDashboardToken] = useState<PulseTokenData | null>(null);
   const [dashboardTokenLoading, setDashboardTokenLoading] = useState(false);
-  const ohlcvIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const tradesIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const tokenDataIntervalRef = useRef<NodeJS.Timeout | null>(null);
   const socketRef = useRef<Socket | null>(null);
@@ -591,12 +524,18 @@ export default function TokenClient() {
     }
   }, [pulseToken]);
 
-  // Current timeframe as a ref so the live socket handlers can read it WITHOUT the
-  // socket effect depending on chartPeriod, otherwise every timeframe switch tears
-  // down and reopens the WebSocket, and each fresh connection is another chance to
-  // hit a reset. The connection should live as long as the coin is open.
-  const chartPeriodRef = useRef<string | null>(null);
-  useEffect(() => { chartPeriodRef.current = chartPeriod; }, [chartPeriod]);
+  // Coins our feed carries get the sub-minute candle sizes and live socket ticks.
+  const liveCoin = fromPulse || servedByPulse;
+  const candleTf: CandleTf = liveCoin ? candleTfPulse : candleTfOther;
+  // What the chart shows, as a ref so the live socket handlers can read it WITHOUT
+  // the socket effect depending on it, otherwise every chip tap tears down and
+  // reopens the WebSocket, and each fresh connection is another chance to hit a
+  // reset. The connection should live as long as the coin is open.
+  // `lineMs` is the spacing of the line's points, from the chart answer.
+  const liveChartRef = useRef<{ mode: ChartType; tf: CandleTf; lineMs: number }>({ mode: "candle", tf: "1s", lineMs: 60_000 });
+  useEffect(() => {
+    liveChartRef.current = { ...liveChartRef.current, mode: chartType, tf: candleTf };
+  }, [chartType, candleTf]);
 
   useEffect(() => {
     setHasMounted(true);
@@ -688,7 +627,10 @@ export default function TokenClient() {
       // priceSol (solAmount/tokenAmount) is ~73x smaller and collapses/freezes the
       // candle. priceUsd was already computed above from data.priceUsd.
       if (data.tokenAmount > 0 && data.solAmount > 0 && priceUsd > 0) {
-        const intervalMs = CANDLE_INTERVAL_MS[chartPeriodRef.current || "1s"] || 250;
+        // Candles fold into their own size; the line moves its last point, and adds
+        // one once a point's worth of time has passed.
+        const view = liveChartRef.current;
+        const intervalMs = (view.mode === "line" ? view.lineMs : CANDLE_TF_MS[view.tf]) || 250;
         // Bucket by RECEIVE time to match the server's receive-time fine candles,
         // so live ticks line up with the fetched history and give sub-second detail.
         const ts = Date.now();
@@ -752,8 +694,9 @@ export default function TokenClient() {
     const onOhlcv = (data: { mint: string; candle: { timestamp: number; open: number; high: number; low: number; close: number; volume: number } }) => {
       if (data.mint !== address) return;
       // Live candles apply to every sub-minute tier, not just 1s, the coarser ones
-      // fold trades into their own bucket via CANDLE_INTERVAL_MS.
-      if (!["1s", "5s", "15s", "30s"].includes(chartPeriodRef.current || "")) return;
+      // fold trades into their own bucket via CANDLE_TF_MS. Never on the line.
+      const view = liveChartRef.current;
+      if (view.mode !== "candle" || !["1s", "5s", "15s"].includes(view.tf)) return;
 
       setOhlcv((prev) => {
         const lastCandle = prev[prev.length - 1];
@@ -800,24 +743,9 @@ export default function TokenClient() {
     };
     // NOTE: Do NOT include pulseToken in deps - it changes every second from polling
     // which would cause reconnection loop. We access it via closure in event handlers.
-    // chartPeriod is intentionally NOT a dep, the handlers read it via chartPeriodRef
+    // The chart mode and size are intentionally NOT deps, the handlers read them via liveChartRef
     // so switching timeframes never tears down the live connection.
   }, [address, servedByPulse]);
-
-  // Timeframe: the last one used, if it is still on offer; else the source default.
-  useEffect(() => {
-    const storageKey = fromPulse ? "polyx-chart-period-pulse" : "polyx-chart-period-dashboard";
-    const saved = localStorage.getItem(storageKey);
-    const offered = (fromPulse ? PULSE_TIMEFRAMES : DASHBOARD_TIMEFRAMES).map((t) => t.value);
-    setChartPeriod(saved && offered.includes(saved) ? saved : fromPulse ? "1s" : "15m");
-  }, [fromPulse]);
-
-  // Save chart period to localStorage when it changes
-  useEffect(() => {
-    if (!chartPeriod) return; // Don't save initial null
-    const storageKey = fromPulse ? "polyx-chart-period-pulse" : "polyx-chart-period-dashboard";
-    localStorage.setItem(storageKey, chartPeriod);
-  }, [chartPeriod, fromPulse]);
 
   const { tokens, fetchTokens } = useTokenStore();
   const { getTokenByAddress, fetchTokenOHLCV } = usePulseStore();
@@ -862,6 +790,19 @@ export default function TokenClient() {
     ? (pulseToken || storeToken || cachedPulseToken)
     : (dashboardToken || storeToken);
 
+  // The chart's supply, once per coin, from the same numbers as the market cap above
+  // it, so the line ends on the figure in the header. Within 2% of 1B is a pump.fun
+  // mint and rounding.
+  useEffect(() => {
+    if (major || derivedSupply?.address === address) return;
+    const mc = token?.marketCap ?? 0;
+    const px = token?.price ?? 0;
+    if (!(mc > 0) || !(px > 0)) return;
+    let s = mc / px;
+    if (!isFinite(s) || s <= 0) return;
+    if (Math.abs(s / PUMP_FUN_SUPPLY - 1) < 0.02) s = PUMP_FUN_SUPPLY;
+    setDerivedSupply({ address, supply: s });
+  }, [major, address, token?.marketCap, token?.price, derivedSupply]);
 
   // Fetch dashboard token from Birdeye API (for non-pulse tokens)
   // ALWAYS fetch fresh data - don't skip if storeToken exists (it has stale DB data)
@@ -954,108 +895,73 @@ export default function TokenClient() {
     };
   }, [address, fromPulse]); // Note: intentionally exclude fetchPulseToken/fetchDashboardToken to avoid infinite loops
 
-  // Fetch OHLCV data based on chart type and period
-  // CRITICAL: Dashboard tokens use Birdeye API, Pulse tokens use Moralis API
-  // IMPORTANT: Never overwrite existing data with empty array (prevents chart crashes)
+  // Chart history, one request per chip. Line: the chosen range, ending now. Candles:
+  // the newest 1000 of the chosen size, older ones paged in as the user pans left
+  // (loadOlder). /api/chart picks the source (our feed, Birdeye, Binance for majors)
+  // and says whether the coin is on our live feed.
+  const chartQuery = !lineRange
+    ? null
+    : chartType === "line"
+      ? `mode=line&range=${lineRange}`
+      : `mode=candle&tf=${candleTf}`;
   useEffect(() => {
-    if (!address || !chartPeriod || major) return; // Wait for period to load from localStorage
-
-    // Always candle intervals; Line only changes how the same candles are drawn,
-    // so switching it never refetches.
-    const config = getChartConfig("candle", chartPeriod, fromPulse);
-    let isInitialFetch = true;
-    // A slower answer for the timeframe the user just left must not land on this one.
+    if (!address || !chartQuery) return; // wait for the remembered chips
+    // A slower answer for the chip the user just left must not land on this one.
     let cancelled = false;
-
-    const fetchOhlcv = async () => {
-      try {
-        let response;
-        let ohlcvData: OHLCV[] = [];
-
-        // Our own feed FIRST, whatever the url says, it costs one request, and
-        // skipping it on the strength of a query parameter is what left charts blank.
-        try {
-          response = await fetch(
-            `/api/pulse/ohlcv/${address}?timeframe=${config.interval}`
-          );
-          if (response.ok) {
-            const result = await response.json();
-            ohlcvData = result.data || [];
-          }
-        } catch { /* fall through to the provider below */ }
-
-        if (ohlcvData.length > 0) {
-          // Our feed has this coin, so the live socket below is worth subscribing to.
-          setServedByPulse(true);
-        } else {
-          // DASHBOARD TOKENS: Use Birdeye API via /api/tokens/:address/ohlcv
-          // Birdeye needs time range params
-          const now = Math.floor(Date.now() / 1000);
-          const fromDate = now - config.seconds;
-          response = await fetch(
-            `/api/tokens/${address}/ohlcv?timeframe=${config.interval}&from=${fromDate}&to=${now}`
-          );
-
-          if (!response.ok) {
-            throw new Error(`Tokens API error: ${response.status}`);
-          }
-
-          // Birdeye returns array directly, not wrapped in {data: [...]}
-          ohlcvData = await response.json();
-        }
-
-        if (cancelled) return;
-        // CRITICAL: Only update state if we got valid data
-        // Never overwrite existing data with empty array (causes chart crash!)
-        if (ohlcvData.length > 0) {
-          setOhlcv(ohlcvData);
-        } else if (isInitialFetch) {
-          // Only set empty on initial fetch if there's truly no data
-          setOhlcv([]);
-        }
-        // If polling returns empty but we have existing data, keep the existing data
-
-        setChartLoading(false);
-        isInitialFetch = false;
-      } catch (err) {
-        if (cancelled) return;
-        console.error("Failed to fetch OHLCV:", err);
-        // On error, don't clear existing data - just stop loading
-        setChartLoading(false);
-        isInitialFetch = false;
-      }
-    };
-
-    // Clear existing data when switching timeframes so loading spinner shows
     setOhlcv([]);
     setChartLoading(true);
-    fetchOhlcv();
-
-    // Fetch ONCE per token/timeframe. Live candles arrive over the WebSocket
-    // ("ohlcv:update"). No polling, the chart stays cached until the user
-    // switches timeframe/token or refreshes.
+    fetchChart(address, chartQuery)
+      .then((j) => {
+        if (cancelled) return;
+        if (j.live && !major && !servedByPulseRef.current) {
+          // Our feed has this coin, so the live socket is worth subscribing to. It
+          // also gets the sub-minute sizes; keep the size on screen if it has one.
+          servedByPulseRef.current = true;
+          setServedByPulse(true);
+          setCandleTfPulse((p) => (PULSE_CANDLE_TFS.some((t) => t.value === candleTfOther) ? candleTfOther : p));
+        }
+        if (j.interval && j.interval > 0) liveChartRef.current = { ...liveChartRef.current, lineMs: j.interval * 1000 };
+        setOhlcv(Array.isArray(j.data) ? j.data : []);
+      })
+      .catch((err) => {
+        if (!cancelled) console.error("Failed to fetch chart:", err);
+      })
+      .finally(() => {
+        if (!cancelled) setChartLoading(false);
+      });
+    // Fetch ONCE per coin and chip. Live ticks arrive over the WebSocket.
     return () => {
       cancelled = true;
-      if (ohlcvIntervalRef.current) clearInterval(ohlcvIntervalRef.current);
     };
-  }, [address, chartPeriod, fromPulse, major]);
+    // candleTfOther is read only to carry the size over when the coin turns out live.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [address, chartQuery, major]);
+
+  const loadOlder = useCallback(
+    async (beforeMs: number): Promise<OHLCV[]> => {
+      const j = await fetchChart(address, `mode=candle&tf=${candleTf}&before=${Math.floor(beforeMs)}`);
+      return Array.isArray(j.data) ? j.data : [];
+    },
+    [address, candleTf]
+  );
 
   // A coin launched in demo has no socket feed: redraw its candles and trades
   // locally after each paper trade on it.
   const isDemoCoin = useDemoStore((s) => s.isDemo && !!s.launches?.[address]);
   const demoCoinTradeCount = isDemoCoin ? demoTrades.filter((t) => t.mint === address).length : 0;
   useEffect(() => {
-    if (!isDemoCoin || !chartPeriod || !demoCoinTradeCount) return;
-    const tf = getChartConfig("candle", chartPeriod, fromPulse).interval;
-    fetch(`/api/pulse/ohlcv/${address}?timeframe=${tf}`)
-      .then((r) => r.json())
-      .then((j) => { if (j?.data?.length) setOhlcv(j.data); })
-      .catch(() => {});
+    if (!isDemoCoin || !demoCoinTradeCount) return;
+    if (chartType === "candle") {
+      fetch(`/api/pulse/ohlcv/${address}?timeframe=${candleTf}`)
+        .then((r) => r.json())
+        .then((j) => { if (j?.data?.length) setOhlcv(j.data); })
+        .catch(() => {});
+    }
     fetch(`/api/pulse/trades/${address}?limit=50`)
       .then((r) => r.json())
       .then((j) => setTrades(j?.trades || []))
       .catch(() => {});
-  }, [isDemoCoin, demoCoinTradeCount, address, chartPeriod, fromPulse]);
+  }, [isDemoCoin, demoCoinTradeCount, address, chartType, candleTf]);
 
   // Seed recent trades ONCE from REST; live trades arrive over the WebSocket
   // ("trade" events) and accumulate. Do NOT poll/replace, that was overwriting
@@ -1105,7 +1011,7 @@ export default function TokenClient() {
     return () => { alive = false; clearInterval(t); };
   }, [major]);
 
-  // Majors: quotes every minute, candles per range, both from CoinGecko.
+  // Majors: quotes every minute from CoinGecko (their chart comes from /api/chart).
   useEffect(() => {
     if (!major) return;
     let alive = true;
@@ -1122,20 +1028,6 @@ export default function TokenClient() {
     const t = setInterval(load, 60_000);
     return () => { alive = false; clearInterval(t); };
   }, [major]);
-
-  useEffect(() => {
-    if (!major) return;
-    let alive = true;
-    const days = MAJOR_RANGES.find((r) => r.value === majorRange)?.days ?? 1;
-    setOhlcv([]);
-    setChartLoading(true);
-    fetch(`/api/majors/${major.symbol}/ohlc?days=${days}`)
-      .then((r) => r.json())
-      .then((d) => { if (alive) setOhlcv(Array.isArray(d) ? d : []); })
-      .catch(() => {})
-      .finally(() => { if (alive) setChartLoading(false); });
-    return () => { alive = false; };
-  }, [major, majorRange]);
 
   const [copied, setCopied] = useState(false);
 
@@ -1165,11 +1057,25 @@ export default function TokenClient() {
   const heroReady = major ? (majorQuote?.price ?? 0) > 0 : !!token;
   const hero = major ? fullUsd(token?.price ?? 0) : usd(token?.marketCap);
 
-  const timeframes: { value: string; label: string }[] = major
-    ? MAJOR_RANGES.map((r) => ({ value: r.value, label: r.label }))
-    : live ? PULSE_TIMEFRAMES : DASHBOARD_TIMEFRAMES;
-  const activeTf = major ? majorRange : chartPeriod;
-  const pickTf = (v: string) => (major ? setMajorRange(v as MajorRange) : setChartPeriod(v));
+  // Line: ranges. Candles: sizes, sub-minute ones only for coins on our feed.
+  const timeframes: readonly { value: string; label: string }[] =
+    chartType === "line" ? LINE_RANGES : liveCoin ? PULSE_CANDLE_TFS : OTHER_CANDLE_TFS;
+  const activeTf: string | null = chartType === "line" ? lineRange : candleTf;
+  const pickTf = (v: string) => {
+    try {
+      if (chartType === "line") {
+        if (!isLineRange(v)) return;
+        setLineRange(v);
+        localStorage.setItem(LS_RANGE, v);
+      } else if (isCandleTf(v)) {
+        if (liveCoin) setCandleTfPulse(v);
+        else setCandleTfOther(v);
+        localStorage.setItem(liveCoin ? LS_TF_PULSE : LS_TF_OTHER, v);
+      }
+    } catch {}
+  };
+  // The chart's axis timeframe: the candle size, or the label granularity of a range.
+  const axisTf: ChartTf = chartType === "line" ? RANGE_AXIS_TF[lineRange ?? "1D"] : candleTf;
 
   type FeeData = { feesPaidSol?: number; feesPrioritySol?: number; feesBribeSol?: number; feesPlatformSol?: number } | null;
   const feeData = (typeof (token as FeeData)?.feesPaidSol === "number" ? token : pulseToken) as FeeData;
@@ -1319,7 +1225,9 @@ export default function TokenClient() {
               aria-label="X"
               className={iconBtn}
             >
-              <Twitter className="h-4 w-4" />
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden>
+                <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+              </svg>
             </a>
           )}
           <button onClick={handleCopyAddress} aria-label="Copy address" className={iconBtn}>
@@ -1353,7 +1261,7 @@ export default function TokenClient() {
               showMarketCap={!major}
               marketCap={major ? undefined : token?.marketCap}
               price={token?.price}
-              timeframe={major ? MAJOR_AXIS_TF[majorRange] : (chartPeriod || "1h")}
+              timeframe={axisTf}
               theme={isDark ? "dark" : "light"}
               showDrawingTools={false}
               bare
@@ -1362,7 +1270,8 @@ export default function TokenClient() {
           <KLineChart
             data={ohlcv}
             isLoading={chartLoading && ohlcv.length === 0}
-            timeframe={major ? MAJOR_AXIS_TF[majorRange] : ((chartPeriod || "1h") as ChartTf)}
+            timeframe={axisTf}
+            range={chartType === "line" ? lineRange ?? undefined : undefined}
             chartType={chartType}
             supply={chartSupply}
             userTrades={userTradeMarkers}
@@ -1370,7 +1279,8 @@ export default function TokenClient() {
             onWalletClick={setChartWallet}
             avgEntry={avgEntry}
             avgExit={avgExit}
-            fit={!!major}
+            fit={chartType === "line"}
+            loadOlder={chartType === "candle" ? loadOlder : undefined}
           />
           )}
         </div>
@@ -1378,12 +1288,13 @@ export default function TokenClient() {
 
         {/* Timeframes, and the one chart switch: candles or a line */}
         <div className="mt-2 flex items-center gap-1">
-          <div className={`flex flex-1 items-center ${timeframes.length <= 5 ? "gap-1" : "justify-between sm:justify-start sm:gap-1"}`}>
+          {/* Too wide for a phone (nine sizes): the row scrolls sideways. */}
+          <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto sm:gap-1">
             {timeframes.map((t) => (
               <button
                 key={t.value}
                 onClick={() => pickTf(t.value)}
-                className={`${timeframes.length <= 5 ? "min-w-[2.75rem] px-2.5" : "px-1.5 sm:px-2.5"} py-1.5 rounded-lg text-xs font-medium tabular-nums transition-colors ${
+                className={`shrink-0 ${timeframes.length <= 7 ? "min-w-[2.5rem] px-2" : "px-2"} py-1.5 rounded-lg text-xs font-medium tabular-nums transition-colors ${
                   activeTf === t.value
                     ? "bg-[#D4785A] text-white"
                     : isDark ? "text-white/45 hover:text-white/80" : "text-black/45 hover:text-black/80"
@@ -1426,14 +1337,14 @@ export default function TokenClient() {
           {stats.map((s) => (
             <div
               key={s.label}
-              className={`min-w-0 ${s.rows ? "relative group cursor-default" : ""}`}
+              className={`min-w-0 text-center ${s.rows ? "relative group cursor-default" : ""}`}
               tabIndex={s.rows ? 0 : undefined}
             >
               <div className={`text-[11px] ${muted}`}>{s.label}</div>
               <div className="mt-0.5 text-sm font-medium tabular-nums truncate">{s.value}</div>
               {s.rows && (
                 <div
-                  className={`pointer-events-none absolute right-0 bottom-full mb-2 z-20 w-44 rounded-xl border p-3 text-xs opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100 ${
+                  className={`pointer-events-none absolute right-0 bottom-full mb-2 z-20 w-44 rounded-xl border p-3 text-left text-xs opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100 ${
                     isDark ? "bg-[#141414] border-white/10" : "bg-white border-black/10 shadow-lg"
                   }`}
                 >
