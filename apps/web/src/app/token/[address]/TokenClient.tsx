@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useCallback, useRef } from "react";
+import { useEffect, useMemo, useState, useCallback, useRef, type ReactNode } from "react";
 import { useKolBuys } from "@/lib/useKolBuys";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useDemoStore } from "@/stores/demoStore";
@@ -10,18 +10,21 @@ import Image from "next/image";
 import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
-  ArrowLeft,
+  ChevronLeft,
   Copy,
   Globe,
+  Send,
   Star,
 } from "lucide-react";
 import { formatPercent, shortenAddress, cn } from "@/lib/utils";
+import { tokenPnl } from "@/lib/portfolio";
 import { useTokenStore } from "@/stores/tokenStore";
 import { usePulseStore, getTrackedWallets, type OHLCV } from "@/stores/pulseStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { useWatchlistStore, type WatchMeta } from "@/stores/watchlistStore";
 import { feel } from "@/lib/feel";
 import { MAJORS, type MajorQuote } from "@/lib/majors";
+import { recordRecentCoin } from "@/lib/recentCoins";
 import {
   LINE_RANGES,
   PULSE_LINE_RANGES,
@@ -54,8 +57,7 @@ function ChartLoadingSpinner() {
 }
 import { type ChartType } from "@/stores/chartStore";
 import { CandlestickChart, LineChart, Check, Box } from "lucide-react";
-import { SwapWidget } from "@/components/trading";
-import { SwapPanel } from "@/components/trading/SwapPanel";
+import { TradeBar } from "@/components/trade/TradeBar";
 import { HoldersPanel, BubblemapsFrame } from "@/components/token/HoldersPanel";
 import { TraderSheet } from "@/components/token/TraderSheet";
 import { useTrackedWallets } from "@/lib/useTracked";
@@ -255,10 +257,68 @@ function WatchStar({ mint, meta, className }: { mint: string; meta: WatchMeta; c
       aria-label={on ? "Remove from watchlist" : "Add to watchlist"}
       className={className}
     >
-      <Star className={`h-4 w-4 ${on ? "fill-[#D4785A] text-[#D4785A]" : ""}`} />
+      <Star className={`h-[22px] w-[22px] ${on ? "fill-[#D4785A] text-[#D4785A]" : ""}`} />
     </button>
   );
 }
+
+/** Change shown under the hero: over the line's range, or the last 24h. */
+const RANGE_NAME: Record<LineRange, string> = {
+  LIVE: "Live", "5M": "Past 5 min", "15M": "Past 15 min", "1H": "Past hour", "1D": "Today",
+  "1W": "Past week", "1M": "Past month", "1Y": "Past year", ALL: "All time",
+};
+/** Period performance cells. 1D is the coin's own 24h change; the rest come off the loaded chart. */
+const PERIODS = [["1H", 3_600_000], ["1D", 86_400_000], ["1W", 7 * 86_400_000], ["1M", 30 * 86_400_000]] as const;
+
+function pctText(p: number): string {
+  const a = Math.abs(p);
+  return `${a >= 1000 ? Math.round(a).toLocaleString("en-US") : a >= 10 ? a.toFixed(1) : a.toFixed(2)}%`;
+}
+
+function signedPct(p: number): string {
+  return `${p >= 0 ? "+" : "-"}${pctText(p)}`;
+}
+
+// Exact dollars for a position: $1,234.56.
+function money(v: number): string {
+  return `$${Math.abs(v).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+}
+
+// 1B, 999.9M, 21M.
+function compactCount(n: number): string {
+  const f = (x: number) => (x >= 100 || Number.isInteger(x) ? Math.round(x).toString() : x.toFixed(1).replace(/\.0$/, ""));
+  if (n >= 1e9) return `${f(n / 1e9)}B`;
+  if (n >= 1e6) return `${f(n / 1e6)}M`;
+  if (n >= 1e3) return `${f(n / 1e3)}K`;
+  return Math.round(n).toLocaleString("en-US");
+}
+
+function createdText(ts: number): string {
+  const s = Math.max(0, (Date.now() - ts) / 1000);
+  if (s < 3600) return `${Math.max(1, Math.floor(s / 60))}m ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h ago`;
+  if (s < 30 * 86400) return `${Math.floor(s / 86400)}d ago`;
+  return new Date(ts).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" });
+}
+
+function MoveArrow({ up }: { up: boolean }) {
+  return (
+    <svg viewBox="0 0 10 10" className="h-2.5 w-2.5" fill="currentColor" aria-hidden>
+      {up ? <path d="M5 1.5 9.5 8.5h-9z" /> : <path d="M5 8.5.5 1.5h9z" />}
+    </svg>
+  );
+}
+
+function XLogo({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" className={className} fill="currentColor" aria-hidden>
+      <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
+    </svg>
+  );
+}
+
+const linkUrl = (v: string, base: string) =>
+  v.startsWith("http") ? v : `${base}${v.replace(/^@/, "")}`;
 
 export default function TokenClient() {
   const params = useParams();
@@ -285,7 +345,7 @@ export default function TokenClient() {
   const [servedByPulse, setServedByPulse] = useState(fromPulse);
   const servedByPulseRef = useRef(fromPulse);
   const [pulseToken, setPulseToken] = useState<PulseTokenData | null>(null);
-  const [panel, setPanel] = useState<"trade" | "trades" | "holders" | "bubbles">("trade");
+  const [panel, setPanel] = useState<"trades" | "holders" | "bubbles">("trades");
   const [pulseTokenLoading, setPulseTokenLoading] = useState(false);
   const [hasMounted, setHasMounted] = useState(false);
   const [ohlcv, setOhlcv] = useState<OHLCV[]>([]);
@@ -802,6 +862,39 @@ export default function TokenClient() {
     ? (pulseToken || storeToken || cachedPulseToken)
     : (dashboardToken || storeToken);
 
+  // Socials for coins whose source has none (dex coins opened from the feed path):
+  // /api/tokens fills them from DexScreener. Once per coin.
+  const [extraSocials, setExtraSocials] = useState<{ address: string; twitter?: string; telegram?: string; website?: string } | null>(null);
+  const hasSocials = !!(token?.twitter || token?.telegram || token?.website);
+  useEffect(() => {
+    if (major || !token || hasSocials || extraSocials?.address === address) return;
+    let off = false;
+    fetch(`/api/tokens/${address}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (off) return;
+        setExtraSocials({ address, twitter: d?.twitter || undefined, telegram: d?.telegram || undefined, website: d?.website || undefined });
+      })
+      .catch(() => {});
+    return () => { off = true; };
+  }, [major, address, !!token, hasSocials, extraSocials?.address]);
+
+  // About text from the coin's launch tweet, for coins with no description. Once per
+  // coin, only when its page is opened (the route's only caller).
+  const [tweetAbout, setTweetAbout] = useState<{ address: string; about: string | null } | null>(null);
+  const hasDescription = !!token?.description?.trim();
+  useEffect(() => {
+    if (major || !token || hasDescription || tweetAbout?.address === address) return;
+    let off = false;
+    fetch(`/api/coin-about/${address}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!off) setTweetAbout({ address, about: typeof d?.about === "string" && d.about.trim() ? d.about.trim() : null });
+      })
+      .catch(() => {});
+    return () => { off = true; };
+  }, [major, address, !!token, hasDescription, tweetAbout?.address]);
+
   // The chart's supply, once per coin, from the same numbers as the market cap above
   // it, so the line ends on the figure in the header. Within 2% of 1B is a pump.fun
   // mint and rounding.
@@ -839,6 +932,11 @@ export default function TokenClient() {
           marketCap: data.marketCap || 0,
           txCount: 0,
           createdAt: data.createdAt ? new Date(data.createdAt).getTime() : Date.now(),
+          // Present only when the answer came from the DexScreener fallback.
+          description: data.description || undefined,
+          twitter: data.twitter || undefined,
+          telegram: data.telegram || undefined,
+          website: data.website || undefined,
         });
       }
     } catch (error) {
@@ -1061,13 +1159,96 @@ export default function TokenClient() {
     }
   };
 
-  const isPositive = (token?.priceChange24h ?? 0) >= 0;
   const logo = getTokenLogoUrl(token?.logoUri, address);
   // Coins our feed carries trade live; majors trade through Jupiter (not SOL itself).
   const live = fromPulse || servedByPulse;
+  // Search's Recent list: this coin, once its name is known.
+  useEffect(() => {
+    if (!token?.symbol) return;
+    recordRecentCoin({ mint: address, symbol: token.symbol, name: token.name || token.symbol, logo, source: major ? "major" : live ? "pulse" : "dex" });
+  }, [address, token?.symbol, token?.name, logo, major, live]);
   const tradable = live || (!!major && major.symbol !== "SOL");
   const heroReady = major ? (majorQuote?.price ?? 0) > 0 : !!token;
   const hero = major ? fullUsd(token?.price ?? 0) : usd(token?.marketCap);
+  const heroUnit = (v: number) => (v > 0 ? (major ? fullUsd(v) : usd(v)) : "$0.00");
+
+  // The move under the hero: across the line's range when one is on screen (1D reads
+  // the coin's own 24h figure), otherwise the last 24h. In the hero's unit, so a pump
+  // coin's move is in market cap and a major's in price.
+  const heroMove = (() => {
+    const first = ohlcv[0]?.close ?? 0;
+    const last = ohlcv[ohlcv.length - 1]?.close ?? 0;
+    if (chartType === "line" && lineRange && lineRange !== "1D" && ohlcv.length >= 2 && first > 0 && last > 0) {
+      return { pct: (last / first - 1) * 100, abs: Math.abs(last - first) * chartSupply, label: RANGE_NAME[lineRange] };
+    }
+    const pct = token?.priceChange24h ?? 0;
+    const now = major ? token?.price ?? 0 : token?.marketCap ?? 0;
+    return { pct, abs: pct > -100 ? Math.abs(now - now / (1 + pct / 100)) : 0, label: "Today" };
+  })();
+
+  // 1H / 1D / 1W / 1M. A period shows only when the loaded history reaches back that far.
+  const dayChange = token?.priceChange24h;
+  const perf = useMemo(() => {
+    const out: { label: string; pct: number }[] = [];
+    const last = ohlcv[ohlcv.length - 1]?.close ?? 0;
+    const now = Date.now();
+    for (const [label, ms] of PERIODS) {
+      if (label === "1D") {
+        if (heroReady && typeof dayChange === "number" && isFinite(dayChange)) out.push({ label, pct: dayChange });
+        continue;
+      }
+      if (!(last > 0) || ohlcv.length < 2) continue;
+      const cutoff = now - ms;
+      if (ohlcv[0].timestamp > cutoff) continue;
+      let then = 0;
+      for (const c of ohlcv) {
+        if (c.timestamp > cutoff) break;
+        then = c.close;
+      }
+      if (then > 0) out.push({ label, pct: (last / then - 1) * 100 });
+    }
+    return out;
+  }, [ohlcv, dayChange, heroReady]);
+
+  // Holder count for coins on our feed (the same book the Holders tab reads), once per coin.
+  const [holderCount, setHolderCount] = useState<{ address: string; n: number } | null>(null);
+  useEffect(() => {
+    if (!live || !address) return;
+    let alive = true;
+    fetch(`/api/pulse/holders/${address}`)
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d: { holderCount?: number } | null) => {
+        if (alive && d && typeof d.holderCount === "number" && d.holderCount > 0) setHolderCount({ address, n: d.holderCount });
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [live, address]);
+
+  // What the wallet holds of this coin: the paper wallet in demo, the chain otherwise
+  // (the balance endpoint the swap widget and useWalletValue read).
+  const demoPositions = useDemoStore((s) => s.positions);
+  const demoSol = useDemoStore((s) => s.solBalance);
+  const [heldOnChain, setHeldOnChain] = useState<{ key: string; amount: number } | null>(null);
+  useEffect(() => {
+    if (isDemo || !userWallet || !address) return;
+    const key = `${userWallet}:${address}`;
+    const isSol = major?.symbol === "SOL";
+    let alive = true;
+    const load = () =>
+      fetch(`/api/trading/balance?address=${userWallet}`, { cache: "no-store" })
+        .then((r) => (r.ok ? r.json() : null))
+        .then((b: { sol?: { uiBalance?: number }; tokens?: { mint: string; uiBalance: number }[] } | null) => {
+          if (!alive || !b) return;
+          const amount = isSol ? b.sol?.uiBalance ?? 0 : b.tokens?.find((t) => t.mint === address)?.uiBalance ?? 0;
+          setHeldOnChain({ key, amount });
+        })
+        .catch(() => {});
+    load();
+    // A fill just landed: read again once the chain has it.
+    const soon = setTimeout(load, 4000);
+    const t = setInterval(() => { if (document.visibilityState === "visible") load(); }, 30_000);
+    return () => { alive = false; clearTimeout(soon); clearInterval(t); };
+  }, [isDemo, userWallet, address, major, loggedTrades.length]);
 
   // Line: ranges. Candles: sizes, sub-minute ones only for coins on our feed.
   const timeframes: readonly { value: string; label: string }[] =
@@ -1100,17 +1281,6 @@ export default function TokenClient() {
         ["Platform", feeData.feesPlatformSol ?? 0],
       ] as const
     : null;
-  const stats = major
-    ? [
-        { label: "Market cap", value: usd(token?.marketCap) },
-        { label: "Volume", value: usd(token?.volume24h) },
-      ]
-    : [
-        { label: "Volume", value: usd(token?.volume24h) },
-        { label: "Liquidity", value: usd(token?.liquidity) },
-        { label: "Fees paid", value: typeof feesPaid === "number" ? `${feesPaid.toFixed(3)} SOL` : "–", rows: feeRows },
-      ] as { label: string; value: string; rows?: readonly (readonly [string, number])[] | null }[];
-
   const pulseData = token as PulseTokenData | null;
   const headerTax = major ? null : polyxTax(pulseData);
   const swapProps = {
@@ -1132,11 +1302,65 @@ export default function TokenClient() {
     launchpad: major ? undefined : pulseData?.launchpad,
   };
 
+  // Your position: value and amount from the balance; average entry and profit from
+  // this wallet's own fills (the swap widget's numbers), only when there are some.
+  const heldAmount = isDemo
+    ? major?.symbol === "SOL" ? demoSol : demoPositions[address]?.uiAmount ?? 0
+    : heldOnChain?.key === `${userWallet}:${address}` ? heldOnChain.amount : 0;
+  const position = (() => {
+    if (!(heldAmount > 0) || !token) return null;
+    const value = heldAmount * (token.price || 0);
+    const fills = isDemo
+      ? demoTrades.filter((t) => t.mint === address)
+      : loggedTrades.filter((t) => t.mint === address && (!userWallet || t.wallet === userWallet));
+    const priceSol = swapProps.currentPriceSol;
+    const p = fills.length && priceSol > 0 && solUsd > 0 ? tokenPnl(fills, priceSol) : null;
+    const hasBasis = !!p && p.bought > 0 && p.solSpent > 0;
+    // The average in the hero's unit: entry market cap for pump coins, price for majors.
+    const avg = hasBasis ? avgEntry ?? p!.avgBuyPrice * solUsd * chartSupply : null;
+    return {
+      value,
+      amount: heldAmount,
+      avg: avg && isFinite(avg) && avg > 0 ? avg : null,
+      profit: hasBasis ? { usd: p!.totalPnl * solUsd, pct: p!.pnlPercent } : null,
+    };
+  })();
+
+  // About: whatever this coin actually has, nothing padded with dashes.
+  const createdAt = pulseToken?.createdAt && pulseToken.createdAt > 0 ? pulseToken.createdAt : 0;
+  const supply = major ? 0 : derivedSupply?.address === address ? derivedSupply.supply : (pulseToken as { supply?: number } | null)?.supply ?? 0;
+  const aboutStats = ([
+    { label: "Market cap", value: usd(token?.marketCap) },
+    { label: "Volume 24h", value: usd(token?.volume24h) },
+    { label: "Holders", value: holderCount?.address === address ? holderCount.n.toLocaleString("en-US") : "–" },
+    ...(major ? [] : [
+      { label: "Liquidity", value: usd(token?.liquidity) },
+      { label: "Supply", value: supply > 0 ? compactCount(supply) : "–" },
+    ]),
+    { label: "Created", value: createdAt ? createdText(createdAt) : "–" },
+    ...(major ? [] : [
+      { label: "Fees paid", value: typeof feesPaid === "number" ? `${feesPaid.toFixed(3)} SOL` : "–", rows: feeRows },
+    ]),
+  ] as { label: string; value: string; rows?: readonly (readonly [string, number])[] | null }[]).filter((s) => s.value !== "–");
+  const [aboutOpen, setAboutOpen] = useState(false);
+  const description = token?.description?.trim() || (!major && tweetAbout?.address === address ? tweetAbout.about || "" : "");
+  const extra = extraSocials?.address === address ? extraSocials : null;
+  const xUrl = token?.twitter || extra?.twitter;
+  const webUrl = token?.website || extra?.website;
+  const tgUrl = token?.telegram || extra?.telegram;
+  const socials = [
+    xUrl && { href: linkUrl(xUrl, "https://x.com/"), label: "X", icon: <XLogo className="h-4 w-4" /> },
+    webUrl && { href: linkUrl(webUrl, "https://"), label: "Website", icon: <Globe className="h-[18px] w-[18px]" /> },
+    tgUrl && { href: linkUrl(tgUrl, "https://t.me/"), label: "Telegram", icon: <Send className="h-[17px] w-[17px] -translate-x-px" /> },
+  ].filter(Boolean) as { href: string; label: string; icon: ReactNode }[];
+  const surface = isDark ? "bg-white/[0.04]" : "bg-black/[0.03]";
+
   const muted = isDark ? "text-white/40" : "text-black/45";
-  // Trade / Holders / Bubbles share the buy box's slot; only coins from the live feed have a holder book.
+  // Trades / Holders / Bubbles; only coins from the live feed have a holder book. Buying
+  // and selling live in the fixed bottom bar (TradeBar).
   const panelTabs = live ? (
     <div className={`mb-3 flex gap-1 rounded-full p-1 ${isDark ? "bg-white/[0.04]" : "bg-black/[0.04]"}`}>
-      {([["trade", "Swap"], ["trades", "Trades"], ["holders", "Holders"], ["bubbles", "Bubbles"]] as const).map(([v, l]) => (
+      {([["trades", "Trades"], ["holders", "Holders"], ["bubbles", "Bubbles"]] as const).map(([v, l]) => (
         <button
           key={v}
           onClick={() => setPanel(v)}
@@ -1149,13 +1373,8 @@ export default function TokenClient() {
       ))}
     </div>
   ) : null;
-  const sidePanel = (compact: boolean) =>
-    panel === "trade" || !live
-      // SOL can't be bought with SOL: its page trades SOL against USDC instead.
-      ? major?.symbol === "SOL"
-        ? <SwapPanel />
-        : <SwapWidget {...swapProps} {...(compact ? { compactMobile: true } : {})} />
-      : panel === "trades"
+  const sidePanel = () =>
+    panel === "trades"
         ? (
           <div className={`h-[420px] overflow-auto rounded-2xl border ${isDark ? "border-white/10" : "border-black/10"}`}>
             <TradesTable trades={trades} isLoading={tradesLoading} symbol={token?.symbol || "TOKEN"} isDark={isDark} />
@@ -1165,19 +1384,18 @@ export default function TokenClient() {
           ? <HoldersPanel address={address} isDark={isDark} />
           : <BubblemapsFrame address={address} isDark={isDark} />;
   const skeleton = `animate-pulse ${isDark ? "bg-white/[0.06]" : "bg-black/[0.06]"}`;
-  const iconBtn = `p-2 rounded-full transition-colors ${
-    isDark ? "text-white/50 hover:bg-white/10 hover:text-white" : "text-black/50 hover:bg-black/5 hover:text-black"
-  }`;
 
   return (
     <div
-      className={`mx-auto w-full max-w-6xl pb-6 ${isDark ? "text-white" : "text-gray-900"} ${
-        tradable ? "md:grid md:grid-cols-[minmax(0,1fr)_320px] md:gap-8" : ""
+      className={`mx-auto w-full max-w-6xl ${isDark ? "text-white" : "text-gray-900"} ${
+        live ? "md:grid md:grid-cols-[minmax(0,1fr)_320px] md:gap-8" : ""
       }`}
+      // Room for the fixed Sell / Buy bar.
+      style={{ paddingBottom: "calc(var(--sab) + 96px)" }}
     >
       <div className="min-w-0">
-        {/* Identity */}
-        <div className="flex items-center gap-3">
+        {/* Header: back, the coin, the star */}
+        <div className="grid grid-cols-[44px_minmax(0,1fr)_44px] items-center">
           <Link
             href={fromPulse ? "/pulse" : "/dashboard"}
             // Back to wherever the user came from; the href is only the fallback
@@ -1186,87 +1404,64 @@ export default function TokenClient() {
               if (window.history.length > 1) { e.preventDefault(); window.history.back(); }
             }}
             aria-label="Back"
-            className={`-ml-2 ${iconBtn}`}
+            className={`press -ml-2.5 flex h-11 w-11 items-center justify-center rounded-full ${isDark ? "text-white/85" : "text-black/80"}`}
           >
-            <ArrowLeft className="h-5 w-5" />
+            <ChevronLeft className="h-7 w-7" strokeWidth={2.2} />
           </Link>
-          <div className={`relative h-9 w-9 shrink-0 overflow-hidden rounded-full ${isDark ? "bg-white/[0.06]" : "bg-black/[0.06]"}`}>
-            {logo && <Image src={logo} alt={token?.symbol || ""} fill className="object-cover" unoptimized />}
-          </div>
-          <div className="min-w-0 flex-1">
+          <div className="flex min-w-0 items-center justify-center gap-2">
+            <div className={`relative h-7 w-7 shrink-0 overflow-hidden rounded-full ${isDark ? "bg-white/[0.06]" : "bg-black/[0.06]"}`}>
+              {logo && <Image src={logo} alt={token?.symbol || ""} fill className="object-cover" unoptimized />}
+            </div>
             {token ? (
               <>
-                <div className="flex items-center gap-1.5 min-w-0">
-                  <span className="text-base font-semibold leading-tight truncate">{token.symbol}</span>
-                  {headerTax && (
-                    <span
-                      title={polyxTaxTitle(headerTax)}
-                      className="shrink-0 px-1.5 py-px rounded-full text-[10px] font-semibold tabular-nums text-white bg-[#D4785A]"
-                    >
-                      {bpsPct(headerTax.totalBps)} tax
-                    </span>
-                  )}
-                </div>
-                <div className={`text-xs truncate ${muted}`}>{token.name}</div>
+                <span className="truncate text-[17px] font-semibold">{token.symbol}</span>
+                {headerTax && (
+                  <span
+                    title={polyxTaxTitle(headerTax)}
+                    className={`shrink-0 px-2 py-0.5 rounded-full text-[11px] font-semibold tabular-nums ${isDark ? "bg-white/10 text-white/75" : "bg-black/[0.06] text-black/65"}`}
+                  >
+                    {bpsPct(headerTax.totalBps)} tax
+                  </span>
+                )}
               </>
             ) : (
-              <>
-                <div className={`h-4 w-20 rounded ${skeleton}`} />
-                <div className={`mt-1.5 h-3 w-28 rounded ${skeleton}`} />
-              </>
+              <div className={`h-4 w-16 rounded ${skeleton}`} />
             )}
           </div>
-          {token && (
-            <WatchStar mint={address} meta={{ symbol: token.symbol, name: token.name, logo }} className={iconBtn} />
-          )}
-          {token?.website && (
-            <a
-              href={token.website.startsWith("http") ? token.website : `https://${token.website}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="Website"
-              className={iconBtn}
-            >
-              <Globe className="h-4 w-4" />
-            </a>
-          )}
-          {token?.twitter && (
-            <a
-              href={token.twitter.startsWith("http") ? token.twitter : `https://x.com/${token.twitter.replace("@", "")}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              aria-label="X"
-              className={iconBtn}
-            >
-              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden>
-                <path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" />
-              </svg>
-            </a>
-          )}
-          <button onClick={handleCopyAddress} aria-label="Copy address" className={iconBtn}>
-            {copied ? <Check className="h-4 w-4 text-up" /> : <Copy className="h-4 w-4" />}
-          </button>
+          <div className="flex justify-end">
+            {token && (
+              <WatchStar
+                mint={address}
+                meta={{ symbol: token.symbol, name: token.name, logo }}
+                className={`press -mr-2.5 flex h-11 w-11 items-center justify-center rounded-full ${isDark ? "text-white/70" : "text-black/55"}`}
+              />
+            )}
+          </div>
         </div>
 
         {/* The number that matters: market cap for pump coins, price for majors */}
-        <div className="mt-5">
+        <div className="mt-7">
           {heroReady ? (
             <>
-              <div className="text-[34px] leading-none font-semibold tracking-tight tabular-nums">{hero}</div>
-              <div className={`mt-2 text-sm font-medium tabular-nums ${isPositive ? "text-up" : "text-down"}`}>
-                {formatPercent(token?.priceChange24h ?? 0)}
+              <div className="text-[40px] leading-[1.05] font-bold tracking-tight tabular-nums">{hero}</div>
+              <div className="mt-2.5 flex items-center gap-2 text-[15px] font-medium tabular-nums">
+                <span className={`inline-flex items-center gap-1.5 ${heroMove.pct >= 0 ? "text-up" : "text-down"}`}>
+                  <MoveArrow up={heroMove.pct >= 0} />
+                  {heroUnit(heroMove.abs)} ({pctText(heroMove.pct)})
+                </span>
+                <span className={muted}>{heroMove.label}</span>
               </div>
             </>
           ) : (
             <>
-              <div className={`h-[34px] w-44 rounded-lg ${skeleton}`} />
-              <div className={`mt-2 h-4 w-16 rounded ${skeleton}`} />
+              <div className={`h-[42px] w-48 rounded-xl ${skeleton}`} />
+              <div className={`mt-2.5 h-4 w-32 rounded ${skeleton}`} />
             </>
           )}
         </div>
 
         {/* Chart: big, edge to edge on phones, nothing on top of it */}
-        <div className="mt-4 -mx-4 sm:mx-0 h-[50dvh] min-h-[300px] max-h-[560px] md:h-[58vh] md:max-h-[720px]">
+        <div className="mt-6 -mx-4 sm:mx-0 h-[50dvh] min-h-[300px] max-h-[560px] md:h-[58vh] md:max-h-[720px]">
           {view === "3d" ? (
             <Chart3D
               data={ohlcv}
@@ -1300,10 +1495,10 @@ export default function TokenClient() {
         {chartWallet && <TraderSheet wallet={chartWallet} isDark={isDark} onClose={() => setChartWallet(null)} />}
 
         {/* Timeframes, and the one chart switch: candles or a line */}
-        <div className="mt-2 flex items-center gap-1">
+        <div className="mt-3 flex items-center gap-2">
           {/* Too wide for a phone (nine sizes): the row scrolls sideways. */}
           <div
-            className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto pr-4 sm:gap-1"
+            className="no-scrollbar flex min-w-0 flex-1 items-center gap-1 overflow-x-auto pr-4"
             // Chips fade out at the edge instead of being cut by the chart-style button.
             style={{ maskImage: "linear-gradient(to right, #000 calc(100% - 28px), transparent)", WebkitMaskImage: "linear-gradient(to right, #000 calc(100% - 28px), transparent)" }}
           >
@@ -1311,7 +1506,7 @@ export default function TokenClient() {
               <button
                 key={t.value}
                 onClick={() => pickTf(t.value)}
-                className={`shrink-0 ${timeframes.length <= 7 ? "min-w-[2.5rem] px-2" : "px-2"} py-1.5 rounded-lg text-xs font-medium tabular-nums transition-colors ${
+                className={`press shrink-0 ${timeframes.length <= 7 ? "min-w-[2.75rem] px-3" : "px-2.5"} py-1.5 rounded-full text-[13px] font-semibold tabular-nums transition-colors ${
                   activeTf === t.value
                     ? "bg-[#D4785A] text-white"
                     : isDark ? "text-white/45 hover:text-white/80" : "text-black/45 hover:text-black/80"
@@ -1326,7 +1521,7 @@ export default function TokenClient() {
             <button
               onClick={() => setStyleMenu((o) => !o)}
               aria-label="Chart style"
-              className={`h-8 w-8 flex items-center justify-center rounded-full transition-colors ${
+              className={`press h-9 w-9 flex items-center justify-center rounded-full transition-colors ${
                 styleMenu ? (isDark ? "bg-white/15 text-white" : "bg-black/10 text-black") : isDark ? "bg-white/[0.06] text-white/70" : "bg-black/[0.05] text-black/60"
               }`}
             >
@@ -1368,57 +1563,148 @@ export default function TokenClient() {
           </div>
         </div>
 
-        {/* A few numbers, no boxes */}
-        <div
-          className={`mt-4 grid ${stats.length === 2 ? "grid-cols-2" : "grid-cols-3"} gap-3 border-y py-3 ${
-            isDark ? "border-white/[0.06]" : "border-black/[0.06]"
-          }`}
-        >
-          {stats.map((s) => (
-            <div
-              key={s.label}
-              className={`min-w-0 text-center ${s.rows ? "relative group cursor-default" : ""}`}
-              tabIndex={s.rows ? 0 : undefined}
-            >
-              <div className={`text-[11px] ${muted}`}>{s.label}</div>
-              <div className="mt-0.5 text-sm font-medium tabular-nums truncate">{s.value}</div>
-              {s.rows && (
-                <div
-                  className={`pointer-events-none absolute right-0 bottom-full mb-2 z-20 w-44 rounded-xl border p-3 text-left text-xs opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100 ${
-                    isDark ? "bg-[#141414] border-white/10" : "bg-white border-black/10 shadow-lg"
-                  }`}
-                >
-                  {s.rows.map(([k, v]) => (
-                    <div key={k} className="flex justify-between py-0.5">
-                      <span className={muted}>{k}</span>
-                      <span className="tabular-nums">{v.toFixed(3)}</span>
-                    </div>
-                  ))}
+        {/* Period performance */}
+        {perf.length >= 2 && (
+          <div className="mt-7 flex items-start gap-8">
+            {perf.map((p) => (
+              <div key={p.label} className="min-w-0">
+                <div className={`text-[13px] ${muted}`}>{p.label}</div>
+                <div className={`mt-1 text-[15px] font-semibold tabular-nums ${p.pct >= 0 ? "text-up" : "text-down"}`}>
+                  {signedPct(p.pct)}
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+
+        {/* Your position */}
+        {position && (
+          <div className={`mt-8 rounded-2xl p-5 ${surface}`}>
+            <div className="text-[17px] font-semibold">Your position</div>
+            <div className="mt-4 grid grid-cols-2 gap-x-6 gap-y-5">
+              <div className="min-w-0">
+                <div className={`text-[13px] ${muted}`}>Value</div>
+                <div className="mt-1 truncate text-lg font-semibold tabular-nums">{money(position.value)}</div>
+              </div>
+              <div className="min-w-0">
+                <div className={`text-[13px] ${muted}`}>Amount</div>
+                <div className="mt-1 truncate text-lg font-semibold tabular-nums">
+                  {formatTokenAmount(position.amount)} <span className={`text-[15px] font-medium ${muted}`}>{token?.symbol}</span>
+                </div>
+              </div>
+              {position.avg != null && (
+                <div className="min-w-0">
+                  <div className={`text-[13px] ${muted}`}>{major ? "Avg price" : "Avg entry"}</div>
+                  <div className="mt-1 truncate text-lg font-semibold tabular-nums">{heroUnit(position.avg)}</div>
+                </div>
+              )}
+              {position.profit && (
+                <div className="min-w-0">
+                  <div className={`text-[13px] ${muted}`}>Profit</div>
+                  <div className={`mt-1 truncate text-lg font-semibold tabular-nums ${position.profit.usd >= 0 ? "text-up" : "text-down"}`}>
+                    {position.profit.usd >= 0 ? "+" : "-"}{money(position.profit.usd)}{" "}
+                    <span className="text-[15px] font-medium">({signedPct(position.profit.pct)})</span>
+                  </div>
                 </div>
               )}
             </div>
-          ))}
-        </div>
+          </div>
+        )}
 
-        {/* Phones: trade right under the chart */}
-        {tradable && (
+        {/* About */}
+        {token && (
+          <div className="mt-9">
+            <div className="text-[17px] font-semibold truncate">About {token.name || token.symbol}</div>
+            {description && (
+              <button
+                type="button"
+                onClick={() => setAboutOpen((o) => !o)}
+                className={`mt-3 block w-full text-left text-[15px] leading-relaxed whitespace-pre-line break-words ${isDark ? "text-white/70" : "text-black/70"} ${aboutOpen ? "" : "line-clamp-3"}`}
+              >
+                {description}
+              </button>
+            )}
+            <div className="mt-5 grid grid-cols-2 gap-x-6 gap-y-5">
+              {aboutStats.map((s) => (
+                <div
+                  key={s.label}
+                  className={`min-w-0 ${s.rows ? "relative group cursor-default" : ""}`}
+                  tabIndex={s.rows ? 0 : undefined}
+                >
+                  <div className={`text-[13px] ${muted}`}>{s.label}</div>
+                  <div className="mt-1 truncate text-base font-semibold tabular-nums">{s.value}</div>
+                  {s.rows && (
+                    <div
+                      className={`pointer-events-none absolute left-0 bottom-full mb-2 z-20 w-44 rounded-xl border p-3 text-left text-xs opacity-0 transition-opacity group-hover:opacity-100 group-focus:opacity-100 ${
+                        isDark ? "bg-[#141414] border-white/10" : "bg-white border-black/10 shadow-lg"
+                      }`}
+                    >
+                      {s.rows.map(([k, v]) => (
+                        <div key={k} className="flex justify-between py-0.5">
+                          <span className={muted}>{k}</span>
+                          <span className="tabular-nums">{v.toFixed(3)}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              ))}
+              <div className="min-w-0">
+                <div className={`text-[13px] ${muted}`}>Contract</div>
+                <button
+                  type="button"
+                  onClick={handleCopyAddress}
+                  aria-label="Copy address"
+                  className="press mt-1 flex max-w-full items-center gap-1.5 text-base font-semibold tabular-nums"
+                >
+                  {copied ? <Check className="h-4 w-4 shrink-0 text-up" /> : <Copy className={`h-4 w-4 shrink-0 ${muted}`} />}
+                  <span className="truncate">{address.slice(0, 4)}…{address.slice(-4)}</span>
+                </button>
+              </div>
+            </div>
+            {socials.length > 0 && (
+              <div className="mt-6 flex items-center gap-2.5">
+                {socials.map((s) => (
+                  <a
+                    key={s.label}
+                    href={s.href}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    aria-label={s.label}
+                    className={`press flex h-10 w-10 items-center justify-center rounded-full ${
+                      isDark ? "bg-white/[0.06] text-white/80" : "bg-black/[0.05] text-black/70"
+                    }`}
+                  >
+                    {s.icon}
+                  </a>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Phones: trades / holders right under the chart */}
+        {live && (
           <div className="mt-4 md:hidden">
             {panelTabs}
-            {sidePanel(true)}
+            {sidePanel()}
           </div>
         )}
 
       </div>
 
-      {/* Desktop: the trade panel stays beside the chart */}
-      {tradable && (
+      {/* Desktop: trades / holders stay beside the chart */}
+      {live && (
         <aside className="hidden md:block">
           <div className="sticky top-0">
             {panelTabs}
-            {sidePanel(false)}
+            {sidePanel()}
           </div>
         </aside>
       )}
+
+      {/* The one way to buy or sell: a fixed Sell / Buy bar above the tab bar. */}
+      {tradable && <TradeBar {...swapProps} tax={headerTax} />}
     </div>
   );
 }

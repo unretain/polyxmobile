@@ -12,6 +12,7 @@ import { useWatchlistStore, type WatchMeta } from "@/stores/watchlistStore";
 import { TrendingRow } from "@/components/trending/TrendingList";
 import type { PulseToken } from "@/stores/pulseStore";
 import { imgSrc } from "@/lib/imgSrc";
+import { tokenSortValue, type SortKey } from "@/components/home/sort";
 
 async function fromFeed(mint: string): Promise<PulseToken | null> {
   try {
@@ -70,7 +71,8 @@ function SavedRow({ meta, mint, isDark, onOpen }: { meta?: WatchMeta; mint: stri
   );
 }
 
-export function WatchlistPanel({ isDark, onOpen }: { isDark: boolean; onOpen: (mint: string) => void }) {
+/** `bare`: rows sit on the page and the page scrolls (home). `sort` re-orders coins with live numbers; the rest follow. */
+export function WatchlistPanel({ isDark, onOpen, bare = false, sort = null }: { isDark: boolean; onOpen: (mint: string) => void; bare?: boolean; sort?: SortKey | null }) {
   const mints = useWatchlistStore((s) => s.mints);
   const meta = useWatchlistStore((s) => s.meta);
   // undefined = still loading, null = no live source has it.
@@ -95,16 +97,22 @@ export function WatchlistPanel({ isDark, onOpen }: { isDark: boolean; onOpen: (m
     return () => { alive = false; clearInterval(t); };
   }, [mints]);
 
+  const ordered = !sort ? mints : mints.slice().sort((a, b) => {
+    const ta = tokens[a], tb = tokens[b];
+    if (!ta || !tb) return ta ? -1 : tb ? 1 : 0;
+    return tokenSortValue(tb, sort) - tokenSortValue(ta, sort);
+  });
+
   return (
-    <div className={`flex-1 min-h-0 flex flex-col rounded-2xl border overflow-hidden ${isDark ? "border-white/10 bg-white/[0.04]" : "border-black/10 bg-white"}`}>
-      <div className="trend-list flex-1 min-h-0 overflow-y-auto overscroll-contain p-1.5 pb-[calc(var(--tabbar,0px)_+_0.375rem)] space-y-0.5">
+    <div className={bare ? "flex-1 flex flex-col" : `flex-1 min-h-0 flex flex-col rounded-2xl border overflow-hidden ${isDark ? "border-white/10 bg-white/[0.04]" : "border-black/10 bg-white"}`}>
+      <div className={bare ? "trend-list flex-1" : "trend-list flex-1 min-h-0 overflow-y-auto overscroll-contain p-1.5 pb-[calc(var(--tabbar,0px)_+_0.375rem)] space-y-0.5"}>
         {mints.length === 0 ? (
           <div className={`h-full min-h-[10rem] flex flex-col items-center justify-center gap-2 ${isDark ? "text-white/30" : "text-black/30"}`}>
             <Star className="h-7 w-7" />
-            <span className="text-sm">No coins starred</span>
+            {!bare && <span className="text-sm">No coins starred</span>}
           </div>
         ) : (
-          mints.map((m) => {
+          ordered.map((m) => {
             const t = tokens[m];
             if (t) return <TrendingRow key={m} token={t} isDark={isDark} onOpen={() => onOpen(m)} />;
             if (t === null || meta[m]) return <SavedRow key={m} mint={m} meta={meta[m]} isDark={isDark} onOpen={() => onOpen(m)} />;

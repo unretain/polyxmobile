@@ -35,6 +35,20 @@ export interface FallbackToken {
   volume24h?: number;
   marketCap?: number;
   liquidity?: number;
+  twitter?: string;
+  telegram?: string;
+  website?: string;
+}
+
+/** X / Telegram / website from a DexScreener pair's info block. */
+function pairSocials(pair: any): { twitter?: string; telegram?: string; website?: string } {
+  const socials: any[] = Array.isArray(pair?.info?.socials) ? pair.info.socials : [];
+  const find = (...types: string[]) => socials.find((s) => types.includes(String(s?.type).toLowerCase()))?.url || undefined;
+  return {
+    twitter: find("twitter", "x"),
+    telegram: find("telegram"),
+    website: pair?.info?.websites?.[0]?.url || undefined,
+  };
 }
 
 function mapDexPair(pair: any): FallbackToken {
@@ -49,7 +63,30 @@ function mapDexPair(pair: any): FallbackToken {
     volume24h: pair.volume?.h24 ?? 0,
     marketCap: pair.marketCap ?? pair.fdv ?? 0,
     liquidity: pair.liquidity?.usd ?? 0,
+    ...pairSocials(pair),
   };
+}
+
+const socialsCache = new Map<string, { at: number; v: { twitter?: string; telegram?: string; website?: string } }>();
+
+/**
+ * A coin's socials from DexScreener, for sources that don't carry them (Birdeye, the
+ * feed's non-pump coins). The first pair that lists any wins; cached 10 min per coin.
+ */
+export async function dexSocials(address: string): Promise<{ twitter?: string; telegram?: string; website?: string }> {
+  const hit = socialsCache.get(address);
+  if (hit && Date.now() - hit.at < 10 * 60_000) return hit.v;
+  const data = await safeFetch(`${DEXSCREENER_BASE}/tokens/v1/solana/${address}`, 5000);
+  let v = {};
+  if (Array.isArray(data)) {
+    for (const pair of data) {
+      const s = pairSocials(pair);
+      if (s.twitter || s.telegram || s.website) { v = s; break; }
+    }
+  }
+  if (socialsCache.size > 5000) socialsCache.clear();
+  socialsCache.set(address, { at: Date.now(), v });
+  return v;
 }
 
 /** Get token info by address from DexScreener. */

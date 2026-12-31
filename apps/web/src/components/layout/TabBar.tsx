@@ -3,13 +3,14 @@
 import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { House, Activity, Rocket, ChartPie, Wallet } from "lucide-react";
+import { House, Search, Activity, Rocket, ChartPie, Wallet } from "lucide-react";
 import { useThemeStore } from "@/stores/themeStore";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { haptic } from "@/lib/feel";
 
 const TABS = [
   { href: "/", label: "Home", Icon: House },
+  { href: "/search", label: "Search", Icon: Search },
   { href: "/pulse", label: "Pulse", Icon: Activity },
   { href: "/launch", label: "Launch", Icon: Rocket },
   { href: "/portfolio", label: "Portfolio", Icon: ChartPie },
@@ -38,7 +39,7 @@ export function TabBar() {
 
   return (
     <nav
-      className="fixed inset-x-0 z-50 flex justify-center px-5 pointer-events-none"
+      className="fixed inset-x-0 z-50 flex justify-center px-4 sm:px-5 pointer-events-none"
       style={{ bottom: "calc(var(--sab) + 16px)" }}
     >
       <div

@@ -9,7 +9,8 @@ import { usePulseStore, type PulseToken } from "@/stores/pulseStore";
 import { imgSrc } from "@/lib/imgSrc";
 import { formatNumber } from "@/lib/utils";
 import { Sol } from "@/components/ui/Sol";
-import { DEFAULT_FILTERS, applyFilter, type TabKey } from "@/lib/pulseFilters";
+import { DEFAULT_FILTERS, applyFilter, isNsfw, type TabKey } from "@/lib/pulseFilters";
+import { sortTokens, type SortKey } from "@/components/home/sort";
 
 /** Home tabs other than Trending: Pulse's default filter for that list, plus a
  *  stricter bar, at least 5 SOL traded and at least one social. */
@@ -78,7 +79,8 @@ function passesMcapFloor(t: PulseToken): boolean {
   return (t.marketCap || 0) >= MIN_MCAP_USD;
 }
 
-function passesQualityBar(t: PulseToken): boolean {
+export function passesQualityBar(t: PulseToken): boolean {
+  if (isNsfw(t)) return false;
   const mc = t.marketCap || 0;
   if (mc < MIN_MCAP_USD) return false;
   if ((t.volume24h || 0) < MIN_VOL_USD) return false;
@@ -214,9 +216,11 @@ interface TrendingListProps {
   grow?: boolean;
   /** Called when a row is tapped but no wallet exists yet. */
   onNeedWallet?: () => void;
+  /** Re-order whichever list is showing (home Sort sheet). */
+  sort?: SortKey | null;
 }
 
-export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = false, grow = false, onNeedWallet }: TrendingListProps) {
+export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = false, grow = false, onNeedWallet, sort = null }: TrendingListProps) {
   const router = useRouter();
   const { isDark } = useThemeStore();
   const [age, setAge] = useState<AgeFilter>("all");
@@ -288,6 +292,7 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
       case "graduated": return visible(graduatedPairs, "migrated").slice(0, limit);
     }
   }, [tab, trending, dex, newPairs, graduatingPairs, graduatedPairs, limit]);
+  const shown = useMemo(() => sortTokens(rows, sort), [rows, sort]);
 
   // Established coins aren't in the pump feed; their page loads like any other coin.
   const openToken = (address: string) => router.push(tab === "dex" ? `/token/${address}` : `/token/${address}?source=pulse`);
@@ -336,12 +341,12 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
       {/* Rows sit on the page; a fixed height scrolls inside, grow lets the page scroll. */}
       <div className={grow ? "flex-1 flex flex-col" : fill ? "flex-1 min-h-0 flex flex-col" : undefined}>
         <div className={grow ? "flex-1" : `${fill ? "flex-1 min-h-0" : heightClass} trend-list overflow-y-auto overscroll-contain`}>
-          {rows.length === 0 ? (
+          {shown.length === 0 ? (
             <div className={`flex flex-col items-center justify-center h-full py-10 ${isDark ? 'text-white/40' : 'text-gray-400'}`}>
               <Activity className="h-8 w-8 opacity-40" />
             </div>
           ) : (
-            rows.map((t) => (
+            shown.map((t) => (
               <TrendingRow key={t.address} token={t} isDark={isDark} onOpen={() => openToken(t.address)} />
             ))
           )}

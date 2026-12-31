@@ -1,22 +1,21 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Image from "next/image";
 import { ChevronRight, Star, Users } from "lucide-react";
+import { UnderlineTabs } from "@/components/ui/UnderlineTabs";
 import { MobileHeader } from "@/components/layout/MobileHeader";
 import { useThemeStore } from "@/stores/themeStore";
 import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { TrendingList } from "@/components/trending/TrendingList";
+import { HomeMobile } from "@/components/home/HomeMobile";
+import type { SortKey } from "@/components/home/sort";
+import { TAB_BAR_SPACE } from "@/components/layout/TabBar";
 import { PolyxCoinPanel } from "@/components/landing/PolyxCoinPanel";
-import { WalletBalance } from "@/components/landing/WalletBalance";
 import { FeaturedCoin } from "@/components/landing/FeaturedCoin";
-import { OnrampModal } from "@/components/onramp/OnrampModal";
-import { createPortal } from "react-dom";
 
-const CARD_BUY_ON = !!process.env.NEXT_PUBLIC_CROSSMINT_CLIENT_API_KEY;
 import { WalletPanel, Label } from "@/components/landing/WalletPanel";
 import { WatchlistPanel } from "@/components/landing/WatchlistPanel";
 import { PerpsChart } from "@/components/landing/PerpsChart";
@@ -58,7 +57,19 @@ const fmtUsd = (p: number) =>
 
 const HOLD_MS = 220;
 
-function MajorsPanel({ isDark, onOpen }: { isDark: boolean; onOpen: (address: string) => void }) {
+/** Majors in the home Sort sheet's order; "Newest" keeps the list's own. */
+function majorSortValue(q: MajorQuote | undefined, key: SortKey): number {
+  if (!q) return -1e18;
+  switch (key) {
+    case "mcap": return q.marketCap ?? -1e18;
+    case "volume": return q.volume24h ?? -1e18;
+    case "change": return q.change24h ?? -1e18;
+    case "price": return q.price ?? -1e18;
+    case "newest": return 0;
+  }
+}
+
+function MajorsPanel({ isDark, onOpen, sort = null }: { isDark: boolean; onOpen: (address: string) => void; sort?: SortKey | null }) {
   const [selected, setSelected] = useState<string>("SOL");
   const [candles, setCandles] = useState<Record<string, OHLCV[]>>({});
   const [quotes, setQuotes] = useState<Record<string, MajorQuote>>({});
@@ -118,7 +129,10 @@ function MajorsPanel({ isDark, onOpen }: { isDark: boolean; onOpen: (address: st
       </div>
 
       <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain border-t p-1.5 pb-[calc(var(--tabbar,0px)_+_0.375rem)] ${isDark ? 'border-white/10' : 'border-black/10'}`}>
-        {MAJORS.map((m) => {
+        {(sort && sort !== "newest"
+          ? MAJORS.slice().sort((a, b) => majorSortValue(quotes[b.symbol], sort) - majorSortValue(quotes[a.symbol], sort))
+          : MAJORS
+        ).map((m) => {
           const q = quotes[m.symbol];
           const positive = (q?.change24h ?? 0) >= 0;
           const active = m.symbol === selected;
@@ -197,7 +211,6 @@ export function LandingPage() {
   const router = useRouter();
   const { wallet, _hasHydrated } = useMobileWalletStore();
   const [isWalletOnboardingOpen, setIsWalletOnboardingOpen] = useState(false);
-  const [buyOpen, setBuyOpen] = useState(false);
   const [tabPick, setTab] = useState<"polyx" | "trending" | "watchlist" | "majors" | "kols">(SHOW_POLYX_TAB ? "polyx" : "trending");
   const wide = useIsWide();
   const sidePanel = wide && !!wallet?.publicKey;
@@ -230,7 +243,20 @@ export function LandingPage() {
 
   // Trending on a phone: the whole page scrolls (featured coin scrolls away) and the
   // list is as tall as its rows, instead of a short box squeezed under the header.
-  const pageScroll = tab === "trending" && !sidePanel;
+  // The signed-in phone home (balance card, movers, lists) always scrolls as one page.
+  const home = !sidePanel && !!wallet?.publicKey;
+  const pageScroll = home || (tab === "trending" && !sidePanel);
+
+  const featured = (
+    <FeaturedCoin
+      isDark={isDark}
+      onNeedWallet={() => {
+        if (wallet) return false;
+        setIsWalletOnboardingOpen(true);
+        return true;
+      }}
+    />
+  );
 
   return (
     <div className={`h-[100dvh] flex flex-col overflow-hidden transition-colors duration-300 ${isDark ? 'text-white' : 'text-black'}`}>
@@ -239,43 +265,21 @@ export function LandingPage() {
 
       {/* One screen tall. The scroll area starts BELOW the fixed header (margin, not
           padding), so rows never slide up under the logo and settings. */}
-      <main className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col mt-[calc(var(--sat)_+_4rem)] pt-4 md:pt-8 pb-4 px-4 md:px-8" style={pageScroll ? { paddingBottom: "calc(var(--tabbar, 0px) + 12px)" } : wallet?.publicKey ? { paddingBottom: "calc(var(--sab) + 12px)" } : undefined}>
+      <main className="relative flex-1 min-h-0 overflow-y-auto overscroll-contain flex flex-col mt-[calc(var(--sat)_+_4rem)] pt-4 md:pt-8 pb-4 px-4 md:px-8" style={home ? { paddingBottom: TAB_BAR_SPACE } : pageScroll ? { paddingBottom: "calc(var(--tabbar, 0px) + 12px)" } : wallet?.publicKey ? { paddingBottom: "calc(var(--sab) + 12px)" } : undefined}>
         <div className={`${sidePanel ? "max-w-6xl gap-4 flex-row" : "max-w-3xl flex-col"} w-full mx-auto flex-1 ${pageScroll ? "" : "min-h-0"} flex`}>
         <section className={`flex-1 min-w-0 ${pageScroll ? "" : "min-h-0"} flex flex-col`}>
-          {/* Balance + Deposit on top, tabs under them. Without a wallet (or with the
-              side panel) the wordmark/tabs share one line as before. */}
-          {!sidePanel && wallet?.publicKey && (
-            <div className="mb-4 px-1 flex items-center justify-between gap-3">
-              <WalletBalance address={wallet.publicKey} isDark={isDark} />
-              {CARD_BUY_ON ? (
-                <button
-                  onClick={() => setBuyOpen(true)}
-                  className={`shrink-0 px-6 py-3 rounded-full text-[15px] font-semibold transition-transform active:scale-95 ${
-                    `border backdrop-blur-2xl ${isDark ? "bg-white/[0.09] border-white/[0.16] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(255,255,255,0.05),inset_0_0_20px_rgba(255,255,255,0.06),0_10px_30px_rgba(0,0,0,0.45)]" : "bg-white/60 border-white/80 text-black shadow-[inset_0_1px_0_rgba(255,255,255,0.95),inset_0_0_20px_rgba(255,255,255,0.5),0_10px_30px_rgba(0,0,0,0.12)]"}`
-                  }`}
-                >
-                  Deposit
-                </button>
-              ) : (
-                <Link
-                  href="/wallet?panel=deposit"
-                  className={`shrink-0 px-6 py-3 rounded-full text-[15px] font-semibold transition-transform active:scale-95 ${
-                    `border backdrop-blur-2xl ${isDark ? "bg-white/[0.09] border-white/[0.16] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(255,255,255,0.05),inset_0_0_20px_rgba(255,255,255,0.06),0_10px_30px_rgba(0,0,0,0.45)]" : "bg-white/60 border-white/80 text-black shadow-[inset_0_1px_0_rgba(255,255,255,0.95),inset_0_0_20px_rgba(255,255,255,0.5),0_10px_30px_rgba(0,0,0,0.12)]"}`
-                  }`}
-                >
-                  Deposit
-                </Link>
-              )}
-            </div>
-          )}
-          <FeaturedCoin
-            isDark={isDark}
-            onNeedWallet={() => {
-              if (wallet) return false;
-              setIsWalletOnboardingOpen(true);
-              return true;
-            }}
-          />
+          {/* Signed in on a phone: the home screen (balance card, market, movers,
+              lists). Without a wallet, or with the side panel, the tabs as before. */}
+          {home ? (
+            <HomeMobile
+              address={wallet!.publicKey}
+              isDark={isDark}
+              onOpen={openToken}
+              renderMajors={(sort) => <MajorsPanel isDark={isDark} onOpen={openToken} sort={sort} />}
+              featured={featured}
+            />
+          ) : (<>
+          {featured}
           <div className={`mb-4 px-1 flex items-center gap-3 ${sidePanel || wallet?.publicKey ? "justify-start" : "justify-between"}`}>
             {sidePanel || wallet?.publicKey ? null : (
               <h1 className="text-2xl md:text-3xl font-bold tracking-tight">
@@ -284,33 +288,28 @@ export function LandingPage() {
                 <span className={isDark ? 'text-white' : 'text-black'}>]</span>
               </h1>
             )}
-            <div className={`${wallet?.publicKey && !sidePanel ? "flex-1" : "shrink-0"} flex items-center p-0.5 rounded-xl border ${
-              isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
-            }`}>
-              {tabs.map((t) => (
-                <button
-                  key={t}
-                  onClick={() => setTab(t)}
-                  className={`${wallet?.publicKey && !sidePanel ? "flex-1 flex justify-center" : ""} px-3 py-1.5 rounded-[10px] text-xs font-medium transition-colors ${
-                    tab === t
-                      ? 'bg-[#D4785A] text-white'
-                      : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
-                  }`}
-                >
-                  {t === "polyx" ? "$POLYX" : t === "trending" ? "Tokens" : t === "watchlist" ? (
+            <UnderlineTabs
+              isDark={isDark}
+              value={tab}
+              onChange={setTab}
+              className={wallet?.publicKey && !sidePanel ? "flex-1 min-w-0" : "shrink-0"}
+              items={tabs.map((t) => ({
+                id: t,
+                aria: t === "watchlist" ? "Watchlist" : t === "kols" ? "KOLs" : undefined,
+                label:
+                  t === "polyx" ? "$POLYX" : t === "trending" ? "Tokens" : t === "watchlist" ? (
                     <>
-                      <Star aria-label="Watchlist" className={`h-3.5 w-3.5 sm:hidden ${tab === t ? "fill-[#D4785A]" : ""}`} />
+                      <Star className={`h-[17px] w-[17px] sm:hidden ${tab === t ? "fill-[#D4785A] text-[#D4785A]" : ""}`} />
                       <span className="hidden sm:inline">Watchlist</span>
                     </>
                   ) : t === "kols" ? (
                     <>
-                      <Users aria-label="KOLs" className="h-3.5 w-3.5 sm:hidden" />
+                      <Users className="h-[17px] w-[17px] sm:hidden" />
                       <span className="hidden sm:inline">KOLs</span>
                     </>
-                  ) : "Majors"}
-                </button>
-              ))}
-            </div>
+                  ) : "Majors",
+              }))}
+            />
           </div>
 
           <div className={`${sidePanel ? "flex-[1_1_0]" : "flex-1"} flex flex-col ${tab !== "polyx" && !pageScroll ? "min-h-0" : ""}`}>
@@ -345,6 +344,7 @@ export function LandingPage() {
               Create a wallet to start trading
             </button>
           )}
+          </>)}
         </section>
 
         {sidePanel && (
@@ -383,8 +383,6 @@ export function LandingPage() {
         </div>
       </footer>
 
-      {buyOpen && typeof document !== "undefined" &&
-        createPortal(<OnrampModal isOpen onClose={() => setBuyOpen(false)} />, document.body)}
 
       <WalletOnboarding
         isOpen={isWalletOnboardingOpen}

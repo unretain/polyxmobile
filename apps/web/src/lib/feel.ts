@@ -117,6 +117,27 @@ export function feel(kind: Feel) {
   sound(kind);
 }
 
+/** A short bell: two sine partials, quick attack, ~0.4s decay. */
+export function ding() {
+  if (!feelPrefs.sounds()) return;
+  unlockAudio();
+  if (!ctx || ctx.state !== "running") return;
+  tone(1318.5, 0, 0.42, 0.07);
+  tone(3296, 0, 0.26, 0.018);
+}
+
+/** A send, swap or trade landed: success haptic and the ding. */
+export function confirmed() {
+  haptic("success");
+  ding();
+}
+
+/** A send, swap or trade failed. */
+export function failed() {
+  haptic("error");
+  sound("error");
+}
+
 // ---------------------------------------------------------------------------
 // Rating prompt
 // ---------------------------------------------------------------------------

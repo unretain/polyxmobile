@@ -1,13 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
 import { feedFetch } from "@/lib/feed";
-import { fallbackTokenInfo } from "@/lib/fallback";
+import { fallbackTokenInfo, dexSocials } from "@/lib/fallback";
 import { gzipped } from "@/lib/gzip";
 import { jupToken } from "@/lib/geckoTrades";
 
-/** Fill a missing logo and fix decimals from Jupiter's token list. */
+/** Fill a missing logo and fix decimals from Jupiter's token list; socials from DexScreener. */
 async function enrich(token: any, address: string) {
   if (!token || typeof token !== "object") return token;
-  const jup = await jupToken(address);
+  const noSocials = !token.twitter && !token.telegram && !token.website;
+  const [jup, soc] = await Promise.all([jupToken(address), noSocials ? dexSocials(address) : null]);
+  if (soc) token = { ...token, ...soc };
   if (!jup) return token;
   return {
     ...token,

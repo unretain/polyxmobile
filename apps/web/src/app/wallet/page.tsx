@@ -15,13 +15,13 @@ import { useMobileWalletStore, accountName } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { shortenAddress } from "@/lib/wallet";
 import { pickPhoto } from "@/lib/pickPhoto";
-import { SwapPanel } from "@/components/trading/SwapPanel";
 import { useWalletValue } from "@/lib/useWalletValue";
 import { OnrampModal } from "@/components/onramp/OnrampModal";
 import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
 import { ArrowDownToLine, QrCode, KeyRound, Plus, Pencil, ChevronDown, Download, Trash2 } from "lucide-react";
 import { ExportKeySheet } from "@/components/wallet/ExportKeySheet";
 import { SendSheet } from "@/components/wallet/SendSheet";
+import { SwapSheet } from "@/components/wallet/SwapSheet";
 import { ReceiveSheet } from "@/components/wallet/ReceiveSheet";
 import { Sheet } from "@/components/ui/Sheet";
 
@@ -90,7 +90,7 @@ export default function WalletPage() {
   const [onboardOpen, setOnboardOpen] = useState(false);
   const [onboardStart, setOnboardStart] = useState<"create" | "import" | undefined>(undefined);
 
-  const [panel, setPanel] = useState<"swap" | null>(null);
+  const [swapOpen, setSwapOpen] = useState(false);
   const [sendOpen, setSendOpen] = useState(false);
   const [accountsOpen, setAccountsOpen] = useState(false);
   const [accStep, setAccStep] = useState<"list" | "add">("list");
@@ -112,7 +112,7 @@ export default function WalletPage() {
   // Deep links from the home screen: /wallet?panel=swap|withdraw|deposit
   useEffect(() => {
     const p = new URLSearchParams(window.location.search).get("panel");
-    if (p === "swap") setPanel(p);
+    if (p === "swap") setSwapOpen(true);
     else if (p === "withdraw" || p === "send") setSendOpen(true);
     else if (p === "deposit") setBuyOpen(true);
   }, []);
@@ -244,13 +244,13 @@ export default function WalletPage() {
               if (id === "deposit") setBuyOpen(true);
               else if (id === "send") setSendOpen(true);
               else if (id === "receive") setReceiveOpen(true);
-              else setPanel(panel === "swap" ? null : "swap");
+              else setSwapOpen(true);
             }}
             className="press flex flex-col items-center gap-2"
           >
             <span
               className={`h-14 w-14 rounded-full flex items-center justify-center ${
-                id === "deposit" ? "bg-[#D4785A] text-white" : id === "swap" && panel === "swap" ? (isDark ? "bg-white/20 text-white" : "bg-black/[0.12] text-black") : isDark ? "bg-white/[0.08] text-white" : "bg-black/[0.05] text-black"
+                id === "deposit" ? "bg-[#D4785A] text-white" : isDark ? "bg-white/[0.08] text-white" : "bg-black/[0.05] text-black"
               }`}
             >
               <Icon className="h-6 w-6" />
@@ -258,12 +258,6 @@ export default function WalletPage() {
             <span className={`text-[13px] font-semibold ${isDark ? "text-white/85" : "text-black/80"}`}>{label}</span>
           </button>
         ))}
-      </div>
-
-      <div className="mt-4 space-y-4">
-      {/* Swap panel, SOL ⇄ USDC on Jupiter, signed on-device */}
-      {panel === "swap" && <SwapPanel />}
-
       </div>
 
       {/* Tokens: SOL first, then holdings by value */}
@@ -421,6 +415,7 @@ export default function WalletPage() {
       />
 
       <SendSheet isOpen={sendOpen} onClose={() => setSendOpen(false)} balance={balance} onSent={fetchBalance} />
+      <SwapSheet open={swapOpen} onClose={() => setSwapOpen(false)} balance={balance} onSwapped={fetchBalance} />
     </div>
   );
 }

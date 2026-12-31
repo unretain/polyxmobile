@@ -1,17 +1,23 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Loader2, CheckCircle2, Delete, ChevronDown, ClipboardPaste } from "lucide-react";
+import { Delete, ChevronDown, ClipboardPaste } from "lucide-react";
+import { Sheet } from "@/components/ui/Sheet";
+import { SlideToConfirm } from "@/components/trade/SlideToConfirm";
+import { Receipt, type ReceiptRow } from "@/components/trade/Receipt";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useDemoStore } from "@/stores/demoStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { executeClientWithdraw } from "@/lib/mobileSwap";
+import { confirmed, failed } from "@/lib/feel";
 import { shortenAddress } from "@/lib/wallet";
 import { cn } from "@/lib/utils";
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 // Left behind on a SOL "Max" so the wallet can still pay network fees.
 const SOL_FEE_RESERVE = 0.002;
+// A plain SOL transfer: one signature at the protocol's 5,000 lamports, no priority fee.
+const SOL_TRANSFER_FEE = 0.000005;
 const MAX_DIGITS = 12;
 const ADDRESS_RE = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -44,6 +50,16 @@ interface Asset {
   priceUsd: number;
 }
 
+interface Sent {
+  amount: number;
+  symbol: string;
+  logo?: string;
+  isSol: boolean;
+  to: string;
+  fee: number | null;
+  explorerUrl?: string;
+}
+
 type Step = "form" | "pick" | "success";
 
 const PRESETS: Array<[string, number]> = [["25%", 0.25], ["50%", 0.5], ["75%", 0.75], ["Max", 1]];
@@ -58,17 +74,16 @@ export function SendSheet({ isOpen, onClose, balance, onSent }: SendSheetProps) 
   const { isDark } = useThemeStore();
 
   const [step, setStep] = useState<Step>("form");
+  const [dir, setDir] = useState<"fwd" | "back" | "">("");
   const [mint, setMint] = useState(SOL_MINT);
   const [amount, setAmount] = useState("0");
   const [preset, setPreset] = useState<string | null>(null);
   const [address, setAddress] = useState("");
   const [sending, setSending] = useState(false);
   const [error, setError] = useState("");
-  const [sent, setSent] = useState<{ text: string; to: string } | null>(null);
-  const [shown, setShown] = useState(false);
-  const [dragY, setDragY] = useState(0);
+  const [sent, setSent] = useState<Sent | null>(null);
   const [shake, setShake] = useState(0);
-  const drag = useRef<{ y: number; on: boolean }>({ y: 0, on: false });
+  const [failShake, setFailShake] = useState(0);
 
   const assets: Asset[] = [
     {
@@ -99,29 +114,32 @@ export function SendSheet({ isOpen, onClose, balance, onSent }: SendSheetProps) 
     if (balance && mint !== SOL_MINT && !balance.tokens.some((t) => t.mint === mint && t.uiBalance > 0)) setMint(SOL_MINT);
   }, [balance, mint]);
 
-  // Slide up on open.
+  // A fresh form each time it opens.
   useEffect(() => {
-    if (!isOpen) { setShown(false); return; }
-    const r = requestAnimationFrame(() => setShown(true));
-    return () => cancelAnimationFrame(r);
+    if (!isOpen) return;
+    setStep("form");
+    setDir("");
+    setError("");
+    setSent(null);
   }, [isOpen]);
 
   // Read and write through a ref: several taps can land before React re-renders.
   const amountRef = useRef(amount);
   amountRef.current = amount;
   const pressKey = (k: string) => {
+    if (sending) return;
     setError("");
     setPreset(null);
     const cur = amountRef.current;
     let next: string;
     if (k === "del") next = cur.length > 1 ? cur.slice(0, -1) : "0";
     else if (k === ".") {
-      if (cur.includes(".") || maxDecimals === 0) { setShake((n) => n + 1); return; }
+      if (cur.includes(".") || maxDecimals === 0) { setShake((x) => x + 1); return; }
       next = cur + ".";
     } else {
       const [, frac] = cur.split(".");
-      if (frac !== undefined && frac.length >= maxDecimals) { setShake((n) => n + 1); return; }
-      if (cur.replace(".", "").length >= MAX_DIGITS) { setShake((n) => n + 1); return; }
+      if (frac !== undefined && frac.length >= maxDecimals) { setShake((x) => x + 1); return; }
+      if (cur.replace(".", "").length >= MAX_DIGITS) { setShake((x) => x + 1); return; }
       next = cur === "0" ? k : cur + k;
     }
     amountRef.current = next;
@@ -129,6 +147,7 @@ export function SendSheet({ isOpen, onClose, balance, onSent }: SendSheetProps) 
   };
 
   const applyPreset = (label: string, frac: number) => {
+    if (sending) return;
     setError("");
     let v = asset.uiBalance * frac;
     if (label === "Max" && asset.mint === SOL_MINT) v = Math.max(0, asset.uiBalance - SOL_FEE_RESERVE);
@@ -140,13 +159,15 @@ export function SendSheet({ isOpen, onClose, balance, onSent }: SendSheetProps) 
     setPreset(label);
   };
 
+  const go = (s: Step, d: "fwd" | "back") => { setDir(d); setStep(s); };
+
   const pickAsset = (m: string) => {
     setMint(m);
     setAmount("0");
     amountRef.current = "0";
     setPreset(null);
     setError("");
-    setStep("form");
+    go("form", "back");
   };
 
   const paste = async () => {
@@ -156,21 +177,19 @@ export function SendSheet({ isOpen, onClose, balance, onSent }: SendSheetProps) 
     } catch {}
   };
 
-  if (!isOpen) return null;
-
   const n = Number(amount);
   const addr = address.trim();
   const addrOk = ADDRESS_RE.test(addr);
   const ready = n > 0 && n <= asset.uiBalance + 1e-12 && addrOk;
-  const canSend = ready && !sending;
   const usd = asset.priceUsd > 0 && n > 0 ? n * asset.priceUsd : null;
 
   const handleSend = async () => {
-    if (!canSend) return;
+    if (!ready || sending) return;
     setSending(true);
     setError("");
     const isSol = asset.mint === SOL_MINT;
     try {
+      let explorerUrl: string | undefined;
       // Demo (App Review account): the paper wallet pays it out; nothing is signed.
       const demo = useDemoStore.getState();
       if (demo.isDemo) {
@@ -179,16 +198,29 @@ export function SendSheet({ isOpen, onClose, balance, onSent }: SendSheetProps) 
         // Non-custodial: sign the transfer on this device. The server never holds keys.
         const mnemonic = await useMobileWalletStore.getState().getMnemonic();
         if (!mnemonic) throw new Error("Wallet locked, re-import your recovery phrase in Settings to send.");
-        await executeClientWithdraw(mnemonic, addr, n, isSol ? null : asset.mint, isSol ? 9 : asset.decimals ?? 6);
+        const res = await executeClientWithdraw(mnemonic, addr, n, isSol ? null : asset.mint, isSol ? 9 : asset.decimals ?? 6);
+        explorerUrl = res.explorerUrl;
       }
-      setSent({ text: `${fmtUi(n)} ${asset.symbol}`, to: addr });
-      setStep("success");
+      setSent({
+        amount: n,
+        symbol: asset.symbol,
+        logo: asset.logo,
+        isSol,
+        to: addr,
+        // A token send may also open the recipient's token account, so only SOL's fee is known.
+        fee: !demo.isDemo && isSol ? SOL_TRANSFER_FEE : null,
+        explorerUrl,
+      });
+      confirmed();
+      go("success", "fwd");
       setAmount("0");
       amountRef.current = "0";
       setAddress("");
       setPreset(null);
       onSent?.();
     } catch (e) {
+      failed();
+      setFailShake((x) => x + 1);
       setError(e instanceof Error ? e.message : "Send failed");
     } finally {
       setSending(false);
@@ -197,27 +229,12 @@ export function SendSheet({ isOpen, onClose, balance, onSent }: SendSheetProps) 
 
   const handleClose = () => {
     if (sending) return; // the transfer is signing; closing would hide its result
-    setShown(false);
-    setDragY(0);
-    setTimeout(() => {
-      setStep("form");
-      setError("");
-      setSent(null);
-      onClose();
-    }, 320);
-  };
-
-  // Swipe the sheet down to close it.
-  const dragHandlers = {
-    onPointerDown: (e: React.PointerEvent) => { drag.current = { y: e.clientY, on: true }; (e.target as HTMLElement).setPointerCapture?.(e.pointerId); },
-    onPointerMove: (e: React.PointerEvent) => { if (drag.current.on) setDragY(Math.max(0, e.clientY - drag.current.y)); },
-    onPointerUp: () => { drag.current.on = false; if (dragY > 110) handleClose(); else setDragY(0); },
-    onPointerCancel: () => { drag.current.on = false; setDragY(0); },
+    onClose();
   };
 
   const muted = isDark ? "text-white/50" : "text-gray-500";
   const strong = isDark ? "text-white" : "text-gray-900";
-  const tile = isDark ? "bg-white/[0.06] text-white/85 hover:bg-white/10" : "bg-black/[0.05] text-black/75 hover:bg-black/10";
+  const tile = isDark ? "bg-white/[0.06] text-white/85" : "bg-black/[0.05] text-black/75";
 
   const [intPart, fracPart] = amount.split(".");
   const shownAmount = Number(intPart).toLocaleString("en-US") + (fracPart !== undefined ? `.${fracPart}` : "");
@@ -231,179 +248,155 @@ export function SendSheet({ isOpen, onClose, balance, onSent }: SendSheetProps) 
     </span>
   );
 
-  return (
-    <div className="fixed inset-0 z-[120] flex items-end justify-center">
-      <div
-        className={`absolute inset-0 backdrop-blur-sm transition-opacity duration-300 ${isDark ? "bg-black/60" : "bg-black/40"} ${shown ? "opacity-100" : "opacity-0"}`}
-        onClick={handleClose}
-      />
+  const receiptRows = (s: Sent): ReceiptRow[] => {
+    const amt = `${fmtUi(s.amount)} ${s.symbol}`;
+    const rows: ReceiptRow[] = [["To", shortenAddress(s.to, 4)], ["Amount", amt]];
+    if (s.fee != null) rows.push(["Network fee", `${fmtUi(s.fee)} SOL`]);
+    rows.push(["Total", s.isSol ? `${fmtUi(s.amount + (s.fee ?? 0))} SOL` : amt]);
+    return rows;
+  };
 
-      <div
-        className={cn(
-          "relative w-full sm:max-w-md max-h-[94dvh] overflow-y-auto rounded-t-[28px] border-t shadow-2xl",
-          isDark ? "bg-[#111] border-white/10" : "bg-white border-gray-200"
-        )}
-        style={{
-          transform: shown ? `translateY(${dragY}px)` : "translateY(100%)",
-          transition: drag.current.on ? "none" : "transform 420ms cubic-bezier(0.32, 0.72, 0, 1)",
-          paddingBottom: "var(--sab)",
-        }}
-      >
-        <div
-          {...dragHandlers}
-          className={cn("sticky top-0 z-10 flex items-center justify-between px-4 pt-5 pb-3 touch-none", isDark ? "bg-[#111]" : "bg-white")}
-        >
-          <span aria-hidden className={`absolute left-1/2 top-2 -translate-x-1/2 h-1 w-10 rounded-full ${isDark ? "bg-white/20" : "bg-black/15"}`} />
-          <div className="w-9">
-            {!sending && (
+  const stepClass = dir === "fwd" ? "sheet-step-fwd" : dir === "back" ? "sheet-step-back" : "";
+
+  return (
+    <Sheet
+      open={isOpen}
+      onClose={handleClose}
+      title={step === "success" ? "" : "Send"}
+      onBack={step === "pick" ? () => go("form", "back") : undefined}
+      className="overflow-x-hidden"
+    >
+      <div key={step} className={stepClass}>
+        {step === "pick" && (
+          <div className="space-y-0.5 pb-2">
+            {assets.map((a) => (
               <button
-                onClick={() => (step === "pick" ? setStep("form") : handleClose())}
-                aria-label={step === "pick" ? "Back" : "Close"}
-                className={`p-1.5 -ml-1.5 rounded-full transition-colors ${isDark ? "hover:bg-white/10 text-white/70" : "hover:bg-black/10 text-gray-600"}`}
+                key={a.mint}
+                onClick={() => pickAsset(a.mint)}
+                className={cn(
+                  "press w-full flex items-center gap-3 px-2 py-2.5 rounded-2xl text-left",
+                  a.mint === asset.mint && (isDark ? "bg-white/[0.06]" : "bg-black/[0.04]")
+                )}
               >
-                <ChevronDown className={`h-5 w-5 ${step === "pick" ? "rotate-90" : ""}`} />
+                {logo(a, "h-9 w-9")}
+                <span className={`flex-1 min-w-0 text-sm font-semibold truncate ${strong}`}>{a.symbol}</span>
+                <span className="text-right">
+                  <span className={`block text-sm tabular-nums ${strong}`}>{fmtUi(a.uiBalance)}</span>
+                  {a.priceUsd > 0 && <span className={`block text-xs tabular-nums ${muted}`}>${(a.uiBalance * a.priceUsd).toFixed(2)}</span>}
+                </span>
               </button>
-            )}
+            ))}
           </div>
-          <div className="flex flex-col items-center gap-1.5">
-            <h2 className={`text-sm font-semibold ${strong}`}>Send</h2>
-            {step === "form" && (
+        )}
+
+        {step === "success" && sent && (
+          <Receipt
+            logo={sent.logo}
+            symbol={sent.symbol}
+            title={`Sent ${fmtUi(sent.amount)} ${sent.symbol}`}
+            rows={receiptRows(sent)}
+            explorerUrl={sent.explorerUrl}
+            onDone={handleClose}
+            isDark={isDark}
+          />
+        )}
+
+        {step === "form" && (
+          <div className="flex flex-col">
+            <div className="flex justify-center">
               <button
-                onClick={() => !sending && setStep("pick")}
-                className={`inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-xs font-semibold ${isDark ? "bg-white/[0.08] text-white" : "bg-black/[0.06] text-black"}`}
+                onClick={() => !sending && go("pick", "fwd")}
+                className={`press inline-flex items-center gap-1.5 pl-1 pr-2.5 py-1 rounded-full text-xs font-semibold ${isDark ? "bg-white/[0.08] text-white" : "bg-black/[0.06] text-black"}`}
               >
                 {logo(asset, "h-5 w-5")}
                 {asset.symbol}
                 <ChevronDown className={`h-3.5 w-3.5 ${isDark ? "text-white/50" : "text-black/45"}`} />
               </button>
-            )}
-          </div>
-          <div className="w-9" />
-        </div>
+            </div>
 
-        <div className="p-4">
-          {step === "pick" ? (
-            <div className="space-y-0.5 pb-2">
-              {assets.map((a) => (
+            <div className="pt-6 pb-5 text-center">
+              <div
+                key={shake}
+                className={`${shake ? "amount-shake" : ""} ${amountSize} leading-none font-semibold tracking-tight tabular-nums transition-[font-size] duration-200 ${n > 0 || amount !== "0" ? strong : isDark ? "text-white/25" : "text-black/25"}`}
+              >
+                {shownAmount.split("").map((c, i) => (
+                  <span key={`${i}-${c}`} className="digit-in">{c}</span>
+                ))}
+                <span className={`ml-2 text-2xl font-semibold ${muted}`}>{asset.symbol}</span>
+              </div>
+              <p className={`mt-3 h-4 text-sm tabular-nums ${muted}`}>
+                {usd != null ? `$${usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : ""}
+              </p>
+            </div>
+
+            <div className="grid grid-cols-4 gap-2">
+              {PRESETS.map(([label, frac]) => (
                 <button
-                  key={a.mint}
-                  onClick={() => pickAsset(a.mint)}
+                  key={label}
+                  onClick={() => applyPreset(label, frac)}
+                  disabled={sending || !(asset.uiBalance > 0)}
                   className={cn(
-                    "press w-full flex items-center gap-3 px-2 py-2.5 rounded-2xl text-left",
-                    a.mint === asset.mint
-                      ? isDark ? "bg-white/[0.06]" : "bg-black/[0.04]"
-                      : isDark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.03]"
+                    "press py-2.5 rounded-full text-sm font-semibold disabled:opacity-40",
+                    preset === label ? "bg-[#D4785A] text-white" : tile
                   )}
                 >
-                  {logo(a, "h-9 w-9")}
-                  <span className={`flex-1 min-w-0 text-sm font-semibold truncate ${strong}`}>{a.symbol}</span>
-                  <span className="text-right">
-                    <span className={`block text-sm tabular-nums ${strong}`}>{fmtUi(a.uiBalance)}</span>
-                    {a.priceUsd > 0 && <span className={`block text-xs tabular-nums ${muted}`}>${(a.uiBalance * a.priceUsd).toFixed(2)}</span>}
-                  </span>
+                  {label}
                 </button>
               ))}
             </div>
-          ) : step === "success" ? (
-            <div className="py-8 text-center space-y-4">
-              <CheckCircle2 className="h-14 w-14 mx-auto text-up" />
-              <div>
-                <p className={`text-lg font-semibold ${strong}`}>Sent</p>
-                <p className={`mt-1 text-sm ${muted}`}>
-                  {sent?.text} to <span className="font-mono">{shortenAddress(sent?.to || "", 4)}</span>
-                </p>
-              </div>
+
+            <div className={`mt-3 flex items-center gap-2 pl-4 pr-1.5 py-1.5 rounded-2xl ${isDark ? "bg-white/[0.06]" : "bg-black/[0.05]"}`}>
+              <input
+                type="text"
+                value={address}
+                onChange={(e) => { setAddress(e.target.value); setError(""); }}
+                placeholder="Address"
+                disabled={sending}
+                autoCapitalize="off"
+                autoCorrect="off"
+                autoComplete="off"
+                spellCheck={false}
+                className={`flex-1 min-w-0 bg-transparent outline-none py-2 text-sm font-mono ${isDark ? "text-white placeholder-white/30" : "text-black placeholder-black/35"}`}
+              />
               <button
-                onClick={handleClose}
-                className="w-full py-4 rounded-full text-[15px] font-semibold bg-[#D4785A] text-white transition-transform active:scale-[0.98]"
+                onClick={paste}
+                aria-label="Paste"
+                className={`p-2 rounded-xl transition-colors ${isDark ? "text-white/60 hover:bg-white/10" : "text-black/55 hover:bg-black/10"}`}
               >
-                Done
+                <ClipboardPaste className="h-4 w-4" />
               </button>
             </div>
-          ) : (
-            <div className="flex flex-col">
-              <div className="pt-8 pb-6 text-center">
-                <div
-                  key={shake}
-                  className={`${shake ? "amount-shake" : ""} ${amountSize} leading-none font-semibold tracking-tight tabular-nums transition-[font-size] duration-200 ${n > 0 || amount !== "0" ? strong : isDark ? "text-white/25" : "text-black/25"}`}
-                >
-                  {shownAmount.split("").map((c, i) => (
-                    <span key={`${i}-${c}`} className="digit-in">{c}</span>
-                  ))}
-                  <span className={`ml-2 text-2xl font-semibold ${muted}`}>{asset.symbol}</span>
-                </div>
-                <p className={`mt-3 h-4 text-sm tabular-nums ${muted}`}>
-                  {usd != null ? `$${usd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : ""}
-                </p>
-              </div>
 
-              <div className="grid grid-cols-4 gap-2">
-                {PRESETS.map(([label, frac]) => (
-                  <button
-                    key={label}
-                    onClick={() => applyPreset(label, frac)}
-                    disabled={!(asset.uiBalance > 0)}
-                    className={cn(
-                      "py-2.5 rounded-xl text-sm font-semibold transition-colors disabled:opacity-40",
-                      preset === label ? "bg-[#D4785A] text-white" : tile
-                    )}
-                  >
-                    {label}
-                  </button>
-                ))}
-              </div>
-
-              <div className={`mt-3 flex items-center gap-2 pl-4 pr-1.5 py-1.5 rounded-2xl ${isDark ? "bg-white/[0.06]" : "bg-black/[0.05]"}`}>
-                <input
-                  type="text"
-                  value={address}
-                  onChange={(e) => { setAddress(e.target.value); setError(""); }}
-                  placeholder="Address"
-                  autoCapitalize="off"
-                  autoCorrect="off"
-                  autoComplete="off"
-                  spellCheck={false}
-                  className={`flex-1 min-w-0 bg-transparent outline-none py-2 text-sm font-mono ${isDark ? "text-white placeholder-white/30" : "text-black placeholder-black/35"}`}
-                />
+            <div className="mt-2 grid grid-cols-3">
+              {["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "del"].map((k) => (
                 <button
-                  onClick={paste}
-                  aria-label="Paste"
-                  className={`p-2 rounded-xl transition-colors ${isDark ? "text-white/60 hover:bg-white/10" : "text-black/55 hover:bg-black/10"}`}
+                  key={k}
+                  // Fire on finger-down, like a real keypad. onClick stays for keyboards.
+                  onPointerDown={(e) => { if (e.pointerType !== "mouse" || e.button === 0) { e.preventDefault(); pressKey(k); } }}
+                  onClick={(e) => { if (e.detail === 0) pressKey(k); }}
+                  aria-label={k === "del" ? "Delete" : k}
+                  className={`press h-14 flex items-center justify-center text-[28px] font-medium rounded-2xl ${strong} ${isDark ? "active:bg-white/[0.06]" : "active:bg-black/[0.05]"}`}
                 >
-                  <ClipboardPaste className="h-4 w-4" />
+                  {k === "del" ? <Delete className="h-6 w-6" /> : k}
                 </button>
-              </div>
-
-              <div className="mt-2 grid grid-cols-3">
-                {["1", "2", "3", "4", "5", "6", "7", "8", "9", ".", "0", "del"].map((k) => (
-                  <button
-                    key={k}
-                    // Fire on finger-down, like a real keypad. onClick stays for keyboards.
-                    onPointerDown={(e) => { if (e.pointerType !== "mouse" || e.button === 0) { e.preventDefault(); pressKey(k); } }}
-                    onClick={(e) => { if (e.detail === 0) pressKey(k); }}
-                    aria-label={k === "del" ? "Delete" : k}
-                    className={`h-14 flex items-center justify-center text-2xl font-medium rounded-2xl transition-colors active:scale-95 ${strong} ${isDark ? "active:bg-white/[0.06]" : "active:bg-black/[0.05]"}`}
-                  >
-                    {k === "del" ? <Delete className="h-6 w-6" /> : k}
-                  </button>
-                ))}
-              </div>
-
-              {error && (
-                <div className="mt-3 text-sm text-down bg-down/10 border border-down/20 rounded-xl px-3 py-2">{error}</div>
-              )}
-
-              <button
-                onClick={handleSend}
-                disabled={!canSend}
-                className={`mt-4 w-full py-4 rounded-full text-[15px] font-semibold bg-[#D4785A] text-white transition-transform active:scale-[0.98] flex items-center justify-center gap-2 ${ready ? "" : "opacity-40"}`}
-              >
-                {sending ? <Loader2 className="h-5 w-5 animate-spin" /> : "Send"}
-              </button>
+              ))}
             </div>
-          )}
-        </div>
+
+            {error && <p className="mt-2 text-center text-sm text-down">{error}</p>}
+
+            <div className="mt-3 mb-1">
+              <SlideToConfirm
+                label="Slide to send"
+                onConfirm={handleSend}
+                disabled={!ready}
+                pending={sending}
+                isDark={isDark}
+                shake={failShake}
+              />
+            </div>
+          </div>
+        )}
       </div>
-    </div>
+    </Sheet>
   );
 }
