@@ -625,10 +625,10 @@ export function SwapWidget({
           // token count exactly. The other leg comes from the fill estimate.
           const solAmount = isBuy ? amountNum : filled;
           const tokenAmount = isBuy ? filled : amountNum;
-          useTradeLogStore.getState().addTrade({
+          const entry = {
             mint: tokenMint,
             symbol: outputSymbol,
-            side: isBuy ? "buy" : "sell",
+            side: (isBuy ? "buy" : "sell") as "buy" | "sell",
             solAmount,
             tokenAmount,
             ts: Date.now(),
@@ -638,7 +638,18 @@ export function SwapWidget({
             // Pin the level NOW. Recovering it later from the candle covering this
             // fill reads a `close` that keeps moving until that candle closes.
             capUsd: currentMarketCapUsd > 0 ? currentMarketCapUsd : undefined,
-          });
+          };
+          useTradeLogStore.getState().addTrade(entry);
+          // Then replace the estimate with what the chain says happened (all fees in),
+          // so PnL is the real exit PnL. Same signature, so it overwrites in place.
+          if (result?.signature) {
+            const owner = wallet.publicKey;
+            import("@/lib/actualFill").then(({ actualFill }) => actualFill(result!.signature, owner, tokenMint)).then((real) => {
+              if (real && Math.abs(real.tok) > 0 && Math.abs(real.sol) > 0) {
+                useTradeLogStore.getState().addTrade({ ...entry, solAmount: Math.abs(real.sol), tokenAmount: Math.abs(real.tok) });
+              }
+            }).catch(() => {});
+          }
         }
 
         // Confirmation says what you SPENT, in SOL, that's the number you chose and

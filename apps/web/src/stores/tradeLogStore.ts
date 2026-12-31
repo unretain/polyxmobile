@@ -34,13 +34,18 @@ export const useTradeLogStore = create<TradeLogState>()(
     (set) => ({
       trades: [],
       addTrade: (t) =>
-        set((s) => ({
-          // Dedupe by signature when present; cap history so localStorage stays small.
-          trades: [
-            ...s.trades.filter((x) => !(t.signature && x.signature === t.signature)),
-            t,
-          ].slice(-500),
-        })),
+        set((s) => {
+          // Same signature = a correction (the on-chain fill replacing the estimate):
+          // replace it IN PLACE, so a late correction never reorders buys and sells.
+          const i = t.signature ? s.trades.findIndex((x) => x.signature === t.signature) : -1;
+          if (i >= 0) {
+            const trades = s.trades.slice();
+            trades[i] = t;
+            return { trades };
+          }
+          // Cap history so localStorage stays small.
+          return { trades: [...s.trades, t].slice(-500) };
+        }),
       clear: () => set({ trades: [] }),
     }),
     { name: "polyx-trade-log" }
