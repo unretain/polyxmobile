@@ -296,7 +296,7 @@ export default function WalletPage() {
                   <p className={`text-[13px] tabular-nums truncate ${muted}`}>{fmtAmount(t.amount)} {t.symbol}</p>
                 </div>
                 <div className="shrink-0 text-right">
-                  <p className="text-[15px] font-semibold tabular-nums">{t.valueUsd != null ? `${t.valueUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "–"}</p>
+                  <p className="text-[15px] font-semibold tabular-nums">{t.valueUsd != null ? `$${t.valueUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "–"}</p>
                   {delta != null && Math.abs(delta) >= 0.005 && (
                     <p className={`text-[13px] tabular-nums ${delta >= 0 ? "text-up" : "text-down"}`}>{delta >= 0 ? "+" : "-"}${Math.abs(delta).toFixed(2)}</p>
                   )}
