@@ -1099,6 +1099,24 @@ export default function TokenClient() {
     return () => { cancelled = true; };
   }, [address]);
 
+  // SOL rate for every other coin, so the swap widget can value a position whose
+  // snapshot has no SOL market cap.
+  useEffect(() => {
+    if (major) return;
+    let alive = true;
+    const load = () =>
+      fetch("/api/tickers")
+        .then((r) => r.json())
+        .then((d: { symbol: string; price: number }[]) => {
+          const p = Array.isArray(d) ? Number(d.find((q) => q.symbol === "SOL")?.price) : 0;
+          if (alive && p > 0) setSolUsd(p);
+        })
+        .catch(() => {});
+    load();
+    const t = setInterval(load, 60_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [major]);
+
   // Majors: quotes every minute, candles per range, both from CoinGecko.
   useEffect(() => {
     if (!major) return;
