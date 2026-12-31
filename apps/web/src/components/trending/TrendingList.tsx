@@ -88,49 +88,59 @@ function fmtPct(v: number): string {
 }
 
 function formatMC(value: number): string {
-  if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(2)}B`;
-  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(2)}M`;
+  if (value >= 1_000_000_000) return `$${(value / 1_000_000_000).toFixed(2)}B`;
+  if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(1)}M`;
   if (value >= 1_000) return `$${(value / 1_000).toFixed(1)}K`;
   return `$${value.toFixed(0)}`;
+}
+
+/** USD price, ~4 significant digits for small ones: $0.0001165, $0.01671, $1.23. */
+function formatPrice(v: number): string {
+  if (!Number.isFinite(v) || v <= 0) return "$0";
+  if (v >= 1000) return `$${v.toLocaleString("en-US", { maximumFractionDigits: 2 })}`;
+  if (v >= 1) return `$${v.toFixed(2)}`;
+  const decimals = Math.min(12, Math.max(2, 3 - Math.floor(Math.log10(v))));
+  return `$${v.toFixed(decimals).replace(/(\.\d*?[1-9])0+$/, "$1")}`;
 }
 
 export function TrendingRow({ token, isDark, onOpen }: {
   token: PulseToken; isDark: boolean; onOpen: () => void;
 }) {
   const positive = (token.priceChange24h ?? 0) >= 0;
+  const muted = isDark ? 'text-white/45' : 'text-gray-500';
   return (
     <button
       onClick={onOpen}
-      className={`press w-full flex items-center gap-2.5 px-2.5 md:px-4 py-3 rounded-xl text-left transition-colors ${
+      className={`press w-full flex items-center gap-3 px-2 md:px-3 py-3 rounded-xl text-left transition-colors ${
         isDark ? 'hover:bg-white/5' : 'hover:bg-black/[0.04]'
       }`}
     >
-      <div className={`relative h-9 w-9 shrink-0 overflow-hidden rounded-full ring-1 ${
-        isDark ? 'bg-white/5 ring-white/10' : 'bg-black/5 ring-black/10'
+      <div className={`relative h-10 w-10 shrink-0 overflow-hidden rounded-full ${
+        isDark ? 'bg-white/5' : 'bg-black/5'
       }`}>
         {/* Letter sits underneath; a broken logo hides itself and reveals it. */}
-          <div className={`flex h-full w-full items-center justify-center text-sm font-bold ${
-            isDark ? 'text-white/40 bg-white/10' : 'text-black/40 bg-black/10'
-          }`}>
-            {token.symbol?.charAt(0) ?? "?"}
-          </div>
-          {token.logoUri && (
+        <div className={`flex h-full w-full items-center justify-center text-sm font-bold ${
+          isDark ? 'text-white/40 bg-white/10' : 'text-black/40 bg-black/10'
+        }`}>
+          {token.symbol?.charAt(0) ?? "?"}
+        </div>
+        {token.logoUri && (
           <Image src={imgSrc(token.logoUri)!} alt="" fill className="object-cover relative z-10" unoptimized onError={(e) => { e.currentTarget.style.display = "none"; }} />
         )}
       </div>
 
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-1.5">
-          <span className={`font-semibold text-sm leading-tight break-all ${isDark ? 'text-white' : 'text-gray-900'}`}>{token.symbol}</span>
+          <span className={`text-[15px] font-semibold leading-tight truncate ${isDark ? 'text-white' : 'text-gray-900'}`}>{token.symbol}</span>
           {token.source === "polyx" && (
-            <span className="shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold uppercase tracking-wide text-white bg-[#D4785A]">
-              polyx
+            <span className="shrink-0 px-1.5 py-px rounded-full text-[10px] font-semibold text-white bg-[#D4785A]">
+              Polyx
             </span>
           )}
-          <span className={`trend-name text-xs leading-tight break-all hidden sm:inline ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{token.name}</span>
+          <span className={`trend-name text-xs leading-tight truncate hidden sm:inline ${muted}`}>{token.name}</span>
         </div>
-        <div className={`text-xs ${isDark ? 'text-white/40' : 'text-gray-500'}`}>
-          {timeAgo(token.createdAt)}
+        <div className={`mt-0.5 text-xs tabular-nums truncate ${muted}`}>
+          {timeAgo(token.createdAt)} · {formatPrice(token.price || 0)}
           <span className="trend-txns hidden md:inline"> · {token.txCount || 0} txns</span>
           {typeof token.feesPaidSol === "number" && token.feesPaidSol > 0 && (
             <span className="trend-fees hidden md:inline"> · {token.feesPaidSol.toFixed(2)} <Sol className="h-3 w-3" /> fees</span>
@@ -140,29 +150,29 @@ export function TrendingRow({ token, isDark, onOpen }: {
 
       {/* Only once the list is wide enough (iPad landscape, desktop). */}
       <div className="trend-wide hidden w-20 text-right">
-        <div className={`text-[10px] uppercase ${isDark ? 'text-white/30' : 'text-black/30'}`}>Txns</div>
+        <div className={`text-[11px] ${isDark ? 'text-white/30' : 'text-black/30'}`}>Txns</div>
         <div className={`text-sm font-mono tabular-nums ${isDark ? 'text-white/80' : 'text-gray-800'}`}>{formatNumber(token.txCount || 0)}</div>
       </div>
       <div className="trend-wide hidden w-20 text-right">
-        <div className={`text-[10px] uppercase ${isDark ? 'text-white/30' : 'text-black/30'}`}>Fees</div>
+        <div className={`text-[11px] ${isDark ? 'text-white/30' : 'text-black/30'}`}>Fees</div>
         <div className={`text-sm font-mono tabular-nums inline-flex items-center gap-1 ${isDark ? 'text-white/80' : 'text-gray-800'}`}>
           {token.feesPaidSol ? <>{token.feesPaidSol.toFixed(2)}<Sol className="h-3 w-3" /></> : "—"}
         </div>
       </div>
       <div className="trend-wide hidden w-20 text-right">
-        <div className={`text-[10px] uppercase ${isDark ? 'text-white/30' : 'text-black/30'}`}>Liq</div>
+        <div className={`text-[11px] ${isDark ? 'text-white/30' : 'text-black/30'}`}>Liq</div>
         <div className={`text-sm font-mono tabular-nums ${isDark ? 'text-white/80' : 'text-gray-800'}`}>${formatNumber(token.liquidity || 0)}</div>
       </div>
 
       <div className="hidden sm:block w-20 text-right">
-        <div className={`text-[10px] uppercase ${isDark ? 'text-white/30' : 'text-black/30'}`}>Vol</div>
+        <div className={`text-[11px] ${isDark ? 'text-white/30' : 'text-black/30'}`}>Vol</div>
         <div className={`text-sm font-mono ${isDark ? 'text-white/80' : 'text-gray-800'}`}>${formatNumber(token.volume24h || 0)}</div>
       </div>
 
-      {/* One column: market cap, and the 24h move under it, small, with an arrow. */}
+      {/* One column: market cap, and the 24h move under it. */}
       <div className="shrink-0 min-w-[84px] text-right">
-        <div className={`text-sm font-mono font-medium tabular-nums ${isDark ? 'text-white/90' : 'text-gray-900'}`}>{formatMC(token.marketCap || 0)}</div>
-        <div className={`mt-0.5 inline-flex items-center justify-end gap-1 text-[11px] font-mono tabular-nums ${positive ? 'text-up' : 'text-down'}`}>
+        <div className={`text-[15px] font-semibold leading-tight tabular-nums ${isDark ? 'text-white' : 'text-gray-900'}`}>{formatMC(token.marketCap || 0)}</div>
+        <div className={`mt-0.5 inline-flex items-center justify-end gap-1 text-xs font-bold tabular-nums ${positive ? 'text-up' : 'text-down'}`}>
           <svg viewBox="0 0 8 8" className={`h-[7px] w-[7px] ${positive ? '' : 'rotate-180'}`} aria-hidden><path d="M4 1 L7.5 7 L0.5 7 Z" fill="currentColor" /></svg>
           {fmtPct(Math.abs(token.priceChange24h ?? 0))}
         </div>
@@ -264,15 +274,17 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
 
   return (
     <div className={grow ? "flex-1 flex flex-col" : fill ? "flex-1 min-h-0 flex flex-col" : undefined}>
-      <div className="flex items-center justify-between gap-2 mb-2 px-1">
-        <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar -mx-1 px-1">
+      {/* Chips span the row and scroll; the age filter sits on top at the right, on an
+          opaque page-colored backing, so chips slide behind it instead of overlapping. */}
+      <div className="relative mb-2 px-1">
+        <div className={`flex items-center gap-1 overflow-x-auto no-scrollbar -mx-1 pl-1 ${tab === "trending" ? "pr-32" : "pr-1"}`}>
           {TABS.map((t) => (
             <button
               key={t.id}
               onClick={() => pickTab(t.id)}
-              className={`shrink-0 px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+              className={`shrink-0 px-3.5 py-1.5 rounded-full text-[13px] font-medium transition-colors ${
                 tab === t.id
-                  ? isDark ? 'bg-white/[0.12] text-white' : 'bg-black/[0.08] text-black'
+                  ? 'bg-[#D4785A] text-white'
                   : isDark ? 'text-white/45 hover:text-white/80' : 'text-black/45 hover:text-black/80'
               }`}
             >
@@ -280,7 +292,9 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
             </button>
           ))}
         </div>
-        {tab === "trending" && <div className={`shrink-0 flex items-center p-0.5 rounded-xl border ${
+        {tab === "trending" && <div className={`absolute right-0 top-0 bottom-0 z-10 flex items-center pl-2 ${
+          isDark ? 'bg-[#0a0a0a]' : 'bg-white'
+        }`}><div className={`flex items-center p-0.5 rounded-xl border ${
           isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
         }`}>
           {AGE_FILTERS.map((f) => (
@@ -296,14 +310,12 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
               {f.label}
             </button>
           ))}
-        </div>}
+        </div></div>}
       </div>
 
-      {/* Fixed-height box with internal scroll, the page itself never grows. */}
-      <div className={`rounded-2xl border overflow-hidden ${grow ? "flex-1 flex flex-col" : fill ? "flex-1 min-h-0 flex flex-col" : ""} ${
-        isDark ? 'border-white/10 bg-white/[0.04]' : 'border-black/10 bg-white'
-      }`}>
-        <div className={`${grow ? "flex-1 p-1.5 space-y-0.5" : `${fill ? "flex-1 min-h-0" : heightClass} trend-list overflow-y-auto overscroll-contain p-1.5 space-y-0.5`}`}>
+      {/* Rows sit on the page; a fixed height scrolls inside, grow lets the page scroll. */}
+      <div className={grow ? "flex-1 flex flex-col" : fill ? "flex-1 min-h-0 flex flex-col" : undefined}>
+        <div className={grow ? "flex-1" : `${fill ? "flex-1 min-h-0" : heightClass} trend-list overflow-y-auto overscroll-contain`}>
           {rows.length === 0 ? (
             <div className={`flex flex-col items-center justify-center h-full py-10 ${isDark ? 'text-white/40' : 'text-gray-400'}`}>
               <Activity className="h-8 w-8 opacity-40" />

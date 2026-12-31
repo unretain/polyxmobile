@@ -52,13 +52,41 @@ async function price24hAgo(mint: string): Promise<number | null> {
 
 interface TokenInfo { symbol?: string; name?: string; logoUri?: string; price?: number; priceChange24h?: number | null; major?: boolean }
 
-async function tokenInfo(mint: string): Promise<TokenInfo> {
-  try {
-    const r = await fetch(`/api/pulse/token/${mint}`, { cache: "no-store", signal: AbortSignal.timeout(5000) });
-    return r.ok ? await r.json() : {};
-  } catch {
-    return {};
+/** Coins the pulse api doesn't know (404) aren't asked about again for a while. */
+const MISS_TTL_MS = 10 * 60 * 1000;
+/** Lookups are shared across wallets and refreshes for a minute, in-flight ones included. */
+const HIT_TTL_MS = 60 * 1000;
+const misses = new Map<string, number>();
+const hits = new Map<string, { at: number; info: Promise<TokenInfo> }>();
+
+function tokenInfo(mint: string): Promise<TokenInfo> {
+  const now = Date.now();
+  const miss = misses.get(mint);
+  if (miss !== undefined) {
+    if (miss > now) return Promise.resolve({});
+    misses.delete(mint);
   }
+  const hit = hits.get(mint);
+  if (hit && now - hit.at < HIT_TTL_MS) return hit.info;
+
+  const info = (async (): Promise<TokenInfo> => {
+    try {
+      const r = await fetch(`/api/pulse/token/${mint}`, { cache: "no-store", signal: AbortSignal.timeout(5000) });
+      if (r.status === 404) {
+        misses.set(mint, Date.now() + MISS_TTL_MS);
+        hits.delete(mint);
+        return {};
+      }
+      if (!r.ok) { hits.delete(mint); return {}; }
+      return await r.json();
+    } catch {
+      // Timeouts and network errors are retried on the next refresh.
+      hits.delete(mint);
+      return {};
+    }
+  })();
+  hits.set(mint, { at: now, info });
+  return info;
 }
 
 export function useWalletValue(address: string | null | undefined): WalletValue | null {
