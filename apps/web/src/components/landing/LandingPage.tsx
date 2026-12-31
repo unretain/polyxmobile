@@ -251,7 +251,7 @@ export function LandingPage() {
                 <button
                   onClick={() => setBuyOpen(true)}
                   className={`shrink-0 px-6 py-3 rounded-full text-[15px] font-semibold transition-transform active:scale-95 ${
-                    isDark ? "bg-[#F2F0EB] text-black" : "bg-black text-white"
+                    "bg-[#D4785A] text-white"
                   }`}
                 >
                   Deposit
@@ -260,7 +260,7 @@ export function LandingPage() {
                 <Link
                   href="/wallet?panel=deposit"
                   className={`shrink-0 px-6 py-3 rounded-full text-[15px] font-semibold transition-transform active:scale-95 ${
-                    isDark ? "bg-[#F2F0EB] text-black" : "bg-black text-white"
+                    "bg-[#D4785A] text-white"
                   }`}
                 >
                   Deposit
