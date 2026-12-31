@@ -9,6 +9,8 @@ interface MiniCandlestickChartProps {
   isLoading?: boolean;
   showMarketCap?: boolean;
   currentMarketCap?: number;
+  /** Candles only: no axis, grid, price line or background. */
+  bare?: boolean;
 }
 
 // Pump.fun tokens have 1 billion supply
@@ -19,6 +21,7 @@ export function MiniCandlestickChart({
   isLoading,
   showMarketCap = false,
   currentMarketCap,
+  bare = false,
 }: MiniCandlestickChartProps) {
   // Generate mock data if no real data (for new tokens with no trades yet)
   const displayData = useMemo(() => {
@@ -81,6 +84,8 @@ export function MiniCandlestickChart({
     return labels;
   }, [bounds, showMarketCap]);
 
+  if (bare && displayData.length === 0) return <div className="h-full w-full" />;
+
   if (isLoading && displayData.length === 0) {
     return (
       <div className="h-full w-full flex items-center justify-center bg-black/30 rounded-lg">
@@ -99,11 +104,13 @@ export function MiniCandlestickChart({
 
   const chartWidth = 200;
   const chartHeight = 100;
-  const padding = { top: 5, right: 5, bottom: 5, left: 40 };
+  const padding = bare ? { top: 4, right: 2, bottom: 4, left: 2 } : { top: 5, right: 5, bottom: 5, left: 40 };
   const innerWidth = chartWidth - padding.left - padding.right;
   const innerHeight = chartHeight - padding.top - padding.bottom;
 
-  const candleWidth = Math.max(2, Math.min(8, (innerWidth / displayData.length) * 0.8));
+  const candleWidth = bare
+    ? Math.max(0.6, (innerWidth / displayData.length) * 0.62)
+    : Math.max(2, Math.min(8, (innerWidth / displayData.length) * 0.8));
   const candleGap = (innerWidth - candleWidth * displayData.length) / (displayData.length - 1 || 1);
 
   // Normalize price to chart coordinates
@@ -113,12 +120,13 @@ export function MiniCandlestickChart({
   };
 
   return (
-    <div className="h-full w-full rounded-lg overflow-hidden bg-black/40 p-1">
+    <div className={bare ? "h-full w-full" : "h-full w-full rounded-lg overflow-hidden bg-black/40 p-1"}>
       <svg
         viewBox={`0 0 ${chartWidth} ${chartHeight}`}
         className="w-full h-full"
-        preserveAspectRatio="xMidYMid meet"
+        preserveAspectRatio={bare ? "none" : "xMidYMid meet"}
       >
+        {!bare && <>
         {/* Background */}
         <rect
           x={padding.left}
@@ -163,11 +171,13 @@ export function MiniCandlestickChart({
           );
         })}
 
+        </>}
+
         {/* Candlesticks */}
         {displayData.map((candle, index) => {
           const x = padding.left + index * (candleWidth + candleGap) + candleWidth / 2;
           const isUp = candle.close >= candle.open;
-          const color = isUp ? "#22c55e" : "#ef4444";
+          const color = bare ? (isUp ? "#7FD39B" : "#EF8A80") : isUp ? "#22c55e" : "#ef4444";
 
           const highY = normalizeY(candle.high) + padding.top;
           const lowY = normalizeY(candle.low) + padding.top;
@@ -188,7 +198,8 @@ export function MiniCandlestickChart({
                 x2={x}
                 y2={lowY}
                 stroke={color}
-                strokeWidth={1}
+                strokeWidth={bare ? 0.5 : 1}
+                vectorEffect={bare ? "non-scaling-stroke" : undefined}
               />
               {/* Body */}
               <rect
@@ -197,8 +208,8 @@ export function MiniCandlestickChart({
                 width={candleWidth}
                 height={bodyHeight}
                 fill={color}
-                stroke={isLatest ? "#fff" : "none"}
-                strokeWidth={isLatest ? 0.5 : 0}
+                stroke={isLatest && !bare ? "#fff" : "none"}
+                strokeWidth={isLatest && !bare ? 0.5 : 0}
                 rx={0.5}
               />
             </g>
@@ -206,7 +217,7 @@ export function MiniCandlestickChart({
         })}
 
         {/* Latest price indicator */}
-        {displayData.length > 0 && (
+        {!bare && displayData.length > 0 && (
           <>
             <line
               x1={padding.left}

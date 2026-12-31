@@ -113,8 +113,8 @@ function MajorsPanel({ isDark, onOpen }: { isDark: boolean; onOpen: (address: st
           )}
         </span>
       </div>
-      <div className="h-44 shrink-0 px-2">
-        <MiniCandlestickChart data={data ?? []} isLoading={!data} />
+      <div className="h-44 shrink-0 px-3 pb-2">
+        <MiniCandlestickChart data={data ?? []} isLoading={!data} bare />
       </div>
 
       <div className={`flex-1 min-h-0 overflow-y-auto overscroll-contain border-t p-1.5 pb-[calc(var(--tabbar,0px)_+_0.375rem)] ${isDark ? 'border-white/10' : 'border-black/10'}`}>
