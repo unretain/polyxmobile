@@ -11,6 +11,7 @@ import { useDemoStore } from "@/stores/demoStore";
 import { tokenPnl } from "@/lib/portfolio";
 import type { PnlPoint } from "@/components/charts/PnlLine";
 import { PnlChart } from "@/components/portfolio/PnlChart";
+import { SlidingTabs } from "@/components/ui/SlidingTabs";
 import { Sol } from "@/components/ui/Sol";
 import { imgSrc } from "@/lib/imgSrc";
 import { formatNumber, shortenAddress, cn } from "@/lib/utils";
@@ -766,25 +767,17 @@ export default function PortfolioPage() {
       </div>
 
       {/* Tabs */}
-      <div className="mt-7 flex items-center gap-6">
-        {([
-          ["open", "Open", open.length],
-          ["closed", "Closed", closed.length],
-          ["launched", "Launched", null],
-        ] as const).map(([key, label, count]) => (
-          <button
-            key={key}
-            onClick={() => setActiveTab(key)}
-            className={cn("relative pb-2 text-sm font-semibold transition-colors", activeTab === key ? strong : muted)}
-          >
-            {label}
-            {count != null && <span className={cn("ml-1 font-normal", muted)}>{count}</span>}
-            {activeTab === key && (
-              <span className="absolute bottom-0 left-0 h-0.5 w-5 rounded-full bg-current" />
-            )}
-          </button>
-        ))}
-      </div>
+      <SlidingTabs
+        className="mt-7"
+        isDark={isDark}
+        active={activeTab}
+        onChange={setActiveTab}
+        tabs={[
+          { key: "open", label: <>Open <span className="font-normal opacity-60">{open.length}</span></> },
+          { key: "closed", label: <>Closed <span className="font-normal opacity-60">{closed.length}</span></> },
+          { key: "launched", label: "Launched" },
+        ]}
+      />
 
       <div className="mt-1">
         {activeTab === "launched" ? (
