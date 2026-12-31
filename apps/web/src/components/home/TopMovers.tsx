@@ -20,22 +20,61 @@ function fmtCap(v: number | null): string {
   return `$${Math.round(v)}`;
 }
 
-/** The last day of closes per coin, shared by every card and kept five minutes. */
+interface Bar { timestamp: number; open?: number; close: number }
+
+const POINTS = 60;
+
+/**
+ * Bars spread over the coin's last day (or its whole life, if younger) as POINTS even
+ * steps: each step is the average close of the bars in it, and a quiet step carries
+ * the last price. Young coins get a full line, not a few dots; noisy pools get a calm
+ * one; a coin quiet all day still shows its last stretch.
+ */
+function resample(raw: Bar[]): number[] {
+  const bars = raw.filter((b) => b.close > 0 && b.timestamp > 0).sort((x, y) => x.timestamp - y.timestamp);
+  if (bars.length < 2) return [];
+  const now = Date.now();
+  let start = Math.max(now - DAY_MS, bars[0].timestamp);
+  let end = now;
+  if (bars[bars.length - 1].timestamp < start) { start = bars[0].timestamp; end = bars[bars.length - 1].timestamp; }
+  if (!(end > start)) return [];
+  const step = (end - start) / POINTS;
+  const out: number[] = [];
+  let i = 0;
+  let last = bars[0].open && bars[0].open > 0 ? bars[0].open : bars[0].close;
+  while (i < bars.length && bars[i].timestamp < start) last = bars[i++].close;
+  for (let k = 0; k < POINTS; k++) {
+    const until = start + step * (k + 1);
+    let sum = 0, n = 0;
+    while (i < bars.length && bars[i].timestamp <= until) { sum += bars[i].close; n++; last = bars[i++].close; }
+    out.push(n ? sum / n : last);
+  }
+  out.push(last); // end on the latest price
+  return out;
+}
+
+/** The last day of each coin, shared by every card and kept five minutes. */
 const sparkCache = new Map<string, { at: number; v: Promise<number[]> }>();
+async function bars(url: string, wrapped: boolean): Promise<Bar[]> {
+  const r = await fetch(url);
+  if (!r.ok) return [];
+  const j = await r.json();
+  return (wrapped ? j?.data : j) || [];
+}
 function sparkline(m: Mover): Promise<number[]> {
   const hit = sparkCache.get(m.address);
   if (hit && Date.now() - hit.at < 5 * 60_000) return hit.v;
   const v = (async () => {
     try {
-      if (m.major) {
-        const r = await fetch(`/api/majors/${m.symbol}/ohlc?days=1`);
-        const bars: { close: number }[] = r.ok ? await r.json() : [];
-        return bars.map((b) => b.close).filter((c) => c > 0);
+      if (m.major) return resample(await bars(`/api/majors/${m.symbol}/ohlc?days=1`, false));
+      // 5m bars; when they stop short of a day on an older coin, 15m bars reach further.
+      let got = await bars(`/api/pulse/ohlcv/${m.address}?timeframe=5m`, true);
+      const first = got.reduce((t, b) => Math.min(t, b.timestamp), Infinity);
+      if (got.length >= 90 && first > Date.now() - DAY_MS * 0.8) {
+        const wider = await bars(`/api/pulse/ohlcv/${m.address}?timeframe=15m`, true);
+        if (wider.length > 1) got = wider;
       }
-      const r = await fetch(`/api/pulse/ohlcv/${m.address}?timeframe=15m`);
-      const bars: { timestamp: number; close: number }[] = r.ok ? (await r.json())?.data || [] : [];
-      const cutoff = Date.now() - DAY_MS;
-      return bars.filter((b) => b.timestamp >= cutoff && b.close > 0).map((b) => b.close);
+      return resample(got);
     } catch {
       return [];
     }
@@ -55,8 +94,12 @@ function Spark({ mover }: { mover: Mover }) {
   }, [mover]);
   const W = 120, H = 40;
   if (!pts || pts.length < 2) return <div className="h-10" />;
-  const lo = Math.min(...pts), hi = Math.max(...pts), span = hi - lo || 1;
-  const xy = pts.map((v, i) => [(i / (pts.length - 1)) * W, H - 2 - ((v - lo) / span) * (H - 4)] as const);
+  // Range from the 2nd to 98th percentile, so one bad tick doesn't flatten the rest.
+  const sorted = [...pts].sort((x, y) => x - y);
+  const lo = sorted[Math.floor((sorted.length - 1) * 0.02)], hi = sorted[Math.ceil((sorted.length - 1) * 0.98)];
+  const span = hi - lo || hi || 1;
+  const yOf = (v: number) => H - 2 - (Math.min(1, Math.max(0, (v - lo) / span))) * (H - 4);
+  const xy = pts.map((v, i) => [(i / (pts.length - 1)) * W, yOf(v)] as const);
   const line = xy.map(([x, y], i) => `${i ? "L" : "M"}${x.toFixed(1)},${y.toFixed(1)}`).join("");
   return (
     <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" className="h-10 w-full text-up">
