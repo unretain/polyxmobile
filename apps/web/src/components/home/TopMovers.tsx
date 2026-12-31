@@ -1,10 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
-import { MAJORS, type MajorQuote } from "@/lib/majors";
-import { imgSrc } from "@/lib/imgSrc";
-import type { PulseToken } from "@/stores/pulseStore";
 import { fmtPct } from "./format";
 
 interface Mover { address: string; symbol: string; name: string; logo: string | null; price: number; marketCap: number | null; change: number; href: string; major?: boolean }
@@ -81,15 +78,11 @@ function Spark({ pts, up }: { pts: number[] | undefined; up: boolean }) {
 }
 
 const COUNT = 12;
-/** Fallback only (api/movers empty): DexScreener's top coins from this market cap up. */
-const MIN_CAP = 10_000_000;
-
 /**
  * The day's biggest gainers among migrated pump.fun coins with real size (api/movers:
- * $200K+ cap, real liquidity). If that list can't be had, the majors and big
- * DexScreener coins stand in.
+ * $200K+ cap, real liquidity).
  */
-export function TopMovers({ majors, dex, isDark }: { majors: MajorQuote[] | null; dex: PulseToken[] | null; isDark: boolean }) {
+export function TopMovers({ isDark }: { isDark: boolean }) {
   const router = useRouter();
   const [hot, setHot] = useState<Mover[] | null>(null);
   useEffect(() => {
@@ -104,26 +97,8 @@ export function TopMovers({ majors, dex, isDark }: { majors: MajorQuote[] | null
     const id = setInterval(load, 3 * 60_000);
     return () => { alive = false; clearInterval(id); };
   }, []);
-  const fallback = useMemo(() => {
-    const out = new Map<string, Mover>();
-    const add = (m: Mover) => {
-      if (!Number.isFinite(m.change) || !(m.price > 0)) return;
-      const had = out.get(m.address);
-      if (!had || m.change > had.change) out.set(m.address, m);
-    };
-    for (const q of majors ?? []) {
-      const m = MAJORS.find((x) => x.symbol === q.symbol);
-      if (m && q.price != null && q.change24h != null) {
-        add({ address: m.address, symbol: m.symbol, name: m.name, logo: m.logo, price: q.price, marketCap: q.marketCap, change: q.change24h, href: `/token/${m.address}?source=pulse`, major: true });
-      }
-    }
-    for (const t of dex ?? []) {
-      if (!((t.marketCap || 0) >= MIN_CAP) || t.priceChange24h == null) continue;
-      add({ address: t.address, symbol: t.symbol, name: t.name, logo: imgSrc(t.logoUri), price: t.price, marketCap: t.marketCap || null, change: t.priceChange24h ?? 0, href: `/token/${t.address}` });
-    }
-    return Array.from(out.values()).sort((a, b) => b.change - a.change).slice(0, COUNT);
-  }, [majors, dex]);
-  const movers = hot && hot.length ? hot : hot ? fallback : [];
+  // Migrated pump.fun gainers only; no list, no section (never majors or blue chips).
+  const movers = hot ?? [];
 
   const sparks = useSparks(movers.map((m) => m.address));
   if (!movers.length) return null;

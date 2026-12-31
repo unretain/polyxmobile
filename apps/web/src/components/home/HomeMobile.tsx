@@ -89,7 +89,7 @@ export function HomeMobile({ address, isDark, onOpen, renderMajors, featured }: 
       {/* Order: balance, Market today, Top movers, then the list tabs. */}
       <div data-home-section="balance"><HomeBalance address={address} isDark={isDark} /></div>
       <div data-home-section="market" className="mt-6"><MarketBar tickers={tickers} isDark={isDark} /></div>
-      <div data-home-section="movers" className="mt-6"><TopMovers majors={majors} dex={dex} isDark={isDark} /></div>
+      <div data-home-section="movers" className="mt-6"><TopMovers isDark={isDark} /></div>
       {featured && <div className="mt-6">{featured}</div>}
 
       <div data-home-tabs data-home-section="tabs" className="mt-6 mb-2 flex items-center gap-3">
