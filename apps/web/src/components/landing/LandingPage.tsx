@@ -297,7 +297,7 @@ export function LandingPage() {
                       : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
                   }`}
                 >
-                  {t === "polyx" ? "$POLYX" : t === "trending" ? "Trending" : t === "watchlist" ? (
+                  {t === "polyx" ? "$POLYX" : t === "trending" ? "Tokens" : t === "watchlist" ? (
                     <>
                       <Star aria-label="Watchlist" className={`h-3.5 w-3.5 sm:hidden ${tab === t ? "fill-[#D4785A]" : ""}`} />
                       <span className="hidden sm:inline">Watchlist</span>
