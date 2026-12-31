@@ -251,7 +251,7 @@ export function LandingPage() {
                 <button
                   onClick={() => setBuyOpen(true)}
                   className={`shrink-0 px-6 py-3 rounded-full text-[15px] font-semibold transition-transform active:scale-95 ${
-                    "bg-[#D4785A] text-white"
+                    `border backdrop-blur-2xl ${isDark ? "bg-white/[0.09] border-white/[0.16] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(255,255,255,0.05),inset_0_0_20px_rgba(255,255,255,0.06),0_10px_30px_rgba(0,0,0,0.45)]" : "bg-white/60 border-white/80 text-black shadow-[inset_0_1px_0_rgba(255,255,255,0.95),inset_0_0_20px_rgba(255,255,255,0.5),0_10px_30px_rgba(0,0,0,0.12)]"}`
                   }`}
                 >
                   Deposit
@@ -260,7 +260,7 @@ export function LandingPage() {
                 <Link
                   href="/wallet?panel=deposit"
                   className={`shrink-0 px-6 py-3 rounded-full text-[15px] font-semibold transition-transform active:scale-95 ${
-                    "bg-[#D4785A] text-white"
+                    `border backdrop-blur-2xl ${isDark ? "bg-white/[0.09] border-white/[0.16] text-white shadow-[inset_0_1px_0_rgba(255,255,255,0.28),inset_0_-1px_0_rgba(255,255,255,0.05),inset_0_0_20px_rgba(255,255,255,0.06),0_10px_30px_rgba(0,0,0,0.45)]" : "bg-white/60 border-white/80 text-black shadow-[inset_0_1px_0_rgba(255,255,255,0.95),inset_0_0_20px_rgba(255,255,255,0.5),0_10px_30px_rgba(0,0,0,0.12)]"}`
                   }`}
                 >
                   Deposit
