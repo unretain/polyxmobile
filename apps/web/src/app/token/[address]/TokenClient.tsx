@@ -24,6 +24,7 @@ import { feel } from "@/lib/feel";
 import { MAJORS, type MajorQuote } from "@/lib/majors";
 import {
   LINE_RANGES,
+  PULSE_LINE_RANGES,
   PULSE_CANDLE_TFS,
   OTHER_CANDLE_TFS,
   CANDLE_TF_MS,
@@ -84,8 +85,10 @@ function getTokenLogoUrl(logoUri: string | undefined, tokenAddress: string): str
 // candle mode shows candle sizes. Both come from /api/chart.
 type ChartTf = "1s" | "5s" | "15s" | "30s" | "1m" | "5m" | "15m" | "1h" | "4h" | "1d" | "1w" | "1M";
 /** Axis labels for each line range (the chart switches to dates past two days anyway). */
-const RANGE_AXIS_TF: Record<LineRange, ChartTf> = { "1H": "1m", "1D": "5m", "1W": "1h", "1M": "4h", "1Y": "1d", ALL: "1w" };
+const RANGE_AXIS_TF: Record<LineRange, ChartTf> = { LIVE: "1s", "5M": "5s", "15M": "15s", "1H": "1m", "1D": "5m", "1W": "1h", "1M": "4h", "1Y": "1d", ALL: "1w" };
 const LS_RANGE = "polyx-chart-range";
+const LS_RANGE_PULSE = "polyx-chart-range-pulse";
+const LS_CHART_TYPE = "polyx-chart-type";
 const LS_TF_PULSE = "polyx-chart-tf-pulse";
 const LS_TF_OTHER = "polyx-chart-tf";
 
@@ -368,7 +371,9 @@ export default function TokenClient() {
   const [tradesLoading, setTradesLoading] = useState(false);
   // Wallet opened from a chart bubble (DB/DS dev trades, KOLs, tracked wallets).
   const [chartWallet, setChartWallet] = useState<string | null>(null);
-  const [chartType, setChartType] = useState<ChartType>("candle");
+  // Candles or line, remembered across coins.
+  const [chartType, setChartTypeState] = useState<ChartType>("candle");
+  const setChartType = (t: ChartType) => { setChartTypeState(t); try { localStorage.setItem(LS_CHART_TYPE, t); } catch {} };
   const [styleMenu, setStyleMenu] = useState(false);
   // 2D (klinecharts) or 3D, remembered across coins and visits.
   const [view, setView] = useState<"2d" | "3d">("2d");
@@ -382,7 +387,8 @@ export default function TokenClient() {
   // Chips, one choice per mode, remembered: the line's range, and the candle size
   // (separately for coins on our feed, which get the sub-minute sizes). Null until
   // read from localStorage, so the first fetch is the remembered one.
-  const [lineRange, setLineRange] = useState<LineRange | null>(null);
+  const [lineRangeOther, setLineRangeOther] = useState<LineRange | null>(null);
+  const [lineRangePulse, setLineRangePulse] = useState<LineRange>("LIVE");
   const [candleTfPulse, setCandleTfPulse] = useState<CandleTf>("1s");
   const [candleTfOther, setCandleTfOther] = useState<CandleTf>("15m");
   useEffect(() => {
@@ -392,9 +398,12 @@ export default function TokenClient() {
       const o = localStorage.getItem(LS_TF_OTHER);
       if (isCandleTf(p) && PULSE_CANDLE_TFS.some((t) => t.value === p)) setCandleTfPulse(p);
       if (isCandleTf(o) && OTHER_CANDLE_TFS.some((t) => t.value === o)) setCandleTfOther(o);
-      setLineRange(isLineRange(r) ? r : "1D");
+      if (localStorage.getItem(LS_CHART_TYPE) === "line") setChartTypeState("line");
+      const rp = localStorage.getItem(LS_RANGE_PULSE);
+      if (PULSE_LINE_RANGES.some((x) => x.value === rp)) setLineRangePulse(rp as LineRange);
+      setLineRangeOther(isLineRange(r) && LINE_RANGES.some((x) => x.value === r) ? r : "1D");
     } catch {
-      setLineRange("1D");
+      setLineRangeOther("1D");
     }
   }, []);
   const [majorQuote, setMajorQuote] = useState<MajorQuote | null>(null);
@@ -528,6 +537,8 @@ export default function TokenClient() {
   // Coins our feed carries get the sub-minute candle sizes and live socket ticks.
   const liveCoin = fromPulse || servedByPulse;
   const candleTf: CandleTf = liveCoin ? candleTfPulse : candleTfOther;
+  // Null until the remembered chips are read, so the first fetch is the right one.
+  const lineRange: LineRange | null = lineRangeOther == null ? null : liveCoin ? lineRangePulse : lineRangeOther;
   // What the chart shows, as a ref so the live socket handlers can read it WITHOUT
   // the socket effect depending on it, otherwise every chip tap tears down and
   // reopens the WebSocket, and each fresh connection is another chance to hit a
@@ -1060,14 +1071,15 @@ export default function TokenClient() {
 
   // Line: ranges. Candles: sizes, sub-minute ones only for coins on our feed.
   const timeframes: readonly { value: string; label: string }[] =
-    chartType === "line" ? LINE_RANGES : liveCoin ? PULSE_CANDLE_TFS : OTHER_CANDLE_TFS;
+    chartType === "line" ? (liveCoin ? PULSE_LINE_RANGES : LINE_RANGES) : liveCoin ? PULSE_CANDLE_TFS : OTHER_CANDLE_TFS;
   const activeTf: string | null = chartType === "line" ? lineRange : candleTf;
   const pickTf = (v: string) => {
     try {
       if (chartType === "line") {
         if (!isLineRange(v)) return;
-        setLineRange(v);
-        localStorage.setItem(LS_RANGE, v);
+        if (liveCoin) setLineRangePulse(v);
+        else setLineRangeOther(v);
+        localStorage.setItem(liveCoin ? LS_RANGE_PULSE : LS_RANGE, v);
       } else if (isCandleTf(v)) {
         if (liveCoin) setCandleTfPulse(v);
         else setCandleTfOther(v);

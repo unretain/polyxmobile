@@ -16,7 +16,7 @@
 
 import { MAJORS, type Major } from "./majors";
 import { feedFetch } from "./feed";
-import { RANGE_SECONDS, CANDLE_TF_MS, type CandleTf, type LineRange } from "./chartRanges";
+import { RANGE_SECONDS, CANDLE_TF_MS, SHORT_RANGE_TF, isShortRange, type CandleTf, type LineRange, type ShortRange } from "./chartRanges";
 
 export interface Bar {
   timestamp: number; // ms
@@ -52,7 +52,7 @@ const IV_KEYS = Object.keys(IV) as Iv[];
 const MAX_BARS = 1000;
 
 /** Bar size for each fixed range: 60 to 365 points across the span. */
-const RANGE_IV: Record<Exclude<LineRange, "ALL">, Iv> = { "1H": "1m", "1D": "5m", "1W": "30m", "1M": "2H", "1Y": "1D" };
+const RANGE_IV: Record<Exclude<LineRange, "ALL" | ShortRange>, Iv> = { "1H": "1m", "1D": "5m", "1W": "30m", "1M": "2H", "1Y": "1D" };
 const CANDLE_IV: Record<Exclude<CandleTf, "1s" | "5s" | "15s">, Iv> = {
   "1m": "1m", "5m": "5m", "15m": "15m", "1h": "1H", "4h": "4H", "1d": "1D", "1w": "1W",
 };
@@ -330,6 +330,15 @@ const majorOf = (address: string): Major | null => MAJORS.find((m) => m.address 
 export async function lineChart(address: string, range: LineRange, feed: FeedFn = defaultFeed): Promise<ChartResult> {
   const major = majorOf(address);
   const now = Math.floor(Date.now() / 1000);
+  if (isShortRange(range)) {
+    // Live / 5m / 15m: our feed's sub-minute bars, cut to the window. No provider
+    // has a fresh coin at this resolution.
+    const tf = SHORT_RANGE_TF[range];
+    if (major) return { data: [], source: "none", live: false, interval: CANDLE_TF_MS[tf] / 1000, more: false };
+    const from = (now - RANGE_SECONDS[range]) * 1000;
+    const bars = sanitize(await feed(address, tf, MAX_BARS).catch(() => [] as Bar[])).filter((b) => b.timestamp >= from);
+    return { data: bars, source: "feed", live: bars.length > 0, interval: CANDLE_TF_MS[tf] / 1000, more: false };
+  }
   const feedP = major ? null : (async () => {
     const start = range === "ALL" ? now - 5 * 365 * 86_400 : now - RANGE_SECONDS[range];
     return feedLine(address, start, now, feed);

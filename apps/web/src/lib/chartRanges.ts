@@ -11,7 +11,21 @@ export const LINE_RANGES = [
   { value: "1Y", label: "1Y" },
   { value: "ALL", label: "All" },
 ] as const;
-export type LineRange = (typeof LINE_RANGES)[number]["value"];
+/** Coins on our live feed live fast: the line starts at the last two minutes. */
+export const PULSE_LINE_RANGES = [
+  { value: "LIVE", label: "Live" },
+  { value: "5M", label: "5m" },
+  { value: "15M", label: "15m" },
+  { value: "1H", label: "1H" },
+  { value: "1D", label: "1D" },
+  { value: "1W", label: "1W" },
+  { value: "ALL", label: "All" },
+] as const;
+export type LineRange = (typeof LINE_RANGES)[number]["value"] | (typeof PULSE_LINE_RANGES)[number]["value"];
+/** Short ranges come only from our feed's sub-minute bars. */
+export const SHORT_RANGE_TF = { LIVE: "1s", "5M": "5s", "15M": "15s" } as const;
+export type ShortRange = keyof typeof SHORT_RANGE_TF;
+export const isShortRange = (v: unknown): v is ShortRange => v === "LIVE" || v === "5M" || v === "15M";
 
 export const CANDLE_TFS = ["1s", "5s", "15s", "1m", "5m", "15m", "1h", "4h", "1d", "1w"] as const;
 export type CandleTf = (typeof CANDLE_TFS)[number];
@@ -22,11 +36,15 @@ export const PULSE_CANDLE_TFS = (["1s", "5s", "15s", "1m", "5m", "15m", "1h", "4
 /** Everything else, majors included. */
 export const OTHER_CANDLE_TFS = (["1m", "5m", "15m", "1h", "4h", "1d", "1w"] as const).map((v) => ({ value: v as CandleTf, label: label(v) }));
 
-export const isLineRange = (v: unknown): v is LineRange => LINE_RANGES.some((r) => r.value === v);
+export const isLineRange = (v: unknown): v is LineRange =>
+  LINE_RANGES.some((r) => r.value === v) || PULSE_LINE_RANGES.some((r) => r.value === v);
 export const isCandleTf = (v: unknown): v is CandleTf => (CANDLE_TFS as readonly unknown[]).includes(v);
 
 /** Real span of each fixed range, seconds. */
 export const RANGE_SECONDS: Record<Exclude<LineRange, "ALL">, number> = {
+  LIVE: 120,
+  "5M": 300,
+  "15M": 900,
   "1H": 3600,
   "1D": 86_400,
   "1W": 7 * 86_400,
