@@ -300,6 +300,33 @@ function SearchScreen() {
     return null;
   };
 
+  // Names and tickers: the server searches DexScreener, so coins outside the lists turn up.
+  const [named, setNamed] = useState<{ q: string; coins: Coin[]; loading: boolean } | null>(null);
+  useEffect(() => {
+    if (!q || qAddr || q.length < 2) { setNamed(null); return; }
+    setNamed((n) => (n?.q === q ? n : { q, coins: n?.coins ?? [], loading: true }));
+    let alive = true;
+    const t = setTimeout(async () => {
+      try {
+        const r = await fetch(`/api/search?q=${encodeURIComponent(q)}`, { signal: AbortSignal.timeout(8000) });
+        const d = r.ok ? await r.json() : null;
+        const coins: Coin[] = (d?.hits ?? []).map((h: any) => ({
+          mint: h.mint, symbol: h.symbol, name: h.name, logo: imgSrc(h.logo) ?? null,
+          price: h.price, change: h.change, source: h.source === "pulse" ? ("pulse" as const) : ("dex" as const),
+        }));
+        if (alive) setNamed({ q, coins, loading: false });
+      } catch {
+        if (alive) setNamed({ q, coins: [], loading: false });
+      }
+    }, 250);
+    return () => { alive = false; clearTimeout(t); };
+  }, [q, qAddr]);
+  const nameResults = useMemo<Coin[]>(() => {
+    const remoteCoins = named?.q === q ? named.coins : [];
+    const seen = new Set(results.map((c) => c.mint));
+    return [...results, ...remoteCoins.filter((c) => !seen.has(c.mint) && (seen.add(c.mint), true))].slice(0, RESULTS_MAX + 20);
+  }, [results, named, q]);
+
   const localHit = qAddr ? byMint.has(qAddr) : true;
   useEffect(() => {
     if (!qAddr || localHit) { setRemote(null); return; }
@@ -345,9 +372,9 @@ function SearchScreen() {
   );
 
   const shown = q
-    ? applyChip(qAddr && !localHit ? (remote?.coin ? [remote.coin] : remote && !remote.loading ? [{ mint: qAddr, symbol: short(qAddr), name: "", logo: null, price: null, change: null, source: "dex" as const }] : []) : results)
+    ? applyChip(qAddr && !localHit ? (remote?.coin ? [remote.coin] : remote && !remote.loading ? [{ mint: qAddr, symbol: short(qAddr), name: "", logo: null, price: null, change: null, source: "dex" as const }] : []) : nameResults)
     : applyChip(listed);
-  const busy = opening || (!!qAddr && !localHit && (remote?.mint !== qAddr || remote.loading));
+  const busy = opening || (!!qAddr && !localHit && (remote?.mint !== qAddr || remote.loading)) || (!qAddr && !!q && nameResults.length === 0 && (named?.q !== q || named.loading));
 
   const watchedSet = useMemo(() => new Set(watched), [watched]);
   const row = (c: Coin) => (
@@ -357,7 +384,7 @@ function SearchScreen() {
 
   return (
     <div ref={rootRef} className="max-w-2xl mx-auto">
-      <h1 className={`text-[32px] font-bold leading-tight ${isDark ? "text-white" : "text-gray-900"}`}>Search</h1>
+      <h1 className={`text-[32px] font-bold leading-tight tracking-tight ${isDark ? "text-white" : "text-gray-900"}`}>Search</h1>
 
       <div
         className={`mt-4 w-full h-12 flex items-center gap-2.5 pl-4 pr-1.5 rounded-full border ${

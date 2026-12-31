@@ -178,7 +178,7 @@ export default function LaunchPage() {
   return (
     <div className={`mx-auto max-w-md space-y-4 ${isDark ? "text-white" : "text-gray-900"}`}>
       <div className="px-1 pt-1">
-        <h1 className="text-lg md:text-2xl font-semibold">Launch</h1>
+        <h1 className="text-[32px] font-bold leading-tight tracking-tight">Launch</h1>
       </div>
 
       {!configured && !isDemo && (

@@ -586,7 +586,7 @@ export default function PulsePage() {
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 flex-shrink-0 px-1 pt-1">
         <div className="flex items-center gap-3">
           <div>
-            <h1 className={`text-lg md:text-2xl font-semibold ${isDark ? 'text-white' : 'text-gray-900'}`}>Pulse</h1>
+            <h1 className={`text-[32px] font-bold leading-tight tracking-tight ${isDark ? 'text-white' : 'text-gray-900'}`}>Pulse</h1>
           </div>
         </div>
 
