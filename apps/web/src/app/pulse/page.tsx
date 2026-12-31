@@ -11,7 +11,7 @@ import { imgSrc } from "@/lib/imgSrc";
 import { useToast } from "@/components/ui/Toast";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Activity, RefreshCw, Copy, Search, SlidersHorizontal, Zap, Check, Loader2, Pause } from "lucide-react";
+import { RefreshCw, Search, SlidersHorizontal, Zap, Check, Loader2, Pause } from "lucide-react";
 import { usePulsePauseStore, useColumnPaused, PulseColumnContext, type PulseColumnKey } from "@/stores/pulsePauseStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { formatNumber, formatPercent, shortenAddress, cn } from "@/lib/utils";
@@ -19,6 +19,14 @@ import { usePulseStore, mapTokenData, type PulseToken } from "@/stores/pulseStor
 import { polyxTax, polyxTaxTitle, bpsPct } from "@/lib/polyxTax";
 import { useKolBuys, type KolBuy } from "@/lib/useKolBuys";
 import { KolBubbles } from "@/components/pulse/KolBubbles";
+import { UnderlineTabs } from "@/components/ui/UnderlineTabs";
+
+const TAB_KEY = "polyx-pulse-tab";
+const PULSE_TABS: { id: PulseColumnKey; label: string }[] = [
+  { id: "new", label: "New" },
+  { id: "final", label: "Final stretch" },
+  { id: "migrated", label: "Migrated" },
+];
 
 // Pump.fun tokens have 1 billion supply
 const PUMP_FUN_SUPPLY = 1_000_000_000;
@@ -54,17 +62,42 @@ function getBondingProgress(token: PulseToken): number {
   return Math.min(100, (token.marketCap / graduationMC) * 100);
 }
 
-// Token Row Component - Compact row for the table
+/** Glass pill holding a column's instant-buy amount: bolt, number, SOL. */
+function AmountChip({ value, onChange, label, isDark }: { value?: number; onChange?: (v: number) => void; label: string; isDark: boolean }) {
+  return (
+    <label
+      className={cn(
+        "flex shrink-0 items-center gap-1 h-8 pl-2.5 pr-3 rounded-full transition-colors",
+        isDark ? "bg-white/[0.07] focus-within:bg-white/[0.11]" : "bg-black/[0.05] focus-within:bg-black/[0.08]"
+      )}
+    >
+      <Zap className="h-3.5 w-3.5 shrink-0 fill-[#D4785A] text-[#D4785A]" />
+      <input
+        type="number"
+        inputMode="decimal"
+        min={0}
+        step={0.01}
+        value={value ?? ""}
+        onChange={(e) => onChange?.(e.target.value === "" ? 0 : Number(e.target.value))}
+        aria-label={`Instant buy amount for ${label}`}
+        className={cn("w-9 bg-transparent text-[13px] font-semibold tabular-nums outline-none border-0 p-0", isDark ? "text-white" : "text-gray-900")}
+      />
+      <span className={`text-xs ${isDark ? "text-white/40" : "text-black/40"}`}>SOL</span>
+    </label>
+  );
+}
+
 interface TokenRowProps {
   token: PulseToken;
   showProgress?: boolean;
   isDark: boolean;
-  /** SOL to spend when the lightning button is clicked; set per column. */
+  /** SOL to spend on the bolt; set per column. */
   buyAmount?: number;
   /** KOLs who bought this coin, newest first (absent when KOL bubbles are off). */
   kols?: KolBuy[];
 }
 
+/** One coin: logo, ticker and name, age and socials; market cap and move; the bolt. */
 function TokenRow({ token, showProgress = false, isDark, buyAmount = 0, kols }: TokenRowProps) {
   const progress = getBondingProgress(token);
   const tax = polyxTax(token);
@@ -72,19 +105,15 @@ function TokenRow({ token, showProgress = false, isDark, buyAmount = 0, kols }: 
   const [buying, setBuying] = useState(false);
   const [buyState, setBuyState] = useState<"idle" | "ok" | "err">("idle");
   const { showToast } = useToast();
-
-  const copyAddress = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    navigator.clipboard.writeText(token.address);
-  };
+  const muted = isDark ? "text-white/45" : "text-black/45";
 
   const doBuy = async (e: React.MouseEvent) => {
-    // The row is a <Link>; without this the click navigates to the token page.
+    // The row is a <Link>; without this the tap opens the coin.
     e.preventDefault();
     e.stopPropagation();
     if (buying) return;
     if (!(buyAmount > 0)) {
-      showToast("Set an instant-buy amount in the column header", "error");
+      showToast("Set an instant-buy amount first", "error");
       return;
     }
     setBuying(true);
@@ -113,125 +142,78 @@ function TokenRow({ token, showProgress = false, isDark, buyAmount = 0, kols }: 
   return (
     <Link
       href={`/token/${token.address}?source=pulse`}
-      className={cn(
-        "press group flex items-center gap-2 rounded-xl px-3 py-2.5 transition-colors cursor-pointer",
-        isDark ? "hover:bg-white/5" : "hover:bg-black/[0.04]"
-      )}
+      className={cn("press flex items-center gap-3 rounded-2xl px-2 py-2.5 transition-colors", isDark ? "hover:bg-white/[0.04]" : "hover:bg-black/[0.03]")}
     >
-      {/* Token Logo */}
-      <div className={`relative h-9 w-9 flex-shrink-0 overflow-hidden rounded-full ring-1 ${
-        isDark ? 'bg-white/5 ring-white/10' : 'bg-black/5 ring-black/10'
-      }`}>
-        {/* Letter sits underneath; a broken logo hides itself and reveals it. */}
-          <div className={`flex h-full w-full items-center justify-center text-sm font-bold ${
-            isDark ? 'text-white/40 bg-white/10' : 'text-black/40 bg-black/10'
-          }`}>
-            {token.symbol?.charAt(0) ?? "?"}
-          </div>
-          {token.logoUri && (
+      <div className={`relative h-11 w-11 shrink-0 overflow-hidden rounded-full ${isDark ? "bg-white/[0.08]" : "bg-black/[0.06]"}`}>
+        {/* Letter underneath; a broken logo hides itself and reveals it. */}
+        <div className={`flex h-full w-full items-center justify-center text-sm font-bold ${isDark ? "text-white/40" : "text-black/40"}`}>
+          {token.symbol?.charAt(0) ?? "?"}
+        </div>
+        {token.logoUri && (
           <Image src={imgSrc(token.logoUri)!} alt="" fill className="object-cover relative z-10" unoptimized onError={(e) => { e.currentTarget.style.display = "none"; }} />
         )}
       </div>
 
-      {/* Token Info */}
       <div className="flex-1 min-w-0">
-        <div className="flex items-center gap-1.5">
-          <span className={`font-semibold text-sm truncate ${isDark ? 'text-white' : 'text-gray-900'}`}>{token.symbol}</span>
+        <div className="flex items-center gap-1.5 min-w-0">
+          <span className={`text-[15px] font-semibold truncate ${isDark ? "text-white" : "text-gray-900"}`}>{token.symbol}</span>
           {token.source === "mayhem" && (
-            <span className={cn(
-              "shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold uppercase tracking-wide",
-              isDark ? "text-white/60 bg-white/10" : "text-black/60 bg-black/10"
-            )}>
-              mayhem
-            </span>
+            <span className={cn("shrink-0 px-1.5 rounded-full text-[10px] font-medium", isDark ? "text-white/60 bg-white/10" : "text-black/60 bg-black/10")}>mayhem</span>
           )}
           {tax && (
-            <span
-              title={polyxTaxTitle(tax)}
-              className="shrink-0 px-1.5 py-px rounded-full text-[9px] font-semibold tabular-nums text-white bg-[#D4785A]"
-            >
+            <span title={polyxTaxTitle(tax)} className={cn("shrink-0 px-1.5 rounded-full text-[10px] font-medium tabular-nums", isDark ? "text-white/60 bg-white/10" : "text-black/60 bg-black/10")}>
               {bpsPct(tax.totalBps)} tax
             </span>
           )}
-          <span className={`text-xs truncate max-w-[80px] ${isDark ? 'text-white/40' : 'text-gray-500'}`}>{token.name}</span>
+          <span className={`text-[13px] truncate ${muted}`}>{token.name}</span>
         </div>
-        <div className={`flex items-center gap-2 text-xs whitespace-nowrap overflow-hidden ${isDark ? 'text-white/40' : 'text-gray-500'}`}>
-          <SocialIcons
-            twitter={token.twitter}
-            telegram={token.telegram}
-            website={token.website}
-            isDark={isDark}
-          />
-          <span className="font-medium">{formatMC(token.marketCap)}</span>
-          <span>•</span>
+        <div className={`mt-0.5 flex items-center gap-2 text-[13px] tabular-nums whitespace-nowrap overflow-hidden ${muted}`}>
           <span>{timeAgo(token.createdAt)}</span>
-          {showProgress && (
-            <>
-              <span>•</span>
-              <span className={isDark ? 'text-white/60' : 'text-gray-600'}>{progress.toFixed(0)}%</span>
-            </>
-          )}
+          {showProgress && <span>{progress.toFixed(0)}%</span>}
+          <SocialIcons twitter={token.twitter} telegram={token.telegram} website={token.website} isDark={isDark} />
         </div>
         {kols && kols.length > 0 && (
-          <div className={`mt-1 flex text-[11px] ${isDark ? 'text-white/40' : 'text-gray-500'}`}>
+          <div className={`mt-1 flex text-[11px] ${muted}`}>
             <KolBubbles buys={kols} isDark={isDark} />
           </div>
         )}
       </div>
 
-      {/* Price Change - shows % gain from pump.fun starting MC (~$4K) */}
-      <div className={cn(
-        "shrink-0 pl-1 text-xs font-mono font-medium tabular-nums",
-        isPositive ? "text-up" : "text-down"
-      )}>
-        {formatPercent(token.priceChange24h)}
+      <div className="shrink-0 text-right">
+        <div className={`text-[15px] font-semibold tabular-nums ${isDark ? "text-white" : "text-gray-900"}`}>{formatMC(token.marketCap)}</div>
+        <div className={cn("text-[13px] tabular-nums", isPositive ? "text-up" : "text-down")}>{formatPercent(token.priceChange24h)}</div>
       </div>
 
-      {/* Quick Actions. The buy button is ALWAYS visible, it's the primary action on
-          this page, and hiding it behind a row hover made it impossible to find.
-          Copy stays hover-only. */}
-      <div className="flex items-center gap-1">
-        <button
-          onClick={copyAddress}
-          className={`p-1.5 rounded-lg transition-opacity opacity-0 group-hover:opacity-100 ${isDark ? 'hover:bg-white/10 text-white/60' : 'hover:bg-black/10 text-gray-500'}`}
-          title="Copy address"
-        >
-          <Copy className="h-3.5 w-3.5" />
-        </button>
-        <button
-          onClick={doBuy}
-          disabled={buying}
-          title={buyAmount > 0 ? `Buy ${buyAmount} SOL of ${token.symbol}` : "Set an amount in the column header"}
-          className={cn(
-            "flex items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-mono border transition-colors",
-            buyState === "ok" ? "border-up/40 text-up"
-              : buyState === "err" ? "border-down/40 text-down"
-              : "border-[#D4785A] bg-[#D4785A] text-white hover:bg-[#DE8A6E]"
-          )}
-        >
-          {buying
-            ? <Loader2 className="h-3 w-3 animate-spin" />
-            : buyState === "ok" ? <Check className="h-3 w-3" />
-            : <Zap className="h-3 w-3" />}
-          {!buying && buyState === "idle" && buyAmount > 0 && <span>{buyAmount}</span>}
-        </button>
-      </div>
+      <button
+        onClick={doBuy}
+        disabled={buying}
+        aria-label={buyAmount > 0 ? `Buy ${buyAmount} SOL of ${token.symbol}` : "Set an instant-buy amount"}
+        className={cn(
+          "press shrink-0 flex items-center justify-center gap-1 h-9 min-w-[60px] px-3 rounded-full text-[13px] font-semibold tabular-nums transition-colors",
+          isDark ? "bg-white/[0.08] active:bg-white/[0.14]" : "bg-black/[0.05] active:bg-black/[0.09]",
+          buyState === "ok" ? "text-up" : buyState === "err" ? "text-down" : isDark ? "text-white" : "text-gray-900"
+        )}
+      >
+        {buying ? <Loader2 className="h-3.5 w-3.5 animate-spin" />
+          : buyState === "ok" ? <Check className="h-3.5 w-3.5" />
+          : <Zap className="h-3.5 w-3.5 fill-[#D4785A] text-[#D4785A]" />}
+        {!buying && buyState === "idle" && buyAmount > 0 && <span>{buyAmount}</span>}
+      </button>
     </Link>
   );
 }
 
-// Column Component - One of the three main columns
 interface TokenColumnProps {
   title: string;
-  subtitle: string;
   tokens: PulseToken[];
   emptyMessage: string;
   showProgress?: boolean;
-  accentColor?: string;
   isDark: boolean;
   buyAmount?: number;
   onBuyAmountChange?: (v: number) => void;
   colKey: PulseColumnKey;
+  /** Phones show one list at a time (the tabs pick it); wide screens show all three. */
+  active: boolean;
   /** KOL buys by mint; absent when this column's KOL bubbles are off. */
   kolBuys?: Record<string, KolBuy[]>;
   /** Scrolled near the bottom: load older rows (infinite list). */
@@ -239,7 +221,7 @@ interface TokenColumnProps {
   loadingMore?: boolean;
 }
 
-function TokenColumn({ title, subtitle, tokens, emptyMessage, showProgress, isDark, buyAmount, onBuyAmountChange, colKey, kolBuys, onEndReached, loadingMore }: TokenColumnProps) {
+function TokenColumn({ title, tokens, emptyMessage, showProgress, isDark, buyAmount, onBuyAmountChange, colKey, active, kolBuys, onEndReached, loadingMore }: TokenColumnProps) {
   const setHovered = usePulsePauseStore((s) => s.setHovered);
   const paused = useColumnPaused(colKey);
 
@@ -258,59 +240,19 @@ function TokenColumn({ title, subtitle, tokens, emptyMessage, showProgress, isDa
 
   return (
     <PulseColumnContext.Provider value={colKey}>
-    <div className={`flex flex-col h-[300px] md:h-full rounded-2xl border overflow-hidden ${
-      isDark ? 'border-white/10 bg-white/[0.04]' : 'border-black/10 bg-white'
-    }`}>
-      {/* Column Header */}
-      <div className={cn(
-        "flex items-center gap-3 px-4 py-3 border-b",
-        isDark ? 'border-white/10' : 'border-black/10'
-      )}>
-        <div className="flex-1 min-w-0">
-          <div className="flex items-center gap-2">
-            <h3 className={`text-sm font-medium ${isDark ? 'text-white' : 'text-black'}`}>{title}</h3>
-            {/* A frozen list should never look like a dead feed. */}
-            {paused && (
-              <span className="flex items-center gap-1 text-[10px] text-[#D4785A]" title="Updates resume when you move away">
-                <Pause className="h-2.5 w-2.5 fill-current" />
-                paused
-              </span>
-            )}
-          </div>
-        </div>
-
-        {/* Instant-buy amount for THIS column. Per column on purpose: what you throw
-            at a 30-second-old launch isn't what you put into something migrated. */}
-        {/* Square, #111, orange accent, the pulse page's own conventions. */}
-        <label
-          className={cn(
-            "flex items-center gap-1.5 flex-shrink-0 rounded-lg border px-2 py-1 transition-colors focus-within:border-[#D4785A]/50",
-            isDark ? "bg-white/5 border-white/10" : "bg-black/5 border-gray-200"
-          )}
-          title={`SOL spent per instant buy in ${title}`}
-        >
-          <Zap className="h-3 w-3 text-[#D4785A] flex-shrink-0" />
-          <input
-            type="number"
-            inputMode="decimal"
-            min={0}
-            step={0.01}
-            value={buyAmount ?? ""}
-            onChange={(e) => onBuyAmountChange?.(e.target.value === "" ? 0 : Number(e.target.value))}
-            aria-label={`Instant buy amount for ${title}`}
-            className={cn(
-              "w-12 bg-transparent text-xs font-mono outline-none border-0 p-0",
-              isDark ? "text-white" : "text-gray-900"
-            )}
-          />
-          <span className={`text-[10px] ${isDark ? 'text-white/40' : 'text-gray-500'}`}>SOL</span>
-        </label>
+    <div className={`${active ? "flex" : "hidden"} md:flex flex-col min-h-0 h-full`}>
+      {/* Wide screens: the column's own title and amount. Phones use the tabs row. */}
+      <div className="hidden md:flex items-center gap-3 px-2 pb-2">
+        <h3 className={`flex-1 min-w-0 text-[17px] font-semibold ${isDark ? "text-white" : "text-black"}`}>
+          {title}
+          {paused && <Pause className="ml-2 inline h-3 w-3 fill-[#D4785A] text-[#D4785A] align-baseline" aria-label="Paused" />}
+        </h3>
+        <AmountChip value={buyAmount} onChange={onBuyAmountChange} label={title} isDark={isDark} />
       </div>
 
-      {/* Token List. Hovering here freezes THIS column only, the other two keep
-          streaming. See pulsePauseStore. */}
+      {/* Hovering here freezes THIS column only, the other two keep streaming. */}
       <div
-        className="flex-1 overflow-y-auto p-2 space-y-1"
+        className="flex-1 min-h-0 overflow-y-auto overscroll-contain no-scrollbar -mx-2 md:mx-0"
         // A real mouse only: a tap on a phone fires mouseenter with no leave, which
         // left the column paused, and its numbers stale, until you tapped elsewhere.
         onPointerEnter={(e) => { if (e.pointerType === "mouse") setHovered(colKey); }}
@@ -321,10 +263,7 @@ function TokenColumn({ title, subtitle, tokens, emptyMessage, showProgress, isDa
         } : undefined}
       >
         {shown.length === 0 ? (
-          <div className={`flex flex-col items-center justify-center h-32 ${isDark ? 'text-white/40' : 'text-gray-400'}`}>
-            <Activity className="h-8 w-8 mb-2 opacity-40" />
-            <span className="text-xs">{emptyMessage}</span>
-          </div>
+          <div className={`flex items-center justify-center h-32 text-[13px] ${isDark ? "text-white/40" : "text-black/40"}`}>{emptyMessage}</div>
         ) : (
           shown.map((token) => (
             <TokenRow
@@ -373,6 +312,13 @@ export default function PulsePage() {
   const [sourceFilter, setSourceFilter] = useState<"all" | "polyx">("all");
   const { amounts: buyAmounts, set: setBuyAmount } = useInstantBuyAmounts();
   useEffect(() => { setFilters(loadFilters()); }, []);
+  // Phones show one list at a time; the last one picked comes back.
+  const [tab, setTab] = useState<PulseColumnKey>("new");
+  useEffect(() => {
+    const t = localStorage.getItem(TAB_KEY);
+    if (t === "new" || t === "final" || t === "migrated") setTab(t);
+  }, []);
+  const pickTab = (t: PulseColumnKey) => { setTab(t); localStorage.setItem(TAB_KEY, t); };
 
   // ---- New Pairs, infinite ----
   // The socket only carries the newest ~60-80 coins. Scrolling to the bottom pages
@@ -581,118 +527,89 @@ export default function PulsePage() {
   const totalTokens = shownNew.length + shownFinal.length + shownMigrated.length;
 
   return (
-    <div className="h-full flex flex-col gap-4">
-      {/* Header */}
-      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3 flex-shrink-0 px-1 pt-1">
-        <div className="flex items-center gap-3">
-          <div>
-            <h1 className={`text-[32px] font-bold leading-tight tracking-tight ${isDark ? 'text-white' : 'text-gray-900'}`}>Pulse</h1>
-          </div>
-        </div>
-
+    <div className="h-full flex flex-col">
+      {/* Title, then the controls as round glass buttons */}
+      <div className="flex items-center justify-between gap-3 shrink-0 px-1 pt-1">
+        <h1 className={`text-[32px] font-bold leading-tight tracking-tight ${isDark ? "text-white" : "text-gray-900"}`}>Pulse</h1>
         <div className="flex items-center gap-2">
-        {/* Source: all pump.fun coins vs Polyx launches only */}
-        <div className={`flex items-center p-0.5 rounded-xl border ${
-          isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
-        }`}>
-          {(["all", "polyx"] as const).map((s) => (
-            <button
-              key={s}
-              onClick={() => setSourceFilter(s)}
-              className={`px-2.5 py-1.5 rounded-[10px] text-xs font-medium transition-colors ${
-                sourceFilter === s
-                  ? 'bg-[#D4785A] text-white'
-                  : isDark ? 'text-white/50 hover:text-white/80' : 'text-black/50 hover:text-black/80'
-              }`}
-            >
-              {s === "all" ? "All" : "Polyx"}
-            </button>
-          ))}
-        </div>
-
-        {/* Wallet tracking */}
-        <WalletTracker isDark={isDark} />
-
-        {/* Filters */}
-        <button
-          onClick={() => setIsFiltersOpen(true)}
-          className={`flex items-center gap-2 rounded-xl border px-2 md:px-3 py-2 text-sm transition-colors ${
-            isDark
-              ? 'bg-white/5 border-white/10 text-white/50 hover:bg-white/10'
-              : 'bg-black/5 border-black/10 text-gray-500 hover:bg-black/10'
-          }`}
-        >
-          <SlidersHorizontal className="h-4 w-4" />
-          <span className="hidden md:inline">Filters</span>
-          {filterCount > 0 && (
-            <span className="px-1.5 rounded-full text-[10px] font-mono bg-[#D4785A] text-white">{filterCount}</span>
-          )}
-        </button>
-
-        {/* Search Button - icon only on mobile */}
-        <button
-          onClick={openSearch}
-          className={`flex items-center gap-2 rounded-xl border px-2 md:px-3 py-2 text-sm transition-colors ${
-            isDark
-              ? 'bg-white/5 border-white/10 text-white/50 hover:bg-white/10'
-              : 'bg-black/5 border-black/10 text-gray-500 hover:bg-black/10'
-          }`}
-        >
-          <Search className="h-4 w-4" />
-          <span className="hidden md:inline">Search by name, ticker, or CA...</span>
-          <kbd className={`hidden [@media(hover:hover)_and_(pointer:fine)]:inline ml-2 px-1.5 py-0.5 rounded text-xs ${isDark ? 'bg-white/10 text-white/40' : 'bg-black/10 text-gray-400'}`}>Esc</kbd>
-        </button>
+          {/* Source: all pump.fun coins, or only coins launched through Polyx */}
+          <div className={`flex items-center p-1 rounded-full ${isDark ? "bg-white/[0.07]" : "bg-black/[0.05]"}`}>
+            {(["all", "polyx"] as const).map((src) => (
+              <button
+                key={src}
+                onClick={() => setSourceFilter(src)}
+                className={`h-8 px-3 rounded-full text-[13px] font-semibold transition-colors ${
+                  sourceFilter === src ? "bg-[#D4785A] text-white" : isDark ? "text-white/50" : "text-black/50"
+                }`}
+              >
+                {src === "all" ? "All" : "Polyx"}
+              </button>
+            ))}
+          </div>
+          <WalletTracker isDark={isDark} />
+          <button onClick={() => setIsFiltersOpen(true)} aria-label="Filters" className={`press relative flex h-10 w-10 items-center justify-center rounded-full ${isDark ? "bg-white/[0.07] text-white" : "bg-black/[0.05] text-black"}`}>
+            <SlidersHorizontal className="h-[18px] w-[18px]" />
+            {filterCount > 0 && (
+              <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D4785A] text-white text-[10px] font-semibold tabular-nums flex items-center justify-center">{filterCount}</span>
+            )}
+          </button>
+          <button onClick={openSearch} aria-label="Search" className={`press flex h-10 w-10 items-center justify-center rounded-full ${isDark ? "bg-white/[0.07] text-white" : "bg-black/[0.05] text-black"}`}>
+            <Search className="h-[18px] w-[18px]" />
+          </button>
         </div>
       </div>
 
-      {/* Error */}
       {error && (
-        <div className="rounded-xl bg-down/10 border border-down/20 p-3 text-sm text-down flex-shrink-0">
-          {error}
-        </div>
+        <div className="mt-3 rounded-2xl bg-down/10 px-4 py-3 text-sm text-down shrink-0">{error}</div>
       )}
 
-      {/* Three Column Layout - stacks on mobile */}
-      <div className="flex-1 grid grid-cols-1 md:grid-cols-3 gap-3 md:gap-4 min-h-0 md:overflow-visible">
-        {/* Column 1: New Pairs */}
+      {/* Phones: one list at a time, picked here; its instant-buy amount beside it */}
+      <div className="md:hidden mt-4 flex items-center gap-3 shrink-0">
+        <UnderlineTabs items={PULSE_TABS} value={tab} onChange={pickTab} isDark={isDark} className="flex-1 min-w-0" />
+        <AmountChip
+          value={buyAmounts[tab]}
+          onChange={(v) => setBuyAmount(tab, v)}
+          label={PULSE_TABS.find((t) => t.id === tab)?.label || ""}
+          isDark={isDark}
+        />
+      </div>
+
+      {/* Wide screens: three columns side by side, no frames */}
+      <div className="mt-3 md:mt-6 flex-1 grid grid-cols-1 md:grid-cols-3 gap-6 min-h-0">
         <TokenColumn
-          title="New Pairs"
-          subtitle="Just launched on pump.fun"
+          title="New"
           tokens={shownNew}
-          emptyMessage="Waiting for new tokens..."
+          emptyMessage="Waiting for new coins"
           isDark={isDark}
           buyAmount={buyAmounts.new}
           onBuyAmountChange={(v) => setBuyAmount("new", v)}
           colKey="new"
+          active={tab === "new"}
           kolBuys={filters.new.kols ? kolBuys : undefined}
           onEndReached={loadOlderNew}
           loadingMore={loadingOlder}
         />
-
-        {/* Column 2: Final Stretch */}
         <TokenColumn
-          title="Final Stretch"
-          subtitle="Near bonding curve completion"
+          title="Final stretch"
           tokens={shownFinal}
-          emptyMessage="No tokens graduating..."
+          emptyMessage="Nothing close to graduating"
           showProgress
           isDark={isDark}
           buyAmount={buyAmounts.final}
           onBuyAmountChange={(v) => setBuyAmount("final", v)}
           colKey="final"
+          active={tab === "final"}
           kolBuys={filters.final.kols ? kolBuys : undefined}
         />
-
-        {/* Column 3: Migrated */}
         <TokenColumn
           title="Migrated"
-          subtitle="Graduated to Raydium/PumpSwap"
           tokens={shownMigrated}
-          emptyMessage="No migrated tokens yet..."
+          emptyMessage="No migrated coins yet"
           isDark={isDark}
           buyAmount={buyAmounts.migrated}
           onBuyAmountChange={(v) => setBuyAmount("migrated", v)}
           colKey="migrated"
+          active={tab === "migrated"}
           kolBuys={filters.migrated.kols ? kolBuys : undefined}
         />
       </div>
@@ -717,11 +634,11 @@ export default function PulsePage() {
           />
 
           {/* Modal */}
-          <div className={`relative w-full max-w-2xl mx-4 rounded-2xl overflow-hidden border shadow-2xl ${
-            isDark ? 'bg-[#111] border-white/10' : 'bg-white border-gray-200'
+          <div className={`relative w-full max-w-2xl mx-4 rounded-3xl overflow-hidden shadow-2xl ${
+            isDark ? 'bg-[#111]' : 'bg-white'
           }`}>
             {/* Search Header */}
-            <div className={`flex items-center gap-3 p-4 border-b ${isDark ? 'border-white/10' : 'border-gray-200'}`}>
+            <div className="flex items-center gap-3 p-4">
               <Search className={`h-5 w-5 ${isDark ? 'text-white/40' : 'text-gray-400'}`} />
               <input
                 ref={searchInputRef}
@@ -760,7 +677,7 @@ export default function PulsePage() {
                   {searchHistory.length > 0 ? (
                     <>
                       <div className="px-4 py-2 flex items-center justify-between">
-                        <span className={`text-xs uppercase tracking-wide ${isDark ? 'text-white/40' : 'text-gray-500'}`}>History</span>
+                        <span className={`text-[13px] font-semibold ${isDark ? 'text-white/40' : 'text-gray-500'}`}>History</span>
                         <button
                           onClick={clearHistory}
                           className={`text-xs transition-colors ${isDark ? 'text-white/40 hover:text-white/60' : 'text-gray-400 hover:text-gray-600'}`}
@@ -810,7 +727,6 @@ export default function PulsePage() {
                   ) : (
                     <div className={`flex flex-col items-center justify-center py-12 ${isDark ? 'text-white/40' : 'text-gray-400'}`}>
                       <Search className="h-10 w-10 mb-3 opacity-40" />
-                      <span className="text-sm">Search by name, ticker, or paste a contract address</span>
                     </div>
                   )}
                 </div>
@@ -819,7 +735,7 @@ export default function PulsePage() {
               {/* Show search results */}
               {searchValue.trim() && filteredTokens.length > 0 && (
                 <div className="py-2">
-                  <div className={`px-4 py-2 text-xs uppercase tracking-wide ${isDark ? 'text-white/40' : 'text-gray-500'}`}>
+                  <div className={`px-4 py-2 text-[13px] font-semibold ${isDark ? 'text-white/40' : 'text-gray-500'}`}>
                     Results
                   </div>
                   {filteredTokens.map((token) => (
@@ -879,7 +795,7 @@ export default function PulsePage() {
                       {/* Token found from API */}
                       {!isSearchingCA && caSearchResult && (
                         <>
-                          <div className={`px-4 py-2 text-xs uppercase tracking-wide ${isDark ? 'text-white/40' : 'text-gray-500'}`}>
+                          <div className={`px-4 py-2 text-[13px] font-semibold ${isDark ? 'text-white/40' : 'text-gray-500'}`}>
                             Found Token
                           </div>
                           <button

@@ -76,17 +76,12 @@ export function WalletTracker({ isDark }: { isDark: boolean }) {
     <>
       <button
         onClick={openModal}
-        className={`relative flex items-center gap-2 rounded-xl border px-2 md:px-3 py-2 text-sm transition-colors ${
-          isDark
-            ? 'bg-white/5 border-white/10 text-white/50 hover:bg-white/10'
-            : 'bg-black/5 border-black/10 text-gray-500 hover:bg-black/10'
-        }`}
-        title="Track wallets"
+        className={`press relative flex h-10 w-10 items-center justify-center rounded-full ${isDark ? "bg-white/[0.07] text-white" : "bg-black/[0.05] text-black"}`}
+        aria-label="Track wallets"
       >
-        <Bell className="h-4 w-4" />
-        <span className="hidden md:inline">Track</span>
+        <Bell className="h-[18px] w-[18px]" />
         {getTrackedWallets().length > 0 && (
-          <span className="px-1.5 rounded-full text-[10px] font-mono bg-[#D4785A] text-white">
+          <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D4785A] text-white text-[10px] font-semibold tabular-nums flex items-center justify-center">
             {getTrackedWallets().length}
           </span>
         )}
