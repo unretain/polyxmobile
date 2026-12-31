@@ -887,7 +887,7 @@ export default function TokenClient() {
   const [tweetAbout, setTweetAbout] = useState<{ address: string; about: string | null } | null>(null);
   const hasDescription = !!token?.description?.trim();
   useEffect(() => {
-    if (major || !token || hasDescription || tweetAbout?.address === address) return;
+    if (!token || hasDescription || tweetAbout?.address === address) return;
     let off = false;
     fetch(`/api/coin-about/${address}`)
       .then((r) => (r.ok ? r.json() : null))
@@ -896,7 +896,7 @@ export default function TokenClient() {
       })
       .catch(() => {});
     return () => { off = true; };
-  }, [major, address, !!token, hasDescription, tweetAbout?.address]);
+  }, [address, !!token, hasDescription, tweetAbout?.address]);
 
   // The chart's supply, once per coin, from the same numbers as the market cap above
   // it, so the line ends on the figure in the header. Within 2% of 1B is a pump.fun
@@ -1346,7 +1346,7 @@ export default function TokenClient() {
     ]),
   ] as { label: string; value: string; rows?: readonly (readonly [string, number])[] | null }[]).filter((s) => s.value !== "–");
   const [aboutOpen, setAboutOpen] = useState(false);
-  const description = token?.description?.trim() || (!major && tweetAbout?.address === address ? tweetAbout.about || "" : "");
+  const description = token?.description?.trim() || (tweetAbout?.address === address ? tweetAbout.about || "" : "");
   const extra = extraSocials?.address === address ? extraSocials : null;
   const xUrl = token?.twitter || extra?.twitter;
   const webUrl = token?.website || extra?.website;
