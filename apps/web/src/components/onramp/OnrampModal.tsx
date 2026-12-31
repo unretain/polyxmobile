@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { X, CreditCard, Loader2, CheckCircle2, Delete } from "lucide-react";
+import { CreditCard, Loader2, CheckCircle2, Delete, ChevronDown, ChevronRight, QrCode, Copy, Check } from "lucide-react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
 import type { OnrampQuote } from "@/app/actions/createOnrampOrder";
@@ -28,12 +28,12 @@ const CrossmintCheckout = dynamic(() => import("./CrossmintCheckoutWrapper"), {
   ),
 });
 
-const PRESETS = ["50", "100", "250", "500"];
+const PRESETS = ["50", "100", "500", "1000"];
 const MAX_USD = 5000;
 // Jupiter only pays the network fee for a wallet with no SOL on swaps of about $10+.
 const MIN_USD = 10;
 
-type Step = "form" | "checkout" | "converting" | "success";
+type Step = "form" | "checkout" | "converting" | "success" | "crypto";
 
 interface OnrampModalProps {
   isOpen: boolean;
@@ -73,6 +73,7 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
   const [sheetOpen, setSheetOpen] = useState(false);
   const [convertMsg, setConvertMsg] = useState("");
   const [result, setResult] = useState<{ text: string; url: string | null } | null>(null);
+  const [addrCopied, setAddrCopied] = useState(false);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const usdcBefore = useRef<bigint>(BigInt(0));
   const converting = useRef(false);
@@ -345,28 +346,57 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
           )}
         >
           <span aria-hidden className={`absolute left-1/2 top-2 -translate-x-1/2 h-1 w-10 rounded-full ${isDark ? "bg-white/20" : "bg-black/15"}`} />
-          <div className="flex items-center gap-2">
-            <h2 className={`text-lg font-semibold ${strong}`}>Buy {outLabel}</h2>
-            {STAGING && (
-              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium text-white bg-[#D4785A]">
-                Test mode
-              </span>
+          <div className="w-9">
+            {step !== "converting" && (
+              <button
+                onClick={() => (step === "crypto" ? setStep("form") : handleClose())}
+                aria-label={step === "crypto" ? "Back" : "Close"}
+                className={`p-1.5 -ml-1.5 rounded-full transition-colors ${
+                  isDark ? "hover:bg-white/10 text-white/70" : "hover:bg-black/10 text-gray-600"
+                }`}
+              >
+                <ChevronDown className={`h-5 w-5 ${step === "crypto" ? "rotate-90" : ""}`} />
+              </button>
             )}
           </div>
-          {step !== "converting" && (
-            <button
-              onClick={handleClose}
-              className={`p-1.5 rounded-full transition-colors ${
-                isDark ? "hover:bg-white/10 text-white/60" : "hover:bg-black/10 text-gray-500"
-              }`}
-            >
-              <X className="h-5 w-5" />
-            </button>
-          )}
+          <div className="flex flex-col items-center gap-1.5">
+            <h2 className={`text-sm font-semibold ${strong}`}>{step === "crypto" ? "Deposit crypto" : targetMint ? `Buy ${outLabel}` : "Deposit with"}</h2>
+            {step === "form" && (
+              <span className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold ${isDark ? "bg-white/[0.08] text-white" : "bg-black/[0.06] text-black"}`}>
+                {applePay ? (
+                  <svg viewBox="0 0 24 24" className="h-3.5 w-3.5" fill="currentColor" aria-hidden>
+                    <path d="M16.37 12.62c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.47.83-.72 0-1.82-.81-3-.79-1.54.02-2.97.9-3.76 2.28-1.6 2.78-.41 6.9 1.15 9.16.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.23-.02 2.01-1.12 2.76-2.23.87-1.28 1.23-2.52 1.25-2.58-.03-.01-2.4-.92-2.42-3.65zM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.02.61-2.67 1.37-.58.67-1.1 1.76-.96 2.8 1.02.08 2.06-.52 2.69-1.28z" />
+                  </svg>
+                ) : <CreditCard className="h-3.5 w-3.5" />}
+                {applePay ? "Apple Pay" : "Card"}
+              </span>
+            )}
+            {STAGING && (
+              <span className="px-1.5 py-0.5 rounded-full text-[10px] font-medium text-white bg-[#D4785A]">Test mode</span>
+            )}
+          </div>
+          <div className="w-9" />
         </div>
 
         <div className="p-4">
-          {step === "success" ? (
+          {step === "crypto" ? (
+            <div className="py-6 space-y-4">
+              <div className={`p-4 rounded-2xl text-center ${isDark ? "bg-white/[0.04]" : "bg-black/[0.03]"}`}>
+                <code className={`text-sm font-mono break-all ${strong}`}>{wallet?.publicKey}</code>
+              </div>
+              <button
+                onClick={async () => {
+                  if (!wallet?.publicKey) return;
+                  try { await navigator.clipboard.writeText(wallet.publicKey); setAddrCopied(true); setTimeout(() => setAddrCopied(false), 1500); } catch {}
+                }}
+                className={`w-full py-4 rounded-full text-[15px] font-semibold flex items-center justify-center gap-2 transition-transform active:scale-[0.98] ${
+                  addrCopied ? "bg-up/15 text-up" : isDark ? "bg-[#F2F0EB] text-black" : "bg-black text-white"
+                }`}
+              >
+                {addrCopied ? <><Check className="h-4 w-4" />Copied</> : <><Copy className="h-4 w-4" />Copy address</>}
+              </button>
+            </div>
+          ) : step === "success" ? (
             <div className="py-8 text-center space-y-4">
               <CheckCircle2 className="h-14 w-14 mx-auto text-up" />
               <div>
@@ -450,29 +480,13 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
             </div>
           ) : (
             <div className="flex flex-col">
-              {!targetMint && (
-                <div className={cn("self-center flex p-1 rounded-full", isDark ? "bg-white/[0.06]" : "bg-black/[0.05]")}>
-                  {(["SOL", "USDC"] as const).map((a) => (
-                    <button
-                      key={a}
-                      onClick={() => setAsset(a)}
-                      className={cn(
-                        "px-5 py-1.5 rounded-full text-sm font-semibold transition-colors",
-                        asset === a ? "bg-[#D4785A] text-white" : isDark ? "text-white/60" : "text-black/60"
-                      )}
-                    >
-                      {a}
-                    </button>
-                  ))}
-                </div>
-              )}
               {/* The amount, big and centred; typed on the pad below. */}
-              <div className="pt-2 pb-1 text-center">
+              <div className="pt-10 pb-8 text-center">
                 <div
                   key={shake}
                   className={`${shake ? "amount-shake" : ""} ${amount.length > 4 ? "text-[48px]" : "text-[60px]"} leading-none font-semibold tracking-tight tabular-nums transition-[font-size] duration-200 ${strong}`}
                 >
-                  <span className={muted}>$</span>
+                  <span className={Number(amount) > 0 ? muted : isDark ? "text-white/25" : "text-black/25"}>$</span>
                   {Number(amount).toLocaleString("en-US").split("").map((c, i) => (
                     <span key={`${i}-${c}`} className="digit-in">{c}</span>
                   ))}
@@ -485,13 +499,13 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
                     key={p}
                     onClick={() => setAmount(p)}
                     className={cn(
-                      "py-2 rounded-full text-sm font-semibold transition-colors",
+                      "py-2.5 rounded-xl text-sm font-semibold transition-colors",
                       amount === p
-                        ? "bg-[#D4785A] text-white"
-                        : isDark ? "bg-white/[0.06] text-white/80 hover:bg-white/10" : "bg-black/[0.05] text-black/70 hover:bg-black/10"
+                        ? "bg-[#D4785A]/15 text-[#D4785A] ring-1 ring-[#D4785A]/40"
+                        : isDark ? "bg-white/[0.06] text-white/85 hover:bg-white/10" : "bg-black/[0.05] text-black/75 hover:bg-black/10"
                     )}
                   >
-                    ${p}
+                    ${Number(p).toLocaleString("en-US")}
                   </button>
                 ))}
               </div>
@@ -514,6 +528,26 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
                 )}
               </div>
 
+              {!targetMint && (
+                <div className="mt-2 flex items-center justify-between px-1">
+                  <span className={`text-xs ${muted}`}>Lands as</span>
+                  <div className={cn("flex p-0.5 rounded-full", isDark ? "bg-white/[0.06]" : "bg-black/[0.05]")}>
+                    {(["SOL", "USDC"] as const).map((a) => (
+                      <button
+                        key={a}
+                        onClick={() => setAsset(a)}
+                        className={cn(
+                          "px-3 py-1 rounded-full text-xs font-semibold transition-colors",
+                          asset === a ? "bg-[#D4785A] text-white" : isDark ? "text-white/55" : "text-black/55"
+                        )}
+                      >
+                        {a}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
               {/* The account's email is the receipt address; asked only when there isn't one. */}
               {!hadEmail && !isDemo && (
                 <div className="mt-3">
@@ -535,17 +569,34 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
                 {isCreating ? (
                   <><Loader2 className="h-4 w-4 animate-spin" />Starting checkout</>
                 ) : applePay ? (
-                  <>Buy with Apple Pay</>
+                  <>Continue with Apple Pay</>
                 ) : (
-                  <>Continue ${Number(amount).toLocaleString("en-US")}</>
+                  <>Continue</>
                 )}
               </button>
               {!isDemo && (
-                <p className={`mt-3 text-center text-[11px] ${isDark ? "text-white/35" : "text-black/40"}`}>
-                  By continuing you agree to Crossmint's{" "}
-                  <a href="https://www.crossmint.com/legal/terms-of-service" target="_blank" rel="noopener noreferrer" className="underline">Terms</a> and{" "}
-                  <a href="https://www.crossmint.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer" className="underline">Privacy Policy</a>
+                <p className={`mt-2.5 text-center text-[11px] ${isDark ? "text-white/35" : "text-black/40"}`}>
+                  Processed by Crossmint ·{" "}
+                  <a href="https://www.crossmint.com/legal/terms-of-service" target="_blank" rel="noopener noreferrer" className="underline">Terms</a> ·{" "}
+                  <a href="https://www.crossmint.com/legal/privacy-policy" target="_blank" rel="noopener noreferrer" className="underline">Privacy</a>
                 </p>
+              )}
+              {!targetMint && (
+                <>
+                  <div className={`my-3 flex items-center gap-3 text-[11px] ${isDark ? "text-white/30" : "text-black/30"}`}>
+                    <span className={`h-px flex-1 ${isDark ? "bg-white/10" : "bg-black/10"}`} />or<span className={`h-px flex-1 ${isDark ? "bg-white/10" : "bg-black/10"}`} />
+                  </div>
+                  <button
+                    onClick={() => setStep("crypto")}
+                    className={`press w-full flex items-center gap-3 px-3 py-3 rounded-2xl text-left ${isDark ? "bg-white/[0.05] hover:bg-white/[0.08]" : "bg-black/[0.04] hover:bg-black/[0.06]"}`}
+                  >
+                    <span className={`h-9 w-9 rounded-xl flex items-center justify-center ${isDark ? "bg-white/[0.08] text-white/80" : "bg-black/[0.06] text-black/70"}`}>
+                      <QrCode className="h-4 w-4" />
+                    </span>
+                    <span className={`flex-1 text-sm font-semibold ${strong}`}>Deposit another way</span>
+                    <ChevronRight className={`h-4 w-4 ${isDark ? "text-white/30" : "text-black/30"}`} />
+                  </button>
+                </>
               )}
             </div>
           )}
