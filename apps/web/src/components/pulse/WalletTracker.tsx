@@ -1,7 +1,8 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { X, Bell, Trash2, Plus, ImagePlus } from "lucide-react";
+import { Bell, Trash2, Plus, ImagePlus } from "lucide-react";
+import { Sheet } from "@/components/ui/Sheet";
 import { cn } from "@/lib/utils";
 import { shortenAddress } from "@/lib/wallet";
 import {
@@ -91,23 +92,9 @@ export function WalletTracker({ isDark }: { isDark: boolean }) {
         )}
       </button>
 
-      {open && (
-        <div className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center sm:p-4">
-          <div className={`absolute inset-0 backdrop-blur-sm ${isDark ? "bg-black/60" : "bg-black/40"}`} onClick={() => setOpen(false)} />
-          <div className={cn(
-            "relative w-full sm:max-w-md max-h-[85dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border shadow-2xl p-4",
-            isDark ? "bg-[#111] border-white/10" : "bg-white border-gray-200"
-          )}>
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <Bell className="h-5 w-5 text-[#D4785A]" />
-                <h2 className={`text-lg font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>Track wallets</h2>
-              </div>
-              <button onClick={() => setOpen(false)} className={`p-1.5 rounded-full ${isDark ? "hover:bg-white/10 text-white/60" : "hover:bg-black/10 text-gray-500"}`}>
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-
+      {/* The shared sheet: rolls up, rolls back down, drag the header to close. */}
+      <Sheet open={open} onClose={() => { setOpen(false); setPicking(null); }} title="Track wallets" className="pb-6">
+          <div>
 
             <div className="flex gap-2 mb-2">
               <input value={address} onChange={(e) => setAddress(e.target.value)} placeholder="Wallet address" className={cn(input, "flex-[2] font-mono")} />
@@ -166,8 +153,7 @@ export function WalletTracker({ isDark }: { isDark: boolean }) {
             </div>
             <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { pickPhoto(e.target.files?.[0]); e.target.value = ""; }} />
           </div>
-        </div>
-      )}
+      </Sheet>
     </>
   );
 }

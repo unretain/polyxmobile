@@ -11,6 +11,7 @@ import { useWatchlistStore } from "@/stores/watchlistStore";
 import { MAJORS, type MajorQuote } from "@/lib/majors";
 import { imgSrc } from "@/lib/imgSrc";
 import { haptic } from "@/lib/feel";
+import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { getRecentCoins, type RecentCoin, type RecentSource } from "@/lib/recentCoins";
 import { passesQualityBar } from "@/components/trending/TrendingList";
 import { isNsfw } from "@/lib/pulseFilters";
@@ -380,61 +381,12 @@ function SearchScreen() {
   const row = (c: Coin) => (
     <CoinRow key={c.mint} coin={c} isDark={isDark} starred={watchedSet.has(c.mint)} onOpen={() => open(c)} onStar={() => star(c)} />
   );
+  const hasWallet = useMobileWalletStore((s) => !!s.wallet);
   const heading = `text-sm font-semibold mb-1 ${isDark ? "text-white/80" : "text-black/75"}`;
 
   return (
     <div ref={rootRef} className="max-w-2xl mx-auto">
       <h1 className={`text-[32px] font-bold leading-tight tracking-tight ${isDark ? "text-white" : "text-gray-900"}`}>Search</h1>
-
-      <div
-        className={`mt-4 w-full h-12 flex items-center gap-2.5 pl-4 pr-1.5 rounded-full border ${
-          isDark
-            ? "bg-[#1a1a1a]/60 border-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_12px_40px_rgba(0,0,0,0.5)]"
-            : "bg-white/60 border-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_12px_40px_rgba(0,0,0,0.14)]"
-        }`}
-        style={{ backdropFilter: "blur(24px) saturate(70%) brightness(0.85)", WebkitBackdropFilter: "blur(24px) saturate(70%) brightness(0.85)" }}
-      >
-        <Search className={`h-[18px] w-[18px] shrink-0 ${isDark ? "text-white/50" : "text-black/45"}`} />
-        <input
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          onPaste={(e) => {
-            const text = e.clipboardData.getData("text").trim();
-            if (!isAddress(text)) return;
-            e.preventDefault();
-            setQuery(text);
-            openAddress(text);
-          }}
-          onKeyDown={(e) => {
-            if (e.key !== "Enter") return;
-            if (qAddr) openAddress(qAddr);
-            else if (shown[0]) open(shown[0]);
-          }}
-          type="text"
-          inputMode="search"
-          enterKeyHint="search"
-          autoComplete="off"
-          autoCorrect="off"
-          autoCapitalize="off"
-          spellCheck={false}
-          placeholder="Search coins"
-          aria-label="Search coins"
-          className={`flex-1 min-w-0 h-full bg-transparent outline-none text-[16px] ${
-            isDark ? "text-white placeholder:text-white/40" : "text-gray-900 placeholder:text-black/40"
-          }`}
-        />
-        {query && (
-          <button
-            onClick={() => setQuery("")}
-            aria-label="Clear"
-            className={`shrink-0 h-9 w-9 flex items-center justify-center rounded-full active:scale-90 transition-transform ${
-              isDark ? "text-white/60" : "text-black/50"
-            }`}
-          >
-            <X className="h-[18px] w-[18px]" />
-          </button>
-        )}
-      </div>
 
       <div className="mt-3 -mx-4 px-4 flex items-center gap-1 overflow-x-auto no-scrollbar">
         {CHIPS.map((c) => (
@@ -472,6 +424,63 @@ function SearchScreen() {
         )}
       </section>
 
+      {/* Room for the pinned search bar, on top of the shell's room for the tab bar. */}
+      <div aria-hidden className="h-16" />
+
+      <div
+        className="fixed inset-x-0 z-40 flex justify-center px-4 sm:px-5 pointer-events-none"
+        style={{ bottom: hasWallet ? "calc(var(--sab) + 88px)" : "calc(var(--sab) + 16px)" }}
+      >
+        <div
+          className={`pointer-events-auto w-full max-w-md h-12 flex items-center gap-2.5 pl-4 pr-1.5 rounded-full border ${
+            isDark
+              ? "bg-[#1a1a1a]/60 border-white/[0.12] shadow-[inset_0_1px_0_rgba(255,255,255,0.18),0_12px_40px_rgba(0,0,0,0.5)]"
+              : "bg-white/60 border-white/70 shadow-[inset_0_1px_0_rgba(255,255,255,0.9),0_12px_40px_rgba(0,0,0,0.14)]"
+          }`}
+          style={{ backdropFilter: "blur(24px) saturate(70%) brightness(0.85)", WebkitBackdropFilter: "blur(24px) saturate(70%) brightness(0.85)" }}
+        >
+          <Search className={`h-[18px] w-[18px] shrink-0 ${isDark ? "text-white/50" : "text-black/45"}`} />
+          <input
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+            onPaste={(e) => {
+              const text = e.clipboardData.getData("text").trim();
+              if (!isAddress(text)) return;
+              e.preventDefault();
+              setQuery(text);
+              openAddress(text);
+            }}
+            onKeyDown={(e) => {
+              if (e.key !== "Enter") return;
+              if (qAddr) openAddress(qAddr);
+              else if (shown[0]) open(shown[0]);
+            }}
+            type="text"
+            inputMode="search"
+            enterKeyHint="search"
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="off"
+            spellCheck={false}
+            placeholder="Search coins"
+            aria-label="Search coins"
+            className={`flex-1 min-w-0 h-full bg-transparent outline-none text-[16px] ${
+              isDark ? "text-white placeholder:text-white/40" : "text-gray-900 placeholder:text-black/40"
+            }`}
+          />
+          {query && (
+            <button
+              onClick={() => setQuery("")}
+              aria-label="Clear"
+              className={`shrink-0 h-9 w-9 flex items-center justify-center rounded-full active:scale-90 transition-transform ${
+                isDark ? "text-white/60" : "text-black/50"
+              }`}
+            >
+              <X className="h-[18px] w-[18px]" />
+            </button>
+          )}
+        </div>
+      </div>
     </div>
   );
 }
