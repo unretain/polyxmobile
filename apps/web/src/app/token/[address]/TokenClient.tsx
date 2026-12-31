@@ -1195,7 +1195,12 @@ export default function TokenClient() {
     outputImage: logo || undefined,
     currentPriceSol: major
       ? (solUsd > 0 && token?.price ? token.price / solUsd : 0)
-      : (pulseData?.marketCapSol && token?.marketCap && token?.price ? (token.price * pulseData.marketCapSol) / token.marketCap : 0),
+      : (pulseData?.marketCapSol && token?.marketCap && token?.price
+          ? (token.price * pulseData.marketCapSol) / token.marketCap
+          // Coins without a SOL market cap in their data (migrated, outside the feed):
+          // USD price over the SOL rate. Without this the widget valued holdings and
+          // PnL at 0.
+          : solUsd > 0 && token?.price ? token.price / solUsd : 0),
     // Stamped on each fill in the chart's y-axis unit (see chartSupply).
     currentMarketCapUsd: major ? (token?.price || 0) : (token?.marketCap || 0),
     isGraduated: major ? true : pulseData?.complete === true || pulseData?.destination === "pumpswap",

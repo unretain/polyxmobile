@@ -261,7 +261,7 @@ export function SwapWidget({
   const fmtUsdAmt = (v: number) => {
     const a = Math.abs(v);
     const n = a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1e3 ? `${(a / 1e3).toFixed(1)}K` : a >= 1 ? a.toFixed(2) : a.toFixed(a === 0 ? 0 : 3);
-    return `${n}`;
+    return "$" + n;
   };
   const statsRow = (() => {
     const st = tokenStats ?? { bought: 0, sold: 0, holding: 0, solSpent: 0, solReceived: 0, pnlSol: 0, pnlPercent: 0 };
