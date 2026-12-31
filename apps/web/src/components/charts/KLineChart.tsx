@@ -407,7 +407,7 @@ function buildStyles(isDark: boolean, chartType: ChartType, lastLine = true): De
           text: { color: "#0a0a0a", family: FONT },
         },
       },
-      tooltip: { showRule: "follow_cross", showType: "standard" },
+      tooltip: { showRule: "none" },
     },
     xAxis: {
       show: true,
