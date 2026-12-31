@@ -6,11 +6,11 @@ import { gzipped } from "@/lib/gzip";
 
 export const dynamic = "force-dynamic";
 
-// Candle size per range, sized so each range is 100-180 bars: enough to read as a
+// Candle size per range, sized so each range is 80-180 bars: enough to read as a
 // full chart, few enough that a candle is still a candle on a phone.
 const BIRDEYE_TF: Record<number, { type: string; span: number }> = {
   1: { type: "15m", span: 86_400 },
-  7: { type: "1H", span: 7 * 86_400 },
+  7: { type: "2H", span: 7 * 86_400 },
   30: { type: "4H", span: 30 * 86_400 },
   365: { type: "3D", span: 365 * 86_400 },
 };

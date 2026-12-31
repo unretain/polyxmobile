@@ -548,6 +548,9 @@ export function KLineChart({
   // Decimal places the chart rounds prices to; follows the series (see the data effect).
   const precisionRef = useRef(2);
   const tfRef = useRef(timeframe);
+  // How much time the loaded series covers: a range over two days labels its axis
+  // with dates even when its candles are intraday (a week of 2h bars).
+  const spanRef = useRef(0);
   useEffect(() => {
     tfRef.current = timeframe;
   }, [timeframe]);
@@ -566,6 +569,7 @@ export function KLineChart({
     }))
     .sort((a, b) => a.timestamp - b.timestamp);
   barsRef.current = bars;
+  spanRef.current = bars.length > 1 ? bars[bars.length - 1].timestamp - bars[0].timestamp : 0;
 
   // ---- init (once) --------------------------------------------------------
   // Unlike the old implementation, theme and timeframe changes never tear the
@@ -579,7 +583,9 @@ export function KLineChart({
       formatter: {
         formatDate: ({ timestamp, type }) =>
           // Crosshair wants full precision; the axis follows the timeframe.
-          fmtClock(timestamp, type === "xAxis" ? tfRef.current : "1s"),
+          type === "xAxis" && spanRef.current > 2 * 86_400_000
+            ? new Date(timestamp).toLocaleDateString([], { month: "short", day: "numeric" })
+            : fmtClock(timestamp, type === "xAxis" ? tfRef.current : "1s"),
         formatBigNumber: (value) => formatCompactUsd(Number(value)),
       },
       styles: buildStyles(isDark, chartType),

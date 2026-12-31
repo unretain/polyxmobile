@@ -2,13 +2,13 @@
  * Server-side Solana RPC pool: every configured provider stitched into one.
  *
  * Each free tier on its own refuses a burst: they limit requests per second
- * (Helius ~10, QuickNode ~15, Tatum ~3). The pool gives each endpoint a per-second
+ * (Alchemy 25+, Helius ~10, QuickNode ~15, Tatum ~3). The pool gives each endpoint a per-second
  * budget, spreads calls round-robin over the ones with budget left, and when one
  * answers 429 / 5xx / times out it sits out briefly (doubling, up to 30s) while
  * the call retries on another.
  *
  * Keys only come from env, never the client:
- *   HELIUS_API_KEY, QUICKNODE_RPC_URL, ONFINALITY_API_KEY, TATUM_API_KEY,
+ *   HELIUS_API_KEY, ALCHEMY_RPC_URL, QUICKNODE_RPC_URL, CHAINSTACK_RPC_URL, ONFINALITY_API_KEY, TATUM_API_KEY,
  *   SOLANA_RPC_POOL (extra comma-separated URLs), plus keyless publicnode.
  * publicnode keeps only ~2 days of history, so it's skipped for history methods.
  */
@@ -33,17 +33,20 @@ function build(): Endpoint[] {
   const e: Omit<Endpoint, "inFlight" | "coolUntil" | "strikes" | "stamps">[] = [];
   const env = process.env;
   if (env.HELIUS_API_KEY) e.push({ name: "helius", url: `https://mainnet.helius-rpc.com/?api-key=${env.HELIUS_API_KEY}`, headers: {}, max: 8, archive: true });
+  if (env.ALCHEMY_RPC_URL) e.push({ name: "alchemy", url: env.ALCHEMY_RPC_URL, headers: {}, max: 20, archive: true });
   if (env.QUICKNODE_RPC_URL) e.push({ name: "quicknode", url: env.QUICKNODE_RPC_URL, headers: {}, max: 10, archive: true });
   if (env.ONFINALITY_API_KEY) e.push({ name: "onfinality", url: `https://solana.api.onfinality.io/rpc?apikey=${env.ONFINALITY_API_KEY}`, headers: {}, max: 4, archive: true });
   if (env.TATUM_API_KEY) e.push({ name: "tatum", url: "https://solana-mainnet.gateway.tatum.io", headers: { "x-api-key": env.TATUM_API_KEY }, max: 2, archive: true });
   // The server's main RPC, unless it's the rate-limited default or an IP-whitelisted one.
   const main = env.SOLANA_RPC_URL || "";
-  if (main.startsWith("https://") && !/mainnet-beta\.solana\.com|corvus-labs|helius-rpc|quiknode|onfinality/.test(main) && !(main.includes("tatum") && env.TATUM_API_KEY)) {
+  if (main.startsWith("https://") && !/mainnet-beta\.solana\.com|corvus-labs|helius-rpc|quiknode|onfinality|alchemy|chainstack/.test(main) && !(main.includes("tatum") && env.TATUM_API_KEY)) {
     e.push({ name: "main", url: main, headers: env.SOLANA_RPC_KEY ? { "x-api-key": env.SOLANA_RPC_KEY } : {}, max: 4, archive: true });
   }
   for (const [i, u] of (env.SOLANA_RPC_POOL || "").split(",").map((s) => s.trim()).filter(Boolean).entries()) {
     e.push({ name: `extra${i}`, url: u, headers: {}, max: 6, archive: true });
   }
+  // Chainstack's free plan has no archive: live reads only.
+  if (env.CHAINSTACK_RPC_URL) e.push({ name: "chainstack", url: env.CHAINSTACK_RPC_URL, headers: {}, max: 15, archive: false });
   e.push({ name: "publicnode", url: "https://solana-rpc.publicnode.com", headers: {}, max: 5, archive: false });
   return e.map((x) => ({ ...x, inFlight: 0, coolUntil: 0, strikes: 0, stamps: [] }));
 }
