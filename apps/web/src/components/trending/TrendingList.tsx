@@ -60,6 +60,7 @@ const AGE_FILTERS: Array<{ id: AgeFilter; label: string; maxAgeMs: number }> = [
 ];
 
 const MIN_MCAP_USD = 10_000;
+const MIN_VOL_USD = 10_000;
 /** The fee bar is a RATIO: ≥0.5 SOL of global fees per $10K of market cap.
  *  A $34K coin needs ≥1.7 ◎, size has to be backed by proportional fee burn. */
 const MIN_FEES_SOL_PER_10K = 0.5;
@@ -80,6 +81,7 @@ function passesMcapFloor(t: PulseToken): boolean {
 function passesQualityBar(t: PulseToken): boolean {
   const mc = t.marketCap || 0;
   if (mc < MIN_MCAP_USD) return false;
+  if ((t.volume24h || 0) < MIN_VOL_USD) return false;
   // Fee bar only when the data actually carries fees (live gRPC feed).
   if (typeof t.feesPaidSol === "number" && t.feesPaidSol < MIN_FEES_SOL_PER_10K * (mc / 10_000)) {
     return false;
@@ -258,13 +260,11 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
     // the market-cap floor alone when too few coins clear it.
     // Coins that clear the quality bar first; then top up with the market-cap floor
     // alone so the list is never just a handful of rows.
+    // Strict: $10K market cap, $10K volume and 0.5 SOL of fees per $10K of cap. No
+    // top-up with coins that miss the bar; the fee check only skips coins whose data
+    // carries no fee figure at all.
     const byScore = (a: PulseToken, b: PulseToken) => trendingScore(b) - trendingScore(a);
-    const top = strict.sort(byScore);
-    if (top.length < MIN_ROWS) {
-      const have = new Set(top.map((t) => t.address));
-      top.push(...inWindow.filter((t) => !have.has(t.address) && passesMcapFloor(t)).sort(byScore).slice(0, MIN_ROWS - top.length));
-    }
-    return top.slice(0, limit);
+    return strict.sort(byScore).slice(0, limit);
   }, [newPairs, graduatingPairs, graduatedPairs, age, limit]);
 
   // The other tabs read the same live feed, just cut differently.
