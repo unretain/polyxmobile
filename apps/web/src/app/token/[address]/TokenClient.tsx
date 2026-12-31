@@ -52,12 +52,13 @@ function ChartLoadingSpinner() {
   );
 }
 import { type ChartType } from "@/stores/chartStore";
-import { CandlestickChart, LineChart, Check } from "lucide-react";
+import { CandlestickChart, LineChart, Check, Box } from "lucide-react";
 import { SwapWidget } from "@/components/trading";
 import { SwapPanel } from "@/components/trading/SwapPanel";
 import { HoldersPanel, BubblemapsFrame } from "@/components/token/HoldersPanel";
 import { TraderSheet } from "@/components/token/TraderSheet";
 import { useTrackedWallets } from "@/lib/useTracked";
+import { useKolInfo } from "@/lib/useKolInfo";
 import { Socket } from "socket.io-client";
 import { ensureRealtimeSocket } from "@/stores/pulseStore";
 import { imgSrc } from "@/lib/imgSrc";
@@ -172,7 +173,7 @@ function TradesTable({ trades, isLoading, symbol, isDark = true }: { trades: Tra
   if (isLoading) {
     return (
       <div className="flex items-center justify-center h-48">
-        <div className="h-6 w-6 animate-spin rounded-full border-2 border-[#D4785A] border-t-transparent" />
+        <div className="h-6 w-6 animate-spin rounded-full border-2 border-current border-t-transparent opacity-40" />
       </div>
     );
   }
@@ -186,60 +187,59 @@ function TradesTable({ trades, isLoading, symbol, isDark = true }: { trades: Tra
   }
 
   return (
-    <div className="overflow-x-auto">
-      <table className="w-full text-sm">
-        <thead>
-          <tr className={`border-b text-left ${isDark ? 'border-white/10 text-white/50' : 'border-black/10 text-black/50'}`}>
-            <th className="pb-2 pr-4 font-medium">Time</th>
-            <th className="pb-2 pr-4 font-medium">Type</th>
-            <th className="pb-2 pr-4 font-medium">Amount</th>
-            <th className="pb-2 pr-4 font-medium">Price</th>
-            <th className="pb-2 pr-4 font-medium">Value</th>
-            <th className="pb-2 font-medium">Wallet</th>
-          </tr>
-        </thead>
-        <tbody>
-          {trades.map((trade, i) => (
-            <tr key={trade.txHash + i} className={`border-b ${isDark ? 'border-white/5 hover:bg-white/5' : 'border-black/5 hover:bg-black/5'}`}>
-              <td className={`py-2 pr-4 text-xs ${isDark ? 'text-white/50' : 'text-black/50'}`}>
-                {new Date(trade.timestamp).toLocaleTimeString()}
-              </td>
-              <td className="py-2 pr-4">
-                <span className={cn(
-                  "px-2 py-0.5 text-xs font-medium",
-                  trade.type === "buy" ? "bg-up/20 text-up" : "bg-down/20 text-down"
-                )}>
-                  {trade.type.toUpperCase()}
-                </span>
-              </td>
-              <td className="py-2 pr-4 font-mono text-xs">
-                <span className={`font-medium ${isDark ? 'text-white' : 'text-gray-900'}`}>{formatTokenAmount(trade.tokenAmount || "0")}</span>
-                <span className={`ml-1 ${isDark ? 'text-white/50' : 'text-black/50'}`}>{trade.tokenSymbol || symbol}</span>
-              </td>
-              <td className={`py-2 pr-4 font-mono text-xs ${isDark ? 'text-white/50' : 'text-black/50'}`}>
-                ${trade.priceUsd?.toFixed(8) || "-"}
-              </td>
-              <td className="py-2 pr-4 font-mono text-xs">
-                <span className={`font-medium ${isDark ? 'text-white' : 'text-gray-900'}`}>${trade.totalValueUsd?.toFixed(2) || "0.00"}</span>
-                <span className={`ml-1 ${isDark ? 'text-white/50' : 'text-black/50'}`}>
-                  ({trade.otherAmount ? formatTokenAmount(trade.otherAmount) : "-"} {trade.otherSymbol || "SOL"})
-                </span>
-              </td>
-              <td className="py-2 pr-4">
-                <button
-                  type="button"
-                  onClick={() => trade.wallet && setOpenWallet(trade.wallet)}
-                  className="text-[#D4785A] hover:underline font-mono text-xs"
-                >
-                  {shortenAddress(trade.wallet, 4)}
-                </button>
-              </td>
-            </tr>
-          ))}
-        </tbody>
-      </table>
+    <div>
+      {trades.map((trade, i) => (
+        <TradeRow key={trade.txHash + i} trade={trade} symbol={symbol} isDark={isDark} onOpen={(w) => setOpenWallet(w)} />
+      ))}
       {openWallet && <TraderSheet wallet={openWallet} isDark={isDark} onClose={() => setOpenWallet(null)} />}
     </div>
+  );
+}
+
+function tradeAgo(ts: number): string {
+  const s = Math.max(0, Math.floor((Date.now() - ts) / 1000));
+  if (s < 60) return `${s}s`;
+  if (s < 3600) return `${Math.floor(s / 60)}m`;
+  if (s < 86400) return `${Math.floor(s / 3600)}h`;
+  return `${Math.floor(s / 86400)}d`;
+}
+
+/** One trade: who (KOL or tracked name, else the wallet), what they did, and for how much. */
+function TradeRow({ trade, symbol, isDark, onOpen }: { trade: Trade; symbol: string; isDark: boolean; onOpen: (wallet: string) => void }) {
+  const kol = useKolInfo(trade.wallet || "");
+  const tracked = useTrackedWallets().find((w) => w.address === trade.wallet);
+  const buy = trade.type === "buy";
+  const name = tracked?.label || kol?.name || shortenAddress(trade.wallet, 4);
+  const face = tracked?.image || kol?.avatar || null;
+  const muted = isDark ? "text-white/45" : "text-black/45";
+  const other = trade.otherAmount ? formatTokenAmount(trade.otherAmount) : null;
+  return (
+    <button
+      type="button"
+      onClick={() => trade.wallet && onOpen(trade.wallet)}
+      className={`press w-full flex items-center gap-3 px-1 py-2.5 rounded-xl text-left ${isDark ? "hover:bg-white/5" : "hover:bg-black/[0.04]"}`}
+    >
+      <div className={`relative h-9 w-9 shrink-0 overflow-hidden rounded-full flex items-center justify-center text-sm font-bold ${isDark ? "bg-white/10 text-white/50" : "bg-black/10 text-black/50"}`}>
+        {tracked?.emoji && !face ? tracked.emoji : name.charAt(0).toUpperCase()}
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {face && <img src={face} alt="" className="absolute inset-0 h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
+      </div>
+      <div className="flex-1 min-w-0">
+        <div className="text-sm font-semibold truncate">{name}</div>
+        <div className="text-xs">
+          <span className={`font-semibold ${buy ? "text-up" : "text-down"}`}>{buy ? "Bought" : "Sold"}</span>
+          <span className={muted}> · {tradeAgo(trade.timestamp)}</span>
+        </div>
+      </div>
+      <div className="shrink-0 text-right">
+        <div className={`text-sm font-semibold tabular-nums ${buy ? "text-up" : "text-down"}`}>
+          ${(trade.totalValueUsd || 0).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+        </div>
+        <div className={`text-xs tabular-nums ${muted}`}>
+          {formatTokenAmount(trade.tokenAmount || "0")} {trade.tokenSymbol || symbol}{other ? ` · ${other} ${trade.otherSymbol || "SOL"}` : ""}
+        </div>
+      </div>
+    </button>
   );
 }
 
@@ -369,6 +369,7 @@ export default function TokenClient() {
   // Wallet opened from a chart bubble (DB/DS dev trades, KOLs, tracked wallets).
   const [chartWallet, setChartWallet] = useState<string | null>(null);
   const [chartType, setChartType] = useState<ChartType>("candle");
+  const [styleMenu, setStyleMenu] = useState(false);
   // 2D (klinecharts) or 3D, remembered across coins and visits.
   const [view, setView] = useState<"2d" | "3d">("2d");
   useEffect(() => {
@@ -1289,7 +1290,11 @@ export default function TokenClient() {
         {/* Timeframes, and the one chart switch: candles or a line */}
         <div className="mt-2 flex items-center gap-1">
           {/* Too wide for a phone (nine sizes): the row scrolls sideways. */}
-          <div className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto sm:gap-1">
+          <div
+            className="no-scrollbar flex min-w-0 flex-1 items-center gap-0.5 overflow-x-auto pr-4 sm:gap-1"
+            // Chips fade out at the edge instead of being cut by the chart-style button.
+            style={{ maskImage: "linear-gradient(to right, #000 calc(100% - 28px), transparent)", WebkitMaskImage: "linear-gradient(to right, #000 calc(100% - 28px), transparent)" }}
+          >
             {timeframes.map((t) => (
               <button
                 key={t.value}
@@ -1304,28 +1309,51 @@ export default function TokenClient() {
               </button>
             ))}
           </div>
-          <div className={`flex shrink-0 rounded-lg p-0.5 ${isDark ? "bg-white/[0.06]" : "bg-black/[0.05]"}`}>
-            {(["2d", "3d"] as const).map((v) => (
-              <button
-                key={v}
-                onClick={() => pickView(v)}
-                className={`px-1.5 py-1 rounded-md text-[11px] font-semibold transition-colors ${
-                  view === v
-                    ? "bg-[#D4785A] text-white"
-                    : isDark ? "text-white/45 hover:text-white/80" : "text-black/45 hover:text-black/80"
-                }`}
-              >
-                {v.toUpperCase()}
-              </button>
-            ))}
+          {/* One chart-style button: candles, line or 3D, from a small menu. */}
+          <div className="relative shrink-0">
+            <button
+              onClick={() => setStyleMenu((o) => !o)}
+              aria-label="Chart style"
+              className={`h-8 w-8 flex items-center justify-center rounded-full transition-colors ${
+                styleMenu ? (isDark ? "bg-white/15 text-white" : "bg-black/10 text-black") : isDark ? "bg-white/[0.06] text-white/70" : "bg-black/[0.05] text-black/60"
+              }`}
+            >
+              {view === "3d" ? <Box className="h-4 w-4" /> : chartType === "candle" ? <CandlestickChart className="h-4 w-4" /> : <LineChart className="h-4 w-4" />}
+            </button>
+            {styleMenu && (
+              <>
+                <div className="fixed inset-0 z-40" onClick={() => setStyleMenu(false)} />
+                <div className={`absolute right-0 bottom-full mb-2 z-50 w-36 overflow-hidden rounded-2xl border p-1 shadow-xl backdrop-blur-xl ${
+                  isDark ? "bg-[#1a1a1a]/95 border-white/10" : "bg-white/95 border-black/10"
+                }`}>
+                  {([
+                    ["candle", "Candles", CandlestickChart],
+                    ["line", "Line", LineChart],
+                    ["3d", "3D", Box],
+                  ] as const).map(([id, label, Icon]) => {
+                    const on = id === "3d" ? view === "3d" : view === "2d" && chartType === id;
+                    return (
+                      <button
+                        key={id}
+                        onClick={() => {
+                          if (id === "3d") pickView("3d");
+                          else { pickView("2d"); setChartType(id); }
+                          setStyleMenu(false);
+                        }}
+                        className={`flex w-full items-center gap-2.5 rounded-xl px-3 py-2 text-sm font-medium ${
+                          on ? (isDark ? "bg-white/10 text-white" : "bg-black/[0.06] text-black") : isDark ? "text-white/70 hover:bg-white/5" : "text-black/70 hover:bg-black/[0.04]"
+                        }`}
+                      >
+                        <Icon className="h-4 w-4" />
+                        {label}
+                        {on && <Check className="ml-auto h-3.5 w-3.5" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
-          {view === "2d" && <button
-            onClick={() => setChartType((c) => (c === "candle" ? "line" : "candle"))}
-            aria-label={chartType === "candle" ? "Show line" : "Show candles"}
-            className={`p-1.5 rounded-lg transition-colors ${isDark ? "text-white/45 hover:text-white/80" : "text-black/45 hover:text-black/80"}`}
-          >
-            {chartType === "candle" ? <CandlestickChart className="h-4 w-4" /> : <LineChart className="h-4 w-4" />}
-          </button>}
         </div>
 
         {/* A few numbers, no boxes */}

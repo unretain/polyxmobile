@@ -19,7 +19,7 @@ import { SwapPanel } from "@/components/trading/SwapPanel";
 import { useWalletValue } from "@/lib/useWalletValue";
 import { OnrampModal } from "@/components/onramp/OnrampModal";
 import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
-import { ArrowDownLeft as ReceiveIcon, KeyRound, Plus, Pencil, ChevronDown, Download, Trash2 } from "lucide-react";
+import { ArrowDownToLine, QrCode, KeyRound, Plus, Pencil, ChevronDown, Download, Trash2 } from "lucide-react";
 import { ExportKeySheet } from "@/components/wallet/ExportKeySheet";
 import { SendSheet } from "@/components/wallet/SendSheet";
 import { ReceiveSheet } from "@/components/wallet/ReceiveSheet";
@@ -230,32 +230,32 @@ export default function WalletPage() {
         )}
       </div>
 
-      {/* Actions: one wide Deposit, then three big tiles */}
-      <button
-        onClick={() => setBuyOpen(true)}
-        className="press mt-6 w-full rounded-full bg-[#D4785A] py-4 text-[15px] font-semibold text-white"
-      >
-        Deposit
-      </button>
-      <div className="mt-3 grid grid-cols-3 gap-3">
+      {/* Actions: round buttons with labels, Deposit the one solid orange */}
+      <div className="mt-6 grid grid-cols-4">
         {([
-          ["swap", "Swap", Repeat],
+          ["deposit", "Deposit", ArrowDownToLine],
           ["send", "Send", ArrowUpRight],
-          ["receive", "Receive", ReceiveIcon],
+          ["swap", "Swap", Repeat],
+          ["receive", "Receive", QrCode],
         ] as const).map(([id, label, Icon]) => (
           <button
             key={id}
             onClick={() => {
-              if (id === "send") setSendOpen(true);
+              if (id === "deposit") setBuyOpen(true);
+              else if (id === "send") setSendOpen(true);
               else if (id === "receive") setReceiveOpen(true);
               else setPanel(panel === "swap" ? null : "swap");
             }}
-            className={`press flex flex-col items-center justify-center gap-1.5 rounded-2xl py-4 ${
-              id === "swap" && panel === "swap" ? (isDark ? "bg-white/[0.14] text-white" : "bg-black/[0.1] text-black") : isDark ? "bg-white/[0.07] text-white" : "bg-black/[0.05] text-black"
-            }`}
+            className="press flex flex-col items-center gap-2"
           >
-            <Icon className="h-5 w-5" />
-            <span className="text-sm font-semibold">{label}</span>
+            <span
+              className={`h-14 w-14 rounded-full flex items-center justify-center ${
+                id === "deposit" ? "bg-[#D4785A] text-white" : id === "swap" && panel === "swap" ? (isDark ? "bg-white/20 text-white" : "bg-black/[0.12] text-black") : isDark ? "bg-white/[0.08] text-white" : "bg-black/[0.05] text-black"
+              }`}
+            >
+              <Icon className="h-6 w-6" />
+            </span>
+            <span className={`text-[13px] font-semibold ${isDark ? "text-white/85" : "text-black/80"}`}>{label}</span>
           </button>
         ))}
       </div>

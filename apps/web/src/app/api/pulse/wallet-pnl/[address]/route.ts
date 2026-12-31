@@ -4,7 +4,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { feedFetch } from "@/lib/feed";
 import { gzipped } from "@/lib/gzip";
-import { walletPnl } from "@/lib/walletHistory";
+import { walletPnl, MAX_DAYS } from "@/lib/walletHistory";
 
 const SOLANA_ADDRESS_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -16,7 +16,7 @@ async function getHandler(
   if (!address || !SOLANA_ADDRESS_REGEX.test(address)) {
     return NextResponse.json({ error: "Invalid address" }, { status: 400 });
   }
-  const days = Math.min(Math.max(parseInt(req.nextUrl.searchParams.get("days") || "") || 30, 1), 90);
+  const days = Math.min(Math.max(parseInt(req.nextUrl.searchParams.get("days") || "") || 7, 1), MAX_DAYS);
   // The on-chain rebuild (every venue) is the source; while it's partial the client
   // polls and the line extends back. Our own trade store (pump.fun only, and only
   // since it started recording) is used only when the chain has nothing yet.

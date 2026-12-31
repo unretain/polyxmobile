@@ -13,6 +13,8 @@ import { Sol } from "@/components/ui/Sol";
 import { PnlLine, type PnlPoint } from "@/components/charts/PnlLine";
 import { Sheet } from "@/components/ui/Sheet";
 import { xHandle } from "@/lib/useKolInfo";
+import { useWalletPnl } from "@/lib/useWalletPnl";
+import { PnlRangeChips } from "@/components/charts/PnlRangeChips";
 
 export { Sol };
 
@@ -133,8 +135,9 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
   onClose: () => void;
 }) {
   const view = useWalletValue(kol.wallet);
-  const [pnl, setPnl] = useState<PnlDay[] | null>(null);
-  const [points, setPoints] = useState<PnlPoint[]>([]);
+  const { range, setRange, data } = useWalletPnl(kol.wallet);
+  const pnl: PnlDay[] | null = data ? data.days : null;
+  const points: PnlPoint[] = data ? data.points : [];
   const [mode, setMode] = useState<"line" | "calendar">("line");
   const [scrub, setScrub] = useState<number | null>(null);
   const [selected, setSelected] = useState(() => isoDay(new Date()));
@@ -144,27 +147,7 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
   });
   const [copied, setCopied] = useState(false);
 
-  useEffect(() => {
-    let alive = true;
-    setPnl(null);
-    setPoints([]);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    // The on-chain history builds newest-first on the server; while it's partial,
-    // re-ask every few seconds and the chart extends back as days arrive.
-    const load = (n: number) =>
-      fetch(`/api/pulse/wallet-pnl/${kol.wallet}?days=90`, { cache: "no-store" })
-        .then((r) => r.json())
-        .then((j) => {
-          if (!alive) return;
-          const days = Array.isArray(j?.days) ? j.days : [];
-          if (days.length || !j?.partial) setPnl(days);
-          setPoints(Array.isArray(j?.points) ? j.points : []);
-          if (j?.partial && n < 240) timer = setTimeout(() => load(n + 1), n < 3 ? 1500 : n < 40 ? 3000 : 6000);
-        })
-        .catch(() => { if (alive) setPnl((p) => p ?? []); });
-    load(0);
-    return () => { alive = false; if (timer) clearTimeout(timer); };
-  }, [kol.wallet]);
+  useEffect(() => { setScrub(null); }, [range]);
 
   // Mounted only while open by its parent: slide down first, then let it unmount.
   const [open, setOpen] = useState(true);
@@ -286,6 +269,7 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
               </button>
             </div>
           </div>
+          <PnlRangeChips range={range} onChange={setRange} isDark={isDark} className="-ml-1 -mt-1 mb-2" />
           {mode === "line" ? (
             <>
               {hasLine ? (

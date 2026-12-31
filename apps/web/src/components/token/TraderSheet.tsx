@@ -17,6 +17,8 @@ import { Sol } from "@/components/ui/Sol";
 import { feel } from "@/lib/feel";
 import { upsertTrackedWallet, untrackWallet } from "@/stores/pulseStore";
 import { useTrackedWallets, shrinkImage } from "@/lib/useTracked";
+import { useWalletPnl } from "@/lib/useWalletPnl";
+import { PnlRangeChips } from "@/components/charts/PnlRangeChips";
 
 interface WalletTrade { mint: string; at: number; side: "buy" | "sell"; sol: number; symbol: string | null; logo: string | null }
 
@@ -48,7 +50,8 @@ export function WalletFace({ image, emoji, label, size = 48, isDark = true }: { 
 export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDark: boolean; onClose: () => void }) {
   const view = useWalletValue(wallet);
   const tracked = useTrackedWallets().find((w) => w.address === wallet);
-  const [points, setPoints] = useState<PnlPoint[] | null>(null);
+  const { range, setRange, data: pnl } = useWalletPnl(wallet);
+  const points: PnlPoint[] | null = pnl ? pnl.points : null;
   const [scrub, setScrub] = useState<number | null>(null);
   const [trades, setTrades] = useState<WalletTrade[] | null>(null);
   const [name, setName] = useState("");
@@ -62,27 +65,16 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
 
   useEffect(() => { setName(tracked?.label || ""); }, [tracked?.label]);
 
+  useEffect(() => { setScrub(null); }, [range]);
+
   useEffect(() => {
     let alive = true;
-    setPoints(null);
     setTrades(null);
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const load = (n: number) =>
-      fetch(`/api/pulse/wallet-pnl/${wallet}?days=30`, { cache: "no-store" })
-        .then((r) => r.json())
-        .then((j) => {
-          if (!alive) return;
-          const pts = Array.isArray(j?.points) ? j.points : [];
-          if (pts.length || !j?.partial) setPoints(pts);
-          if (j?.partial && n < 240) timer = setTimeout(() => load(n + 1), n < 3 ? 1500 : n < 40 ? 3000 : 6000);
-        })
-        .catch(() => { if (alive) setPoints((p) => p ?? []); });
-    load(0);
     fetch(`/api/pulse/wallet-trades/${wallet}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => { if (alive) setTrades(Array.isArray(j?.trades) ? j.trades : []); })
       .catch(() => { if (alive) setTrades([]); });
-    return () => { alive = false; if (timer) clearTimeout(timer); };
+    return () => { alive = false; };
   }, [wallet]);
 
   useEffect(() => {
@@ -220,15 +212,20 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
 
         {/* PnL */}
         <div className={`mt-3 ${card} p-3`}>
-          <div className="mb-3 flex items-baseline justify-between">
-            <span className={`text-xs ${muted}`}>
-              {at ? new Date(at.t).toLocaleDateString("en-US", { month: "short", day: "numeric" }) : "30d PnL"}
-            </span>
-            {points == null ? (
-              <div className={`h-4 w-20 rounded ${isDark ? "bg-white/[0.06]" : "bg-black/[0.06]"}`} />
-            ) : (
-              <SolDelta n={at?.pnl ?? 0} className="text-base font-semibold" icon="h-3.5 w-3.5" />
-            )}
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <PnlRangeChips range={range} onChange={setRange} isDark={isDark} className="-ml-1" />
+            <div className="flex min-w-0 flex-col items-end">
+              {points == null ? (
+                <div className={`h-4 w-20 rounded ${isDark ? "bg-white/[0.06]" : "bg-black/[0.06]"}`} />
+              ) : (
+                <SolDelta n={at?.pnl ?? 0} className="text-base font-semibold" icon="h-3.5 w-3.5" />
+              )}
+              {scrub != null && at && (
+                <span className={`text-[10px] tabular-nums ${muted}`}>
+                  {new Date(at.t).toLocaleString("en-US", { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })}
+                </span>
+              )}
+            </div>
           </div>
           {hasLine && points ? (
             <PnlLine points={points} onScrub={setScrub} isDark={isDark} />
