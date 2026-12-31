@@ -461,6 +461,8 @@ interface KLineChartProps {
   avgExit?: number | null;
   /** Drawing toolbar + Indicators menu. Off: just the chart. */
   tools?: boolean;
+  /** Stretch each new series to the full width (fixed-range charts like majors). */
+  fit?: boolean;
 }
 
 const TIMEFRAMES: { value: Timeframe; label: string }[] = [
@@ -514,6 +516,7 @@ export function KLineChart({
   avgEntry,
   avgExit,
   tools = false,
+  fit = false,
 }: KLineChartProps) {
   const { isDark } = useThemeStore();
   const containerRef = useRef<HTMLDivElement>(null);
@@ -672,6 +675,32 @@ export function KLineChart({
       }
       // resetData drops the cache so the loader is asked for the new series.
       chart.resetData();
+      if (fit) {
+        // Spread the whole series across the plot: without this a 1W range sat in the
+        // left two thirds with empty space after it.
+        const n = next.length;
+        requestAnimationFrame(() => {
+          const w = chart.getSize(CANDLE_PANE, "main")?.width;
+          if (!w || n < 2) return;
+          const pad = 12;
+          chart.setOffsetRightDistance(pad);
+          chart.setBarSpace(Math.max(1, (w - pad) / n));
+        });
+      }
+      // Switching series (timeframe, coin): blur in from a small slide instead of a
+      // hard cut, so the line reads as moving to its new shape.
+      const el = containerRef.current;
+      if (el && prev.length > 0) {
+        el.style.transition = "none";
+        el.style.filter = "blur(6px)";
+        el.style.opacity = "0.35";
+        el.style.transform = "translateX(10px) scaleY(0.96)";
+        void el.offsetWidth;
+        el.style.transition = "filter 380ms ease-out, opacity 380ms ease-out, transform 420ms cubic-bezier(0.22, 1, 0.36, 1)";
+        el.style.filter = "";
+        el.style.opacity = "";
+        el.style.transform = "";
+      }
       prevBarsRef.current = next.slice();
       return;
     }

@@ -182,7 +182,7 @@ const DASHBOARD_TIMEFRAMES = [
 ];
 type ChartTf = "1s" | "5s" | "15s" | "30s" | "1m" | "5m" | "15m" | "1h" | "4h" | "1d" | "1w" | "1M";
 // Axis label granularity for each majors range (30m bars at 1D, 4h at 1W/1M, 4d at 1Y).
-const MAJOR_AXIS_TF: Record<MajorRange, ChartTf> = { "1d": "15m", "1w": "4h", "1m": "4h", "1y": "1d" };
+const MAJOR_AXIS_TF: Record<MajorRange, ChartTf> = { "1d": "15m", "1w": "1h", "1m": "4h", "1y": "1d" };
 
 // Compact dollars: $16.9K, $2.4M. A dash when there is nothing real to show.
 function usd(v: number | null | undefined): string {
@@ -1370,6 +1370,7 @@ export default function TokenClient() {
             onWalletClick={setChartWallet}
             avgEntry={avgEntry}
             avgExit={avgExit}
+            fit={!!major}
           />
           )}
         </div>
@@ -1377,12 +1378,12 @@ export default function TokenClient() {
 
         {/* Timeframes, and the one chart switch: candles or a line */}
         <div className="mt-2 flex items-center gap-1">
-          <div className="flex flex-1 items-center justify-between sm:justify-start sm:gap-1">
+          <div className={`flex flex-1 items-center ${timeframes.length <= 5 ? "gap-1" : "justify-between sm:justify-start sm:gap-1"}`}>
             {timeframes.map((t) => (
               <button
                 key={t.value}
                 onClick={() => pickTf(t.value)}
-                className={`px-1.5 sm:px-2.5 py-1.5 rounded-lg text-xs font-medium tabular-nums transition-colors ${
+                className={`${timeframes.length <= 5 ? "min-w-[2.75rem] px-2.5" : "px-1.5 sm:px-2.5"} py-1.5 rounded-lg text-xs font-medium tabular-nums transition-colors ${
                   activeTf === t.value
                     ? "bg-[#D4785A] text-white"
                     : isDark ? "text-white/45 hover:text-white/80" : "text-black/45 hover:text-black/80"
