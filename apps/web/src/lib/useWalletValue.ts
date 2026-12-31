@@ -52,8 +52,8 @@ async function price24hAgo(mint: string): Promise<number | null> {
 
 interface TokenInfo { symbol?: string; name?: string; logoUri?: string; price?: number; priceChange24h?: number | null; major?: boolean }
 
-/** Coins the pulse api doesn't know (404) aren't asked about again for a while. */
-const MISS_TTL_MS = 10 * 60 * 1000;
+/** Coins nothing knows yet are asked about again on the next 30s refresh. */
+const MISS_TTL_MS = 30 * 1000;
 /** Lookups are shared across wallets and refreshes for a minute, in-flight ones included. */
 const HIT_TTL_MS = 60 * 1000;
 const misses = new Map<string, number>();
@@ -72,13 +72,17 @@ function tokenInfo(mint: string): Promise<TokenInfo> {
   const info = (async (): Promise<TokenInfo> => {
     try {
       const r = await fetch(`/api/pulse/token/${mint}`, { cache: "no-store", signal: AbortSignal.timeout(5000) });
-      if (r.status === 404) {
-        misses.set(mint, Date.now() + MISS_TTL_MS);
-        hits.delete(mint);
-        return {};
+      if (r.ok) return await r.json();
+      if (r.status !== 404) { hits.delete(mint); return {}; }
+      // Older coins fall out of the 24h feed; the token api still knows them.
+      const t = await fetch(`/api/tokens/${mint}`, { signal: AbortSignal.timeout(5000) }).catch(() => null);
+      const j = t?.ok ? await t.json().catch(() => null) : null;
+      if (j?.symbol && Number(j.price) > 0) {
+        return { symbol: j.symbol, name: j.name, logoUri: j.logoUri, price: Number(j.price), priceChange24h: j.priceChange24h ?? null };
       }
-      if (!r.ok) { hits.delete(mint); return {}; }
-      return await r.json();
+      misses.set(mint, Date.now() + MISS_TTL_MS);
+      hits.delete(mint);
+      return {};
     } catch {
       // Timeouts and network errors are retried on the next refresh.
       hits.delete(mint);
@@ -137,10 +141,15 @@ export function useWalletValue(address: string | null | undefined): WalletValue 
               return { t, info, now, thenUsd: pct != null && pct > -100 ? now / (1 + pct / 100) : null };
             }
             const then = await price24hAgo(t.mint);
-            return { t, info, now, thenUsd: then && then > 0 ? then * solThen : null };
+            if (then && then > 0) return { t, info, now, thenUsd: then * solThen };
+            // No candles (coins past the feed's window): the token api's own 24h move.
+            const pct = typeof info.priceChange24h === "number" ? info.priceChange24h : null;
+            return { t, info, now, thenUsd: pct != null && pct > -100 ? now / (1 + pct / 100) : null };
           })
         );
         for (const { t, info, now, thenUsd } of rows) {
+          // No name and no price from anywhere: airdropped spam or a dead mint.
+          if (!info.symbol && !(now > 0)) continue;
           const value = now > 0 ? t.uiBalance * now : 0;
           let pct: number | null = null;
           if (now > 0) {

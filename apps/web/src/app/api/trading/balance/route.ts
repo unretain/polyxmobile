@@ -4,6 +4,7 @@ import { auth } from "@/lib/auth";
 import { prisma } from "@/lib/prisma";
 import { getJupiterService, SOL_MINT } from "@/lib/jupiter";
 import { TradeStatus } from "@prisma/client";
+import { dexQuotes, type DexQuote } from "@/lib/fallback";
 
 // GET /api/trading/balance?address=<pubkey>
 // A wallet balance is public on-chain data. Session-based (custodial) users get
@@ -103,27 +104,34 @@ export async function GET(req: Request) {
 
     const solPriceUsd = await getSolPriceUsd();
 
-    // Get token prices from Jupiter
+    // Prices from Jupiter; names, logos and the prices Jupiter lacks from DexScreener.
     let prices = new Map<string, number>();
+    let quotes = new Map<string, DexQuote | null>();
     const tokenMints = tokensWithBalance.map((t) => t.mint);
     if (tokenMints.length > 0) {
-      try {
-        prices = await getJupiterService().getTokenPrices(tokenMints);
-      } catch {
-        // Silently fail - prices are optional
-      }
+      [prices, quotes] = await Promise.all([
+        getJupiterService().getTokenPrices(tokenMints).catch(() => new Map<string, number>()),
+        dexQuotes(tokenMints).catch(() => new Map<string, DexQuote | null>()),
+      ]);
     }
 
-    // Calculate token values with prices
-    const tokens = tokensWithBalance.map((t) => {
-      const priceUsd = prices.get(t.mint) || null;
-      return {
+    // A coin with no price anywhere and no pool (airdropped spam, dead mints) isn't
+    // a holding: it stays out of the list instead of showing as a bare address.
+    const tokens = tokensWithBalance.flatMap((t) => {
+      const major = MAJORS.find((m) => m.address === t.mint);
+      const q = quotes.get(t.mint);
+      const priceUsd = prices.get(t.mint) || q?.price || null;
+      if (!priceUsd && !major && quotes.get(t.mint) === null) return [];
+      return [{
         ...t,
         // Name the majors (Wormhole ETH, cbBTC, JUP...) so pickers don't show a bare mint.
-        symbol: MAJORS.find((m) => m.address === t.mint)?.symbol,
+        symbol: major?.symbol || q?.symbol || undefined,
+        name: q?.name || undefined,
+        logoUri: q?.logoUri,
+        priceChange24h: q?.priceChange24h ?? null,
         priceUsd,
         valueUsd: priceUsd ? t.uiBalance * priceUsd : null,
-      };
+      }];
     });
 
     // Calculate total value

@@ -61,6 +61,22 @@ interface BalanceResponse {
 }
 
 /** The account's photo, else the default: a white silhouette on matte orange. */
+/** A coin logo that retries a failed load (2s, 4s, 8s… up to 30s) instead of giving up. */
+function CoinImg({ src }: { src: string }) {
+  const [tries, setTries] = useState(0);
+  const [failed, setFailed] = useState(false);
+  useEffect(() => { setTries(0); setFailed(false); }, [src]);
+  useEffect(() => {
+    if (!failed) return;
+    const id = setTimeout(() => { setFailed(false); setTries((n) => n + 1); }, Math.min(30_000, 2000 * 2 ** tries));
+    return () => clearTimeout(id);
+  }, [failed, tries]);
+  if (failed) return null;
+  const url = tries ? `${src}${src.includes("?") ? "&" : "?"}r=${tries}` : src;
+  // eslint-disable-next-line @next/next/no-img-element
+  return <img src={url} alt="" className="absolute inset-0 h-full w-full object-cover" onError={() => setFailed(true)} />;
+}
+
 function Avatar({ src, className }: { src?: string; className: string }) {
   return (
     <span className={`relative shrink-0 overflow-hidden rounded-full bg-[#D4785A] ${className}`}>
@@ -133,6 +149,16 @@ export default function WalletPage() {
   useEffect(() => {
     fetchBalance();
   }, [fetchBalance]);
+
+  // A coin still missing its name or logo (a price source timed out) is asked about
+  // again until it fills in: 3s, 6s, 12s… capped at 30s.
+  const [retry, setRetry] = useState(0);
+  const unresolved = (balance?.tokens || []).some((t) => t.uiBalance > 0 && (!t.symbol || !t.logoUri));
+  useEffect(() => {
+    if (!unresolved) { setRetry(0); return; }
+    const id = setTimeout(() => { setRetry((n) => n + 1); fetchBalance(); }, Math.min(30_000, 3000 * 2 ** retry));
+    return () => clearTimeout(id);
+  }, [unresolved, retry, fetchBalance]);
 
   const handleRefresh = () => {
     setRefreshing(true);
@@ -284,8 +310,7 @@ export default function WalletPage() {
               >
                 <div className={`relative h-11 w-11 shrink-0 overflow-hidden rounded-full flex items-center justify-center text-sm font-bold ${isDark ? "bg-white/10 text-white/50" : "bg-black/10 text-black/50"}`}>
                   {t.symbol.charAt(0)}
-                  {/* eslint-disable-next-line @next/next/no-img-element */}
-                  {t.logo && <img src={t.logo} alt="" className="absolute inset-0 h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
+                  {t.logo && <CoinImg src={t.logo} />}
                 </div>
                 <div className="flex-1 min-w-0">
                   <p className="text-[15px] font-semibold truncate">{t.name}</p>

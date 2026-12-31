@@ -89,6 +89,53 @@ export async function dexSocials(address: string): Promise<{ twitter?: string; t
   return v;
 }
 
+export interface DexQuote { symbol: string; name: string; logoUri?: string; price: number; priceChange24h: number | null; liquidity: number }
+
+const quoteCache = new Map<string, { at: number; v: DexQuote | null }>();
+
+/**
+ * Name, logo and USD price for many coins at once (30 per DexScreener call), from each
+ * coin's deepest pool. A coin DexScreener has no pool for maps to null; one it
+ * couldn't be asked about (timeout) is absent. Cached 60s per coin.
+ */
+export async function dexQuotes(mints: string[]): Promise<Map<string, DexQuote | null>> {
+  const out = new Map<string, DexQuote | null>();
+  const now = Date.now();
+  const need: string[] = [];
+  for (const m of new Set(mints)) {
+    const hit = quoteCache.get(m);
+    if (hit && now - hit.at < 60_000) out.set(m, hit.v); else need.push(m);
+  }
+  const chunks: string[][] = [];
+  for (let i = 0; i < need.length; i += 30) chunks.push(need.slice(i, i + 30));
+  await Promise.all(chunks.map(async (chunk) => {
+    const data = await safeFetch(`${DEXSCREENER_BASE}/tokens/v1/solana/${chunk.join(",")}`, 5000);
+    if (!Array.isArray(data)) return; // a failed call is retried next time, not cached as a miss
+    const best = new Map<string, any>();
+    for (const p of data) {
+      const a = p?.baseToken?.address;
+      if (!a || !chunk.includes(a)) continue;
+      if (!best.has(a) || (p.liquidity?.usd ?? 0) > (best.get(a).liquidity?.usd ?? 0)) best.set(a, p);
+    }
+    if (quoteCache.size > 5000) quoteCache.clear();
+    for (const m of chunk) {
+      const p = best.get(m);
+      const price = p?.priceUsd ? parseFloat(p.priceUsd) : 0;
+      const v: DexQuote | null = p ? {
+        symbol: p.baseToken?.symbol || "",
+        name: p.baseToken?.name || "",
+        logoUri: p.info?.imageUrl || undefined,
+        price: price > 0 ? price : 0,
+        priceChange24h: typeof p.priceChange?.h24 === "number" ? p.priceChange.h24 : null,
+        liquidity: p.liquidity?.usd ?? 0,
+      } : null;
+      quoteCache.set(m, { at: now, v });
+      out.set(m, v);
+    }
+  }));
+  return out;
+}
+
 /** Get token info by address from DexScreener. */
 export async function fallbackTokenInfo(address: string): Promise<FallbackToken | null> {
   const data = await safeFetch(`${DEXSCREENER_BASE}/tokens/v1/solana/${address}`);
