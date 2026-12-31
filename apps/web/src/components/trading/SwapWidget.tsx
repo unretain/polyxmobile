@@ -277,29 +277,29 @@ export function SwapWidget({
     const pnlTone = st.pnlSol > 0 ? "text-up" : st.pnlSol < 0 ? "text-down" : isDark ? "text-white/50" : "text-gray-500";
     const label = cn("text-[11px]", isDark ? "text-white/30" : "text-gray-400");
     return (
-      <div className="grid grid-cols-4 gap-2 text-center">
-        <div>
+      <div className="grid grid-cols-4 gap-2 items-start">
+        <div className="flex flex-col items-center gap-0.5 text-center">
           <div className={label}>Bought</div>
-          <div className="text-xs font-mono tabular-nums text-up">{bought}</div>
+          <div className="text-[13px] font-semibold tabular-nums text-up">{bought}</div>
         </div>
-        <div>
+        <div className="flex flex-col items-center gap-0.5 text-center">
           <div className={label}>Sold</div>
-          <div className="text-xs font-mono tabular-nums text-down">{sold}</div>
+          <div className="text-[13px] font-semibold tabular-nums text-down">{sold}</div>
         </div>
-        <div>
+        <div className="flex flex-col items-center gap-0.5 text-center">
           <div className={label}>Holding</div>
-          <div className={cn("text-xs font-mono tabular-nums", isDark ? "text-white/70" : "text-gray-700")}>{holding}</div>
+          <div className={cn("text-[13px] font-semibold tabular-nums", isDark ? "text-white/80" : "text-gray-800")}>{holding}</div>
         </div>
-        <div>
+        <div className="flex flex-col items-center gap-0.5 text-center">
           <button
             type="button"
             onClick={cycleStatUnit}
             aria-label={`Show in ${unit === "usd" ? "SOL" : unit === "sol" ? "tokens" : "USD"}`}
             className={cn("inline-flex items-center gap-1", label)}
           >
-            PnL <ArrowLeftRight className="h-3 w-3 text-[#D4785A]" />
+            PnL <ArrowLeftRight className="h-3 w-3" />
           </button>
-          <div className={cn("text-xs font-mono tabular-nums leading-tight", pnlTone)}>
+          <div className={cn("text-[13px] font-semibold tabular-nums leading-tight", pnlTone)}>
             <div>{sign}{unit === "usd" ? pnlAbs.replace("$-", "$") : pnlAbs}</div>
             <div className="text-[10px] opacity-70">{st.pnlPercent >= 0 ? "+" : ""}{st.pnlPercent.toFixed(1)}%</div>
           </div>

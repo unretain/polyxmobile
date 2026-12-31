@@ -246,8 +246,12 @@ function TokenColumn({ title, subtitle, tokens, emptyMessage, showProgress, isDa
   // This column's rows hold still while it's paused. Updates keep arriving in the
   // store, only what THIS column renders is frozen, and the other two keep running.
   const frozenRef = useRef<PulseToken[] | null>(null);
+  // Order and membership hold; each row's numbers (market cap, %) stay live.
   const shown = useMemo(() => {
-    if (paused && frozenRef.current) return frozenRef.current;
+    if (paused && frozenRef.current) {
+      const live = new Map(tokens.map((t) => [t.address, t]));
+      return frozenRef.current.map((t) => live.get(t.address) ?? t);
+    }
     frozenRef.current = tokens;
     return tokens;
   }, [paused, tokens]);
@@ -307,8 +311,10 @@ function TokenColumn({ title, subtitle, tokens, emptyMessage, showProgress, isDa
           streaming. See pulsePauseStore. */}
       <div
         className="flex-1 overflow-y-auto p-2 space-y-1"
-        onMouseEnter={() => setHovered(colKey)}
-        onMouseLeave={() => setHovered(null)}
+        // A real mouse only: a tap on a phone fires mouseenter with no leave, which
+        // left the column paused, and its numbers stale, until you tapped elsewhere.
+        onPointerEnter={(e) => { if (e.pointerType === "mouse") setHovered(colKey); }}
+        onPointerLeave={(e) => { if (e.pointerType === "mouse") setHovered(null); }}
         onScroll={onEndReached ? (e) => {
           const el = e.currentTarget;
           if (el.scrollHeight - el.scrollTop - el.clientHeight < 400) onEndReached();
