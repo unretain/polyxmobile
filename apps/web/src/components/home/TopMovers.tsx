@@ -81,17 +81,30 @@ function Spark({ pts, up }: { pts: number[] | undefined; up: boolean }) {
 }
 
 const COUNT = 12;
-/** Established coins only: DexScreener's top coins from this market cap up. */
+/** Fallback only (api/movers empty): DexScreener's top coins from this market cap up. */
 const MIN_CAP = 10_000_000;
 
 /**
- * The day's biggest moves among established coins: the majors and DexScreener's top
- * coins worth $10M+. No fresh pump.fun coins (New / Final stretch / Migrated): they
- * have their own lists. Best first; losers fill in after the gainers.
+ * The day's biggest gainers among migrated pump.fun coins with real size (api/movers:
+ * $200K+ cap, real liquidity). If that list can't be had, the majors and big
+ * DexScreener coins stand in.
  */
 export function TopMovers({ majors, dex, isDark }: { majors: MajorQuote[] | null; dex: PulseToken[] | null; isDark: boolean }) {
   const router = useRouter();
-  const movers = useMemo(() => {
+  const [hot, setHot] = useState<Mover[] | null>(null);
+  useEffect(() => {
+    let alive = true;
+    const load = () => fetch("/api/movers")
+      .then((r) => (r.ok ? r.json() : []))
+      .then((list: Omit<Mover, "href">[]) => {
+        if (alive && Array.isArray(list)) setHot(list.map((m) => ({ ...m, href: `/token/${m.address}?source=pulse` })));
+      })
+      .catch(() => {});
+    load();
+    const id = setInterval(load, 3 * 60_000);
+    return () => { alive = false; clearInterval(id); };
+  }, []);
+  const fallback = useMemo(() => {
     const out = new Map<string, Mover>();
     const add = (m: Mover) => {
       if (!Number.isFinite(m.change) || !(m.price > 0)) return;
@@ -110,6 +123,7 @@ export function TopMovers({ majors, dex, isDark }: { majors: MajorQuote[] | null
     }
     return Array.from(out.values()).sort((a, b) => b.change - a.change).slice(0, COUNT);
   }, [majors, dex]);
+  const movers = hot && hot.length ? hot : hot ? fallback : [];
 
   const sparks = useSparks(movers.map((m) => m.address));
   if (!movers.length) return null;
