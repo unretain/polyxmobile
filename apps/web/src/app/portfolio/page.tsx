@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useMemo, useRef, useCallback } from "react";
+import { useState, useEffect, useMemo, useRef, useCallback, createContext, useContext } from "react";
 import { useRouter } from "next/navigation";
 import { useThemeStore } from "@/stores/themeStore";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
@@ -208,6 +208,20 @@ export default function PortfolioPage() {
   const { wallet } = useMobileWalletStore();
   const loggedTrades = useTradeLogStore((s) => s.trades);
   const [period, setPeriod] = useState<Period>("30d");
+  const [unit, setUnit] = useState<Unit>(() => (typeof window !== "undefined" && localStorage.getItem("polyx-portfolio-unit") === "usd" ? "usd" : "sol"));
+  const pickUnit = (u: Unit) => { setUnit(u); try { localStorage.setItem("polyx-portfolio-unit", u); } catch {} };
+  const [solUsd, setSolUsd] = useState(0);
+  useEffect(() => {
+    let alive = true;
+    fetch("/api/tickers")
+      .then((r) => r.json())
+      .then((d: { symbol: string; price: number }[]) => {
+        const p = Array.isArray(d) ? Number(d.find((q) => q.symbol === "SOL")?.price) : 0;
+        if (alive && p > 0) setSolUsd(p);
+      })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
   const [calendarYear, setCalendarYear] = useState(new Date().getFullYear());
   const [calendarMonth, setCalendarMonth] = useState(new Date().getMonth() + 1);
   const [serverData, setServerData] = useState<PnLData | null>(null);
@@ -620,11 +634,28 @@ export default function PortfolioPage() {
   const closed = data?.closedPositions || [];
 
   return (
+    <UnitCtx.Provider value={{ unit, solUsd }}>
     <div className={strong}>
       {/* Rent to recover from emptied token accounts */}
       <div className="mb-3"><RentBanner /></div>
 
-      <div className="flex items-center justify-end gap-2">
+      <div className="flex items-center justify-between gap-2">
+        <div className={`flex items-center p-0.5 rounded-full border backdrop-blur-md ${isDark ? "bg-white/5 border-white/10" : "bg-black/5 border-black/10"}`}>
+          {(["sol", "usd"] as const).map((u) => (
+            <button
+              key={u}
+              onClick={() => pickUnit(u)}
+              aria-label={u === "sol" ? "Show in SOL" : "Show in USD"}
+              className={cn(
+                "h-8 w-9 rounded-full flex items-center justify-center text-sm font-semibold transition-colors",
+                unit === u ? (isDark ? "bg-white/15 text-white" : "bg-black/10 text-black") : isDark ? "text-white/45" : "text-black/45"
+              )}
+            >
+              {u === "sol" ? <Sol className="h-4 w-4" /> : "$"}
+            </button>
+          ))}
+        </div>
+        <div className="flex items-center gap-2">
         <button
           aria-label="Calendar"
           onClick={() => setPeriod(isCalendar ? lastRange : "calendar")}
@@ -642,17 +673,17 @@ export default function PortfolioPage() {
         >
           <Share className="h-5 w-5" />
         </button>
+        </div>
       </div>
 
       {/* PnL */}
       <div className="mt-2 flex items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex items-center gap-2 text-4xl font-semibold tracking-tight tabular-nums">
-            <span className="truncate">{signed(total)}</span>
-            <Sol className="h-7 w-7" />
+            <Amt v={total} sign icon="h-7 w-7" />
           </div>
           <div className="mt-1 flex items-center gap-1.5 text-sm tabular-nums">
-            <span className={cn("font-medium", change >= 0 ? "text-up" : "text-down")}>{signed(change)} SOL</span>
+            <span className={cn("inline-flex items-center gap-1 font-medium", change >= 0 ? "text-up" : "text-down")}><Amt v={change} sign icon="h-3 w-3" /></span>
             <span className={muted}>{changeLabel}</span>
           </div>
         </div>
@@ -707,8 +738,7 @@ export default function PortfolioPage() {
                   <div className={`text-xs ${muted}`}>{day.trades} trade{day.trades !== 1 ? "s" : ""}</div>
                 </div>
                 <div className={cn("flex items-center gap-1 text-sm font-semibold tabular-nums", day.pnl >= 0 ? "text-up" : "text-down")}>
-                  {signed(day.pnl)}
-                  <Sol className="h-3.5 w-3.5" />
+                  <Amt v={day.pnl} sign />
                 </div>
               </button>
             ))}
@@ -726,8 +756,7 @@ export default function PortfolioPage() {
       {/* Stats */}
       <div className="mt-5 grid grid-cols-4 gap-2">
         <Stat label="Volume" isDark={isDark}>
-          {formatNumber(data?.summary.totalVolume || 0, 2)}
-          <Sol className="h-3.5 w-3.5" />
+          <Amt v={data?.summary.totalVolume || 0} />
         </Stat>
         <Stat label="Win rate" isDark={isDark}>{((data?.summary.winRate || 0) * 100).toFixed(0)}%</Stat>
         <Stat label="Streak" isDark={isDark}>
@@ -909,6 +938,7 @@ export default function PortfolioPage() {
         </div>
       )}
     </div>
+    </UnitCtx.Provider>
   );
 }
 
@@ -918,6 +948,21 @@ const RANGE_CHIP: Record<Range, string> = { "1d": "24h", "7d": "7d", "30d": "30d
 const RANGE_LABEL: Record<Range, string> = { "1d": "Past 24h", "7d": "Past 7 days", "30d": "Past 30 days", all: "All time" };
 /** The share card's default background: solid, no gradient. */
 const SHARE_BG = "#141414";
+
+type Unit = "sol" | "usd";
+const UnitCtx = createContext<{ unit: Unit; solUsd: number }>({ unit: "sol", solUsd: 0 });
+
+/** A SOL amount in the chosen unit: SOL with the logo, or dollars. */
+function Amt({ v, sign = false, icon = "h-3.5 w-3.5" }: { v: number; sign?: boolean; icon?: string }) {
+  const { unit, solUsd } = useContext(UnitCtx);
+  if (unit === "usd" && solUsd > 0) {
+    const u = v * solUsd;
+    const a = Math.abs(u);
+    const s = a >= 1e6 ? `${(a / 1e6).toFixed(2)}M` : a >= 1000 ? a.toLocaleString("en-US", { maximumFractionDigits: 0 }) : a.toFixed(2);
+    return <>{u < 0 ? "-" : sign ? "+" : ""}${s}</>;
+  }
+  return <>{sign ? signed(v) : formatNumber(v, 2)}<Sol className={icon} /></>;
+}
 
 /** Signed SOL amount: 4 decimals, 2 once it's in the hundreds. */
 function signed(v: number) {
@@ -1079,8 +1124,7 @@ function PositionRow({ position, isDark }: { position: Position; isDark: boolean
       </div>
       <div className="text-right flex-shrink-0">
         <div className={cn("flex items-center justify-end gap-1 text-sm font-semibold tabular-nums", up ? "text-up" : "text-down")}>
-          {signed(pnl)}
-          <Sol className="h-3.5 w-3.5" />
+          <Amt v={pnl} sign />
         </div>
         <div className={cn("text-xs tabular-nums", up ? "text-up" : "text-down")}>
           {pnlPercent >= 0 ? "+" : ""}{pnlPercent.toFixed(1)}%
