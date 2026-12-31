@@ -327,6 +327,9 @@ function feedWins(feed: Bar[], prov: Bar[] | undefined, windowStartMs: number, s
 
 const majorOf = (address: string): Major | null => MAJORS.find((m) => m.address === address) ?? null;
 
+/** Point spacing of the short ranges: one second live, five and fifteen beyond. */
+const SHORT_STEP_MS: Record<ShortRange, number> = { LIVE: 1000, "5M": 5000, "15M": 15_000 };
+
 export async function lineChart(address: string, range: LineRange, feed: FeedFn = defaultFeed): Promise<ChartResult> {
   const major = majorOf(address);
   const now = Math.floor(Date.now() / 1000);
@@ -335,9 +338,30 @@ export async function lineChart(address: string, range: LineRange, feed: FeedFn 
     // has a fresh coin at this resolution.
     const tf = SHORT_RANGE_TF[range];
     if (major) return { data: [], source: "none", live: false, interval: CANDLE_TF_MS[tf] / 1000, more: false };
-    const from = (now - RANGE_SECONDS[range]) * 1000;
-    const bars = sanitize(await feed(address, tf, MAX_BARS).catch(() => [] as Bar[])).filter((b) => b.timestamp >= from);
-    return { data: bars, source: "feed", live: bars.length > 0, interval: CANDLE_TF_MS[tf] / 1000, more: false };
+    const all = sanitize(await feed(address, tf, MAX_BARS).catch(() => [] as Bar[]));
+    const step = SHORT_STEP_MS[range];
+    const end = Math.floor((now * 1000) / step) * step;
+    const windowStart = end - RANGE_SECONDS[range] * 1000;
+    // Trades are sparse on a fresh coin: carry the last price through each step so the
+    // line runs the whole window (from launch, if younger) instead of a few dots.
+    const before = all.filter((b) => b.timestamp < windowStart);
+    let last: number | null = before.length ? before[before.length - 1].close : null;
+    const inWin = all.filter((b) => b.timestamp >= windowStart);
+    const start = last != null ? windowStart : inWin.length ? Math.floor(inWin[0].timestamp / step) * step : end;
+    const data: Bar[] = [];
+    let i = 0;
+    for (let t = start; t <= end; t += step) {
+      let hi = -Infinity, lo = Infinity, open: number | null = null, vol = 0;
+      while (i < inWin.length && inWin[i].timestamp < t + step) {
+        const b = inWin[i++];
+        if (open == null) open = b.open;
+        hi = Math.max(hi, b.high); lo = Math.min(lo, b.low); vol += b.volume || 0;
+        last = b.close;
+      }
+      if (last == null) continue;
+      data.push({ timestamp: t, open: open ?? last, high: open == null ? last : hi, low: open == null ? last : lo, close: last, volume: vol });
+    }
+    return { data, source: "feed", live: all.length > 0, interval: step / 1000, more: false };
   }
   const feedP = major ? null : (async () => {
     const start = range === "ALL" ? now - 5 * 365 * 86_400 : now - RANGE_SECONDS[range];
