@@ -7,7 +7,7 @@ import { useThemeStore } from "@/stores/themeStore";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useState, useEffect } from "react";
 import { isNfcAvailable } from "@/lib/nfcService";
-import { TabBar } from "@/components/layout/TabBar";
+import { useTabBarSlot } from "@/components/layout/TabBar";
 import { NotificationsBell } from "@/components/layout/NotificationsSheet";
 import { useHeaderBalance } from "@/lib/headerBalance";
 
@@ -15,6 +15,7 @@ export function MobileHeader() {
   const pathname = usePathname();
   const { isDark } = useThemeStore();
   const { wallet } = useMobileWalletStore();
+  useTabBarSlot();
   // 3x Wallet lives on an NFC sticker: no NFC (iPad, desktop), no button.
   const [hasNfc, setHasNfc] = useState(false);
   useEffect(() => { isNfcAvailable().then(setHasNfc).catch(() => setHasNfc(false)); }, []);
@@ -74,7 +75,6 @@ export function MobileHeader() {
         </div>
       </header>
 
-      <TabBar />
     </>
   );
 }

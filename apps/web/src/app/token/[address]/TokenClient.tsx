@@ -1492,7 +1492,6 @@ export default function TokenClient() {
             avgExit={avgExit}
             fit={chartType === "line"}
             loadOlder={chartType === "candle" ? loadOlder : undefined}
-            lastLine={!major}
           />
           )}
         </div>

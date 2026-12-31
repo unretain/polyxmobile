@@ -68,9 +68,10 @@ async function getHandler(
   if (typeof token.description === "string" && token.description.trim()) return answer(null);
 
   let twitter: string | undefined = token.twitter || undefined;
-  if (!twitter && !token.telegram && !token.website) twitter = (await dexSocials(address)).twitter;
+  let website: string | undefined = token.website || undefined;
+  if (!twitter && !token.telegram && !website) ({ twitter, website } = await dexSocials(address));
 
-  const about = await coinAbout({ address, name: token.name, symbol: token.symbol, twitter });
+  const about = await coinAbout({ address, name: token.name, symbol: token.symbol, twitter, website });
   return answer(about);
 }
 

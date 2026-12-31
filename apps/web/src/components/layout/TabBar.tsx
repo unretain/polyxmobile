@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { House, Search, Activity, Rocket, ChartPie, Wallet } from "lucide-react";
@@ -23,6 +23,40 @@ const TABS = [
  */
 let lastIndex = -1;
 
+/**
+ * Pages that want the bar say so by mounting a header (useTabBarSlot); the bar itself
+ * lives once in the root layout (TabBarHost), so it survives page changes and its
+ * capsule can finish moving instead of a fresh bar appearing at the new tab.
+ */
+let slots = 0;
+const slotSubs = new Set<() => void>();
+const notifySlots = () => slotSubs.forEach((f) => f());
+export function useTabBarSlot() {
+  useEffect(() => {
+    slots++; notifySlots();
+    return () => { slots--; notifySlots(); };
+  }, []);
+}
+
+/** The one tab bar, shown while some page asks for it (a header is mounted). */
+export function TabBarHost() {
+  const [wanted, setWanted] = useState(false);
+  useEffect(() => {
+    let t: ReturnType<typeof setTimeout> | undefined;
+    const sync = () => {
+      clearTimeout(t);
+      // Between two pages the old header unmounts before the new one mounts: wait a
+      // beat before hiding, so the bar doesn't blink.
+      if (slots > 0) setWanted(true);
+      else t = setTimeout(() => setWanted(slots > 0), 200);
+    };
+    slotSubs.add(sync);
+    sync();
+    return () => { slotSubs.delete(sync); clearTimeout(t); };
+  }, []);
+  return wanted ? <TabBar /> : null;
+}
+
 /** Space a scrolling page leaves at the bottom so its last row clears the bar. */
 export const TAB_BAR_SPACE = "calc(var(--sab) + 6.5rem)";
 
@@ -42,14 +76,34 @@ export function TabBar() {
   const active = TABS.findIndex((t) =>
     t.href === "/" ? pathname === "/" : pathname === t.href || pathname.startsWith(t.href + "/")
   );
+  // The highlighted tab (icons) and the capsule's own state: to the next tab over it
+  // slides; two or more away it shrinks out where it is and pops in at the new tab.
   const [shown, setShown] = useState(() => (lastIndex >= 0 ? lastIndex : active));
+  const [cap, setCap] = useState(() => ({ at: lastIndex >= 0 ? lastIndex : active, on: true, still: false }));
+  const capAt = useRef(cap.at);
+  const timer = useRef<ReturnType<typeof setTimeout>>();
+  const moveTo = (i: number) => {
+    setShown(i);
+    lastIndex = i;
+    const from = capAt.current;
+    if (i === from) return;
+    capAt.current = i;
+    clearTimeout(timer.current);
+    if (from < 0 || Math.abs(i - from) === 1) { setCap({ at: i, on: true, still: false }); return; }
+    setCap({ at: from, on: false, still: false });
+    timer.current = setTimeout(() => {
+      setCap({ at: i, on: false, still: true });
+      requestAnimationFrame(() => requestAnimationFrame(() => setCap({ at: i, on: true, still: false })));
+    }, 140);
+  };
   useEffect(() => {
-    if (active < 0) { setShown(-1); return; }
-    lastIndex = active;
-    // Two frames: the old position paints first, so the move is a transition.
-    let id = requestAnimationFrame(() => { id = requestAnimationFrame(() => setShown(active)); });
+    if (active < 0) return;
+    // Two frames: the old position paints first, so the move animates.
+    let id = requestAnimationFrame(() => { id = requestAnimationFrame(() => moveTo(active)); });
     return () => cancelAnimationFrame(id);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active]);
+  useEffect(() => () => clearTimeout(timer.current), []);
   if (hidden) return null;
 
   return (
@@ -68,15 +122,24 @@ export function TabBar() {
         style={{ backdropFilter: "blur(24px) saturate(70%) brightness(0.85)", WebkitBackdropFilter: "blur(24px) saturate(70%) brightness(0.85)" }}
       >
         {/* The selected capsule slides between tabs. */}
-        {shown >= 0 && (
+        {cap.at >= 0 && (
           <span
             aria-hidden
-            className={`absolute top-1.5 bottom-1.5 left-1.5 rounded-full transition-transform duration-500 ease-[cubic-bezier(0.32,1.25,0.5,1)] ${
+            className={`absolute top-1.5 bottom-1.5 left-1.5 rounded-full ${
               isDark
                 ? "bg-white/[0.13] shadow-[inset_0_1px_0_rgba(255,255,255,0.25),inset_0_-1px_0_rgba(0,0,0,0.25)]"
                 : "bg-black/[0.07] shadow-[inset_0_1px_0_rgba(255,255,255,0.9)]"
             }`}
-            style={{ width: `calc((100% - 12px) / ${TABS.length})`, transform: `translateX(${shown * 100}%)` }}
+            style={{
+              width: `calc((100% - 12px) / ${TABS.length})`,
+              transform: `translateX(${cap.at * 100}%) scale(${cap.on ? 1 : 0.55})`,
+              opacity: cap.on ? 1 : 0,
+              transition: cap.still
+                ? "none"
+                : cap.on
+                  ? "transform 500ms cubic-bezier(0.32,1.25,0.5,1), opacity 220ms ease-out"
+                  : "transform 140ms cubic-bezier(0.4,0,1,1), opacity 140ms cubic-bezier(0.4,0,1,1)",
+            }}
           />
         )}
         {TABS.map(({ href, label, Icon }, i) => {
@@ -87,7 +150,7 @@ export function TabBar() {
               href={href}
               aria-label={label}
               // The capsule leaves on the tap, not when the next page arrives.
-              onClick={() => { if (!on) { haptic("select"); lastIndex = i; setShown(i); } }}
+              onClick={() => { if (!on) { haptic("select"); moveTo(i); } }}
               className={`relative z-10 flex-1 h-12 flex items-center justify-center rounded-full transition-colors active:scale-95 ${
                 on ? (isDark ? "text-white" : "text-black") : isDark ? "text-white/50" : "text-black/45"
               }`}

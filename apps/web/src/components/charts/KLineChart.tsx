@@ -357,7 +357,7 @@ const PERIODS: Record<Timeframe, Period> = {
 // have, so they fell back to the browser's serif. Every label names Inter explicitly.
 const FONT = "Inter, system-ui, sans-serif";
 
-function buildStyles(isDark: boolean, chartType: ChartType, lastLine = true): DeepPartial<Styles> {
+function buildStyles(isDark: boolean, chartType: ChartType, lastLine = false): DeepPartial<Styles> {
   const grid = isDark ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.05)";
   const text = isDark ? "rgba(255, 255, 255, 0.38)" : "rgba(0, 0, 0, 0.45)";
   const cross = isDark ? "rgba(255, 255, 255, 0.22)" : "rgba(0, 0, 0, 0.2)";
@@ -468,7 +468,7 @@ interface KLineChartProps {
   range?: string;
   /** Candle mode: bars older than `beforeMs`, fetched when the user pans to the left edge. */
   loadOlder?: (beforeMs: number) => Promise<OHLCV[]>;
-  /** The dashed line across the chart at the last price (off for majors). */
+  /** The dashed line across the chart at the last price (off: the price tag on the axis is enough). */
   lastLine?: boolean;
 }
 
@@ -545,7 +545,7 @@ export function KLineChart({
   fit = false,
   range,
   loadOlder,
-  lastLine = true,
+  lastLine = false,
 }: KLineChartProps) {
   const { isDark } = useThemeStore();
   const containerRef = useRef<HTMLDivElement>(null);

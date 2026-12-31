@@ -4,6 +4,7 @@ import { ToastProvider } from "@/components/ui/Toast";
 import { DemoInterceptor } from "@/components/DemoInterceptor";
 import { Splash } from "@/components/layout/Splash";
 import { FeelProvider } from "@/components/FeelProvider";
+import { TabBarHost } from "@/components/layout/TabBar";
 import "./globals.css";
 
 const inter = Inter({ subsets: ["latin"], variable: "--font-inter" });
@@ -103,6 +104,7 @@ export default function RootLayout({
         <DemoInterceptor />
         <Splash />
         <ToastProvider>{children}</ToastProvider>
+        <TabBarHost />
       </body>
     </html>
   );
