@@ -580,3 +580,7 @@ input[type="number"]::-webkit-inner-spin-button {
   80% { transform: translateX(3px); }
 }
 .amount-shake { animation: amount-shake 320ms ease; }
+
+/* Horizontal chip rows scroll without a visible bar. */
+.no-scrollbar { scrollbar-width: none; -ms-overflow-style: none; }
+.no-scrollbar::-webkit-scrollbar { display: none; }

@@ -24,6 +24,15 @@ import { Sol } from "@/components/ui/Sol";
  */
 
 type AgeFilter = "all" | "1h" | "6h";
+type Tab = "trending" | "dex" | "recent" | "bonding" | "graduating" | "graduated";
+const TABS: { id: Tab; label: string }[] = [
+  { id: "trending", label: "Trending" },
+  { id: "dex", label: "DexScreener" },
+  { id: "recent", label: "Recent" },
+  { id: "bonding", label: "Bonding" },
+  { id: "graduating", label: "Graduating" },
+  { id: "graduated", label: "Graduated" },
+];
 const AGE_FILTERS: Array<{ id: AgeFilter; label: string; maxAgeMs: number }> = [
   // Trending is about now: "All" still means the last day, never days-old coins.
   { id: "all", label: "All", maxAgeMs: 24 * 60 * 60 * 1000 },
@@ -66,10 +75,20 @@ function timeAgo(timestamp: number): string {
   if (m < 60) return `${m}m`;
   const h = Math.floor(m / 60);
   if (h < 24) return `${h}h`;
-  return `${Math.floor(h / 24)}d`;
+  const d = Math.floor(h / 24);
+  if (d < 60) return `${d}d`;
+  if (d < 365) return `${Math.floor(d / 30)}mo`;
+  return `${Math.floor(d / 365)}y`;
+}
+
+function fmtPct(v: number): string {
+  if (v >= 100_000) return `${Math.round(v / 1000)}K%`;
+  if (v >= 1000) return `${Math.round(v).toLocaleString("en-US")}%`;
+  return `${v.toFixed(1)}%`;
 }
 
 function formatMC(value: number): string {
+  if (value >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(2)}B`;
   if (value >= 1_000_000) return `$${(value / 1_000_000).toFixed(2)}M`;
   if (value >= 1_000) return `$${(value / 1_000).toFixed(1)}K`;
   return `$${value.toFixed(0)}`;
@@ -140,18 +159,12 @@ export function TrendingRow({ token, isDark, onOpen }: {
         <div className={`text-sm font-mono ${isDark ? 'text-white/80' : 'text-gray-800'}`}>${formatNumber(token.volume24h || 0)}</div>
       </div>
 
-      {/* Fixed widths so MC and % line up down the list, with a real gap between. */}
-      <div className="shrink-0 w-[76px] text-right">
-        <div className={`text-[10px] uppercase ${isDark ? 'text-white/30' : 'text-black/30'}`}>MC</div>
-        <div className={`text-sm font-mono tabular-nums ${isDark ? 'text-white/80' : 'text-gray-800'}`}>{formatMC(token.marketCap || 0)}</div>
-      </div>
-
-      {/* Same two-line shape as MC (an empty label line on top), so the % sits on the
-          same baseline as the market cap instead of halfway between label and value. */}
-      <div className="shrink-0 w-[84px] ml-2 text-right">
-        <div className="text-[10px]" aria-hidden>&nbsp;</div>
-        <div className={`text-sm font-mono font-medium tabular-nums whitespace-nowrap ${positive ? 'text-up' : 'text-down'}`}>
-          {positive ? '+' : ''}{(token.priceChange24h ?? 0).toFixed(1)}%
+      {/* One column: market cap, and the 24h move under it, small, with an arrow. */}
+      <div className="shrink-0 min-w-[84px] text-right">
+        <div className={`text-sm font-mono font-medium tabular-nums ${isDark ? 'text-white/90' : 'text-gray-900'}`}>{formatMC(token.marketCap || 0)}</div>
+        <div className={`mt-0.5 inline-flex items-center justify-end gap-1 text-[11px] font-mono tabular-nums ${positive ? 'text-up' : 'text-down'}`}>
+          <svg viewBox="0 0 8 8" className={`h-[7px] w-[7px] ${positive ? '' : 'rotate-180'}`} aria-hidden><path d="M4 1 L7.5 7 L0.5 7 Z" fill="currentColor" /></svg>
+          {fmtPct(Math.abs(token.priceChange24h ?? 0))}
         </div>
       </div>
 
@@ -176,6 +189,21 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
   const router = useRouter();
   const { isDark } = useThemeStore();
   const [age, setAge] = useState<AgeFilter>("all");
+  const [tab, setTab] = useState<Tab>(() => {
+    if (typeof window === "undefined") return "trending";
+    const t = localStorage.getItem("polyx-home-tab");
+    return TABS.some((x) => x.id === t) ? (t as Tab) : "trending";
+  });
+  const pickTab = (t: Tab) => { setTab(t); try { localStorage.setItem("polyx-home-tab", t); } catch {} };
+  const [dex, setDex] = useState<PulseToken[] | null>(null);
+  useEffect(() => {
+    if (tab !== "dex") return;
+    let alive = true;
+    const load = () => fetch("/api/dex-top").then((r) => r.json()).then((d) => { if (alive && Array.isArray(d)) setDex(d); }).catch(() => {});
+    load();
+    const t = setInterval(load, 30_000);
+    return () => { alive = false; clearInterval(t); };
+  }, [tab]);
 
   const { newPairs, graduatingPairs, graduatedPairs, connectRealtime } = usePulseStore();
 
@@ -210,15 +238,49 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
     return top.slice(0, limit);
   }, [newPairs, graduatingPairs, graduatedPairs, age, limit]);
 
-  const openToken = (address: string) => router.push(`/token/${address}?source=pulse`);
+  // The other tabs read the same live feed, just cut differently.
+  const rows = useMemo(() => {
+    const visible = (l: PulseToken[]) => l.filter((t) => t.source !== "mayhem");
+    const prog = (t: PulseToken) => t.progress ?? 0;
+    switch (tab) {
+      case "trending": return trending;
+      case "dex": return dex ?? [];
+      case "recent": return visible(newPairs).slice().sort((a, b) => b.createdAt - a.createdAt).slice(0, limit);
+      case "bonding": {
+        const seen = new Set<string>();
+        return visible([...newPairs, ...graduatingPairs])
+          .filter((t) => (seen.has(t.address) ? false : (seen.add(t.address), true)))
+          .filter((t) => prog(t) > 0 && prog(t) < 100)
+          .sort((a, b) => prog(b) - prog(a))
+          .slice(0, limit);
+      }
+      case "graduating": return visible(graduatingPairs).slice().sort((a, b) => prog(b) - prog(a)).slice(0, limit);
+      case "graduated": return visible(graduatedPairs).slice(0, limit);
+    }
+  }, [tab, trending, dex, newPairs, graduatingPairs, graduatedPairs, limit]);
+
+  // Established coins aren't in the pump feed; their page loads like any other coin.
+  const openToken = (address: string) => router.push(tab === "dex" ? `/token/${address}` : `/token/${address}?source=pulse`);
 
   return (
     <div className={grow ? "flex-1 flex flex-col" : fill ? "flex-1 min-h-0 flex flex-col" : undefined}>
-      <div className="flex items-center justify-between gap-3 mb-2 px-1">
-        <h2 className={`text-[11px] font-semibold uppercase tracking-[0.14em] ${isDark ? 'text-white/70' : 'text-black/60'}`}>
-          Trending
-        </h2>
-        <div className={`flex items-center p-0.5 rounded-xl border ${
+      <div className="flex items-center justify-between gap-2 mb-2 px-1">
+        <div className="flex-1 min-w-0 flex items-center gap-1 overflow-x-auto no-scrollbar -mx-1 px-1">
+          {TABS.map((t) => (
+            <button
+              key={t.id}
+              onClick={() => pickTab(t.id)}
+              className={`shrink-0 px-3 py-1 rounded-full text-xs font-medium transition-colors ${
+                tab === t.id
+                  ? isDark ? 'bg-white/[0.12] text-white' : 'bg-black/[0.08] text-black'
+                  : isDark ? 'text-white/45 hover:text-white/80' : 'text-black/45 hover:text-black/80'
+              }`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {tab === "trending" && <div className={`shrink-0 flex items-center p-0.5 rounded-xl border ${
           isDark ? 'bg-white/5 border-white/10' : 'bg-black/5 border-black/10'
         }`}>
           {AGE_FILTERS.map((f) => (
@@ -234,7 +296,7 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
               {f.label}
             </button>
           ))}
-        </div>
+        </div>}
       </div>
 
       {/* Fixed-height box with internal scroll, the page itself never grows. */}
@@ -242,13 +304,12 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
         isDark ? 'border-white/10 bg-white/[0.04]' : 'border-black/10 bg-white'
       }`}>
         <div className={`${grow ? "flex-1 p-1.5 space-y-0.5" : `${fill ? "flex-1 min-h-0" : heightClass} trend-list overflow-y-auto overscroll-contain p-1.5 space-y-0.5`}`}>
-          {trending.length === 0 ? (
-            <div className={`flex flex-col items-center justify-center h-full ${isDark ? 'text-white/40' : 'text-gray-400'}`}>
-              <Activity className="h-8 w-8 mb-2 opacity-40" />
-              <span className="text-sm">No trending coins</span>
+          {rows.length === 0 ? (
+            <div className={`flex flex-col items-center justify-center h-full py-10 ${isDark ? 'text-white/40' : 'text-gray-400'}`}>
+              <Activity className="h-8 w-8 opacity-40" />
             </div>
           ) : (
-            trending.map((t) => (
+            rows.map((t) => (
               <TrendingRow key={t.address} token={t} isDark={isDark} onOpen={() => openToken(t.address)} />
             ))
           )}

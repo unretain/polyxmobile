@@ -19,7 +19,7 @@ import { executeClientWithdraw } from "@/lib/mobileSwap";
 import { SwapPanel } from "@/components/trading/SwapPanel";
 import { OnrampModal } from "@/components/onramp/OnrampModal";
 import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
-import { KeyRound, Plus, User, Pencil } from "lucide-react";
+import { KeyRound, Plus, User, Pencil, Coins, ChevronRight } from "lucide-react";
 import { ExportKeySheet } from "@/components/wallet/ExportKeySheet";
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
@@ -70,6 +70,7 @@ export default function WalletPage() {
 
   const [panel, setPanel] = useState<Panel>("deposit");
   const [buyOpen, setBuyOpen] = useState(false);
+  const [cryptoOpen, setCryptoOpen] = useState(false);
   const [balance, setBalance] = useState<BalanceResponse | null>(null);
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
@@ -256,23 +257,46 @@ export default function WalletPage() {
       {panel === "swap" && <SwapPanel />}
 
       {/* Deposit panel */}
+      {/* Deposit: card / Apple Pay opens the buy widget; crypto shows the address. */}
       {panel === "deposit" && (
-        <div className={`${card} p-6`}>
-          <div className="text-center space-y-4">
-            <div>
-              <div className={`p-4 rounded-xl ${isDark ? "bg-black/30" : "bg-gray-100"}`}>
-                <code className={`text-sm font-mono break-all ${isDark ? "text-white" : "text-black"}`}>{wallet.publicKey}</code>
+        <div className={`${card} p-2 space-y-1`}>
+          <button
+            onClick={() => setBuyOpen(true)}
+            className={`press w-full flex items-center gap-3 px-3 py-3.5 rounded-xl text-left ${isDark ? "hover:bg-white/5" : "hover:bg-black/[0.04]"}`}
+          >
+            <span className={`h-9 w-9 shrink-0 rounded-full flex items-center justify-center ${isDark ? "bg-white text-black" : "bg-black text-white"}`}>
+              <svg viewBox="0 0 24 24" className="h-4 w-4" fill="currentColor" aria-hidden>
+                <path d="M16.37 12.62c-.02-2.3 1.88-3.4 1.96-3.46-1.07-1.56-2.73-1.78-3.32-1.8-1.41-.14-2.76.83-3.47.83-.72 0-1.82-.81-3-.79-1.54.02-2.97.9-3.76 2.28-1.6 2.78-.41 6.9 1.15 9.16.76 1.1 1.67 2.34 2.86 2.3 1.15-.05 1.58-.74 2.97-.74 1.38 0 1.77.74 2.98.72 1.23-.02 2.01-1.12 2.76-2.23.87-1.28 1.23-2.52 1.25-2.58-.03-.01-2.4-.92-2.42-3.65zM14.1 5.86c.63-.77 1.06-1.83.94-2.89-.91.04-2.02.61-2.67 1.37-.58.67-1.1 1.76-.96 2.8 1.02.08 2.06-.52 2.69-1.28z" />
+              </svg>
+            </span>
+            <span className={`flex-1 text-sm font-medium ${isDark ? "text-white" : "text-black"}`}>Apple Pay or card</span>
+            <ChevronRight className={`h-4 w-4 ${isDark ? "text-white/30" : "text-black/30"}`} />
+          </button>
+          <button
+            onClick={() => setCryptoOpen((o) => !o)}
+            className={`press w-full flex items-center gap-3 px-3 py-3.5 rounded-xl text-left ${isDark ? "hover:bg-white/5" : "hover:bg-black/[0.04]"}`}
+          >
+            <span className="h-9 w-9 shrink-0 rounded-full flex items-center justify-center bg-[#D4785A]/15 text-[#D4785A]">
+              <Coins className="h-4 w-4" />
+            </span>
+            <span className={`flex-1 text-sm font-medium ${isDark ? "text-white" : "text-black"}`}>Crypto</span>
+            <ChevronRight className={`h-4 w-4 transition-transform ${cryptoOpen ? "rotate-90" : ""} ${isDark ? "text-white/30" : "text-black/30"}`} />
+          </button>
+          {cryptoOpen && (
+            <div className="px-3 pb-3 space-y-2">
+              <div className={`p-3 rounded-xl ${isDark ? "bg-black/30" : "bg-gray-100"}`}>
+                <code className={`text-xs font-mono break-all ${isDark ? "text-white/80" : "text-black/80"}`}>{wallet.publicKey}</code>
               </div>
+              <button
+                onClick={copyAddress}
+                className={`w-full py-2.5 rounded-xl text-sm font-medium flex items-center justify-center gap-2 transition-colors ${
+                  copied ? "bg-up/15 text-up" : "bg-[#F2F0EB] text-black"
+                }`}
+              >
+                {copied ? (<><Check className="h-4 w-4" />Copied</>) : (<><Copy className="h-4 w-4" />Copy address</>)}
+              </button>
             </div>
-            <button
-              onClick={copyAddress}
-              className={`w-full py-3 rounded-xl font-medium flex items-center justify-center gap-2 transition-colors ${
-                copied ? "bg-up/15 text-up" : "bg-[#D4785A] text-white hover:bg-[#DE8A6E]"
-              }`}
-            >
-              {copied ? (<><Check className="h-5 w-5" />Copied!</>) : (<><Copy className="h-5 w-5" />Copy Address</>)}
-            </button>
-          </div>
+          )}
         </div>
       )}
 
