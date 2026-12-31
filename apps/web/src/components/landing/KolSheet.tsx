@@ -11,6 +11,8 @@ import { BalanceFigures, money } from "./WalletBalance";
 import { feel, haptic } from "@/lib/feel";
 import { Sol } from "@/components/ui/Sol";
 import { PnlLine, type PnlPoint } from "@/components/charts/PnlLine";
+import { Sheet } from "@/components/ui/Sheet";
+import { xHandle } from "@/lib/useKolInfo";
 
 export { Sol };
 
@@ -157,20 +159,28 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
           const days = Array.isArray(j?.days) ? j.days : [];
           if (days.length || !j?.partial) setPnl(days);
           setPoints(Array.isArray(j?.points) ? j.points : []);
-          if (j?.partial && n < 120) timer = setTimeout(() => load(n + 1), n < 3 ? 1500 : 3000);
+          if (j?.partial && n < 240) timer = setTimeout(() => load(n + 1), n < 3 ? 1500 : n < 40 ? 3000 : 6000);
         })
         .catch(() => { if (alive) setPnl((p) => p ?? []); });
     load(0);
     return () => { alive = false; if (timer) clearTimeout(timer); };
   }, [kol.wallet]);
 
+  // Mounted only while open by its parent: slide down first, then let it unmount.
+  const [open, setOpen] = useState(true);
+  const close = () => setOpen(false);
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
-  }, [onClose]);
+  }, []);
+  useEffect(() => {
+    if (open) return;
+    const t = setTimeout(onClose, 420);
+    return () => clearTimeout(t);
+  }, [open, onClose]);
 
   const byDay = useMemo(() => new Map((pnl || []).map((d) => [d.day, d.pnlSol])), [pnl]);
   const hasLine = points.length >= 2;
@@ -203,34 +213,30 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
   ];
 
   // Portaled to <body>: inside the page it sat under the footer's stacking layer.
-  return createPortal(
-    <div className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center sm:p-4">
-      <div className={`absolute inset-0 backdrop-blur-sm ${isDark ? "bg-black/60" : "bg-black/40"}`} onClick={onClose} />
-      <div className={`relative w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto rounded-t-3xl sm:rounded-2xl border p-5 ${isDark ? "bg-[#111] border-white/10 text-white" : "bg-white border-black/10 text-black"}`}>
-        <div className="flex items-start gap-3">
-          <div className={`relative h-12 w-12 shrink-0 overflow-hidden rounded-full flex items-center justify-center text-base font-bold ${isDark ? "bg-white/10 text-white/50" : "bg-black/10 text-black/50"}`}>
+  return (
+    <Sheet open={open} onClose={close} zIndex={110} className="pb-5">
+        <div className="flex items-center gap-3">
+          <div className={`relative h-[52px] w-[52px] shrink-0 overflow-hidden rounded-full flex items-center justify-center text-base font-bold ${isDark ? "bg-white/10 text-white/50" : "bg-black/10 text-black/50"}`}>
             {kol.name.charAt(0).toUpperCase()}
             {kol.avatar && (
               <Image src={kol.avatar} alt="" fill className="object-cover" unoptimized onError={(e) => { e.currentTarget.style.display = "none"; }} />
             )}
           </div>
           <div className="flex-1 min-w-0">
-            <div className="flex items-center gap-2">
-              <h2 className="text-lg font-semibold leading-tight break-words">{kol.name}</h2>
+            <div className="flex items-center gap-2 min-w-0">
+              <h2 className="text-lg font-semibold leading-tight truncate">{kol.name}</h2>
               {kol.twitter && (
-                <a href={kol.twitter} target="_blank" rel="noopener noreferrer" aria-label={`${kol.name} on X`} className={`p-1 ${muted} hover:text-[#D4785A]`}>
-                  <XLogo className="h-3.5 w-3.5" />
+                <a href={kol.twitter} target="_blank" rel="noopener noreferrer" aria-label={`${kol.name} on X`} className={`shrink-0 inline-flex items-center gap-1 text-xs ${muted}`}>
+                  <XLogo className="h-3 w-3" />
+                  {xHandle(kol.twitter)}
                 </a>
               )}
             </div>
-            <button onClick={copy} className={`mt-0.5 inline-flex items-center gap-1 text-xs font-mono ${muted} hover:text-[#D4785A]`}>
-              {kol.wallet.slice(0, 4)}…{kol.wallet.slice(-4)}
+            <button onClick={copy} className={`mt-0.5 inline-flex items-center gap-1 text-xs tabular-nums ${muted}`}>
               {copied ? <Check className="h-3 w-3 text-up" /> : <Copy className="h-3 w-3" />}
+              {kol.wallet.slice(0, 4)}…{kol.wallet.slice(-4)}
             </button>
           </div>
-          <button onClick={onClose} className={`p-1.5 -m-1.5 rounded-full ${isDark ? "hover:bg-white/10 text-white/60" : "hover:bg-black/10 text-black/50"}`}>
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
         <div className="mt-4">
@@ -262,7 +268,7 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
           <div className="flex items-center justify-between mb-3">
             <div className="min-w-0">
               <div className={`text-[10px] font-semibold uppercase tracking-wider ${muted}`}>{header}</div>
-              {pnl == null ? (
+              {pnl == null && !hasLine ? (
                 <div className={`mt-1 h-4 w-20 rounded ${isDark ? "bg-white/[0.06]" : "bg-black/[0.06]"}`} />
               ) : (
                 <div className="flex items-baseline gap-2">
@@ -307,7 +313,7 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
               <Link
                 key={h.mint}
                 href={`/token/${h.mint}`}
-                onClick={onClose}
+                onClick={close}
                 className={`flex items-center gap-3 px-2 py-2 rounded-xl ${isDark ? "hover:bg-white/5" : "hover:bg-black/[0.04]"}`}
               >
                 <div className={`relative h-8 w-8 shrink-0 overflow-hidden rounded-full flex items-center justify-center text-xs font-bold ${isDark ? "bg-white/10 text-white/50" : "bg-black/10 text-black/50"}`}>
@@ -332,8 +338,6 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
             ))}
           </div>
         )}
-      </div>
-    </div>,
-    document.body
+    </Sheet>
   );
 }

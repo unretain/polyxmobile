@@ -5,9 +5,10 @@
  * tracking (name, an emoji or photo for its chart bubble, notifications).
  */
 import { useEffect, useRef, useState } from "react";
-import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Bell, BellOff, Check, Copy, ImagePlus, X } from "lucide-react";
+import { Bell, BellOff, Check, Copy, ImagePlus } from "lucide-react";
+import { Sheet } from "@/components/ui/Sheet";
+import { useKolInfo, xHandle } from "@/lib/useKolInfo";
 import { useWalletValue } from "@/lib/useWalletValue";
 import { BalanceFigures } from "@/components/landing/WalletBalance";
 import { SolDelta, fmtSol } from "@/components/landing/KolSheet";
@@ -54,6 +55,10 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
   const [copied, setCopied] = useState(false);
   const fileRef = useRef<HTMLInputElement>(null);
   const short = `${wallet.slice(0, 4)}…${wallet.slice(-4)}`;
+  const kol = useKolInfo(wallet);
+  // Mounted only while open by its parents: slide down first, then let them unmount it.
+  const [open, setOpen] = useState(true);
+  const close = () => setOpen(false);
 
   useEffect(() => { setName(tracked?.label || ""); }, [tracked?.label]);
 
@@ -69,7 +74,7 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
           if (!alive) return;
           const pts = Array.isArray(j?.points) ? j.points : [];
           if (pts.length || !j?.partial) setPoints(pts);
-          if (j?.partial && n < 120) timer = setTimeout(() => load(n + 1), n < 3 ? 1500 : 3000);
+          if (j?.partial && n < 240) timer = setTimeout(() => load(n + 1), n < 3 ? 1500 : n < 40 ? 3000 : 6000);
         })
         .catch(() => { if (alive) setPoints((p) => p ?? []); });
     load(0);
@@ -81,12 +86,17 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
   }, [wallet]);
 
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") onClose(); };
+    const onKey = (e: KeyboardEvent) => { if (e.key === "Escape") setOpen(false); };
     window.addEventListener("keydown", onKey);
     const prev = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     return () => { window.removeEventListener("keydown", onKey); document.body.style.overflow = prev; };
-  }, [onClose]);
+  }, []);
+  useEffect(() => {
+    if (open) return;
+    const t = setTimeout(onClose, 420);
+    return () => clearTimeout(t);
+  }, [open, onClose]);
 
   const copy = async () => {
     try {
@@ -97,7 +107,11 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
     } catch { /* clipboard blocked */ }
   };
 
-  const track = () => { upsertTrackedWallet({ address: wallet, emoji: "🐳" }); feel("success"); };
+  // A KOL is tracked as themselves: their name and photo, no emoji.
+  const track = () => {
+    upsertTrackedWallet(kol ? { address: wallet, label: kol.name.slice(0, 24), ...(kol.avatar ? { image: kol.avatar } : { emoji: "🐳" }) } : { address: wallet, emoji: "🐳" });
+    feel("success");
+  };
   const saveName = () => { if (tracked && name.trim() !== (tracked.label || "")) upsertTrackedWallet({ address: wallet, label: name.trim().slice(0, 24) || undefined }); };
   const pickPhoto = async (f: File | undefined) => {
     if (!f) return;
@@ -108,25 +122,30 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
   const card = `rounded-2xl border ${isDark ? "border-white/10 bg-white/[0.03]" : "border-black/10 bg-black/[0.02]"}`;
   const hasLine = (points?.length ?? 0) >= 2;
   const at = hasLine && points ? points[scrub ?? points.length - 1] : null;
-  const label = tracked?.label || short;
+  const displayName = tracked?.label || kol?.name || null;
+  const label = displayName || short;
+  const handle = xHandle(kol?.twitter ?? null);
+  // Their photo: a KOL's own, else what you gave them when tracking. A stranger's
+  // wallet gets no placeholder.
+  const faceImage = tracked?.image || kol?.avatar || undefined;
+  const faceEmoji = faceImage ? undefined : tracked?.emoji;
 
-  return createPortal(
-    <div className="fixed inset-0 z-[110] flex items-end sm:items-center justify-center sm:p-4">
-      <div className={`absolute inset-0 backdrop-blur-sm ${isDark ? "bg-black/60" : "bg-black/40"}`} onClick={onClose} />
-      <div
-        className={`relative w-full sm:max-w-lg max-h-[92dvh] overflow-y-auto overscroll-contain rounded-t-3xl sm:rounded-2xl border p-5 ${isDark ? "bg-[#111] border-white/10 text-white" : "bg-white border-black/10 text-black"}`}
-        style={{ paddingBottom: "max(var(--sab), 20px)" }}
-      >
-        <div className="flex items-start gap-3">
-          {/* A face only once you have tracked it and given it one; a stranger's wallet
-              gets no placeholder letter. */}
-          {tracked && (tracked.image || tracked.emoji) && (
-            <WalletFace image={tracked.image} emoji={tracked.emoji} label={label} isDark={isDark} />
-          )}
+  return (
+    <Sheet open={open} onClose={close} zIndex={110} className="pb-5">
+        <div className="flex items-center gap-3">
+          {(faceImage || faceEmoji) && <WalletFace image={faceImage} emoji={faceEmoji} label={label} size={52} isDark={isDark} />}
           <div className="flex-1 min-w-0">
-            {tracked?.label ? (
+            {displayName ? (
               <>
-                <h2 className="text-lg font-semibold leading-tight break-words">{tracked.label}</h2>
+                <div className="flex items-center gap-2 min-w-0">
+                  <h2 className="text-lg font-semibold leading-tight truncate">{displayName}</h2>
+                  {handle && kol?.twitter && (
+                    <a href={kol.twitter} target="_blank" rel="noopener noreferrer" className={`shrink-0 inline-flex items-center gap-1 text-xs ${muted}`}>
+                      <svg viewBox="0 0 24 24" className="h-3 w-3" fill="currentColor" aria-hidden><path d="M18.244 2.25h3.308l-7.227 8.26 8.502 11.24H16.17l-5.214-6.817L4.99 21.75H1.68l7.73-8.835L1.254 2.25H8.08l4.713 6.231zm-1.161 17.52h1.833L7.084 4.126H5.117z" /></svg>
+                      {handle}
+                    </a>
+                  )}
+                </div>
                 <button onClick={copy} className={`mt-0.5 inline-flex items-center gap-1 text-xs tabular-nums ${muted}`}>
                   {copied ? <Check className="h-3 w-3 text-up" /> : <Copy className="h-3 w-3" />}
                   {short}
@@ -139,9 +158,6 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
               </button>
             )}
           </div>
-          <button onClick={onClose} aria-label="Close" className={`p-1.5 -m-1.5 rounded-full ${isDark ? "hover:bg-white/10 text-white/60" : "hover:bg-black/10 text-black/50"}`}>
-            <X className="h-5 w-5" />
-          </button>
         </div>
 
         <div className="mt-4">
@@ -153,7 +169,7 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
           <button
             onClick={track}
             data-feel="press"
-            className="mt-4 w-full rounded-xl bg-[#F2F0EB] py-3 text-sm font-semibold text-black transition hover:brightness-95"
+            className="press mt-4 w-full rounded-full bg-[#D4785A] py-3.5 text-[15px] font-semibold text-white transition hover:brightness-95"
           >
             Track wallet
           </button>
@@ -177,7 +193,7 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
                 {tracked.notify === false ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
               </button>
             </div>
-            <div className="grid grid-cols-9 gap-1">
+            {!kol && <div className="grid grid-cols-9 gap-1">
               {EMOJI.map((e) => (
                 <button
                   key={e}
@@ -195,7 +211,7 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
                 <ImagePlus className="h-4 w-4" />
               </button>
               <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { pickPhoto(e.target.files?.[0]); e.target.value = ""; }} />
-            </div>
+            </div>}
             <button onClick={() => { untrackWallet(wallet); feel("tap"); }} className={`text-xs ${muted} hover:text-[#EF8A80]`}>
               Stop tracking
             </button>
@@ -235,7 +251,7 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
               <Link
                 key={`${t.mint}-${t.at}-${i}`}
                 href={`/token/${t.mint}`}
-                onClick={onClose}
+                onClick={close}
                 className={`flex items-center gap-3 rounded-xl px-2 py-2 ${isDark ? "hover:bg-white/5" : "hover:bg-black/[0.04]"}`}
               >
                 <div className={`relative h-8 w-8 shrink-0 overflow-hidden rounded-full flex items-center justify-center text-xs font-bold ${isDark ? "bg-white/10 text-white/50" : "bg-black/10 text-black/50"}`}>
@@ -257,8 +273,6 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
             ))
           )}
         </div>
-      </div>
-    </div>,
-    document.body
+    </Sheet>
   );
 }
