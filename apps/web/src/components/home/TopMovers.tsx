@@ -20,78 +20,26 @@ function fmtCap(v: number | null): string {
   return `$${Math.round(v)}`;
 }
 
-interface Bar { timestamp: number; open?: number; close: number }
-
-const POINTS = 60;
-
-/**
- * Bars spread over the coin's last day (or its whole life, if younger) as POINTS even
- * steps: each step is the average close of the bars in it, and a quiet step carries
- * the last price. Young coins get a full line, not a few dots; noisy pools get a calm
- * one; a coin quiet all day still shows its last stretch.
- */
-function resample(raw: Bar[]): number[] {
-  const bars = raw.filter((b) => b.close > 0 && b.timestamp > 0).sort((x, y) => x.timestamp - y.timestamp);
-  if (bars.length < 2) return [];
-  const now = Date.now();
-  let start = Math.max(now - DAY_MS, bars[0].timestamp);
-  let end = now;
-  if (bars[bars.length - 1].timestamp < start) { start = bars[0].timestamp; end = bars[bars.length - 1].timestamp; }
-  if (!(end > start)) return [];
-  const step = (end - start) / POINTS;
-  const out: number[] = [];
-  let i = 0;
-  let last = bars[0].open && bars[0].open > 0 ? bars[0].open : bars[0].close;
-  while (i < bars.length && bars[i].timestamp < start) last = bars[i++].close;
-  for (let k = 0; k < POINTS; k++) {
-    const until = start + step * (k + 1);
-    let sum = 0, n = 0;
-    while (i < bars.length && bars[i].timestamp <= until) { sum += bars[i].close; n++; last = bars[i++].close; }
-    out.push(n ? sum / n : last);
-  }
-  out.push(last); // end on the latest price
-  return out;
-}
-
-/** The last day of each coin, shared by every card and kept five minutes. */
-const sparkCache = new Map<string, { at: number; v: Promise<number[]> }>();
-async function bars(url: string, wrapped: boolean): Promise<Bar[]> {
-  const r = await fetch(url);
-  if (!r.ok) return [];
-  const j = await r.json();
-  return (wrapped ? j?.data : j) || [];
-}
-function sparkline(m: Mover): Promise<number[]> {
-  const hit = sparkCache.get(m.address);
-  if (hit && Date.now() - hit.at < 5 * 60_000) return hit.v;
-  const v = (async () => {
-    try {
-      if (m.major) return resample(await bars(`/api/majors/${m.symbol}/ohlc?days=1`, false));
-      // 5m bars; when they stop short of a day on an older coin, 15m bars reach further.
-      let got = await bars(`/api/pulse/ohlcv/${m.address}?timeframe=5m`, true);
-      const first = got.reduce((t, b) => Math.min(t, b.timestamp), Infinity);
-      if (got.length >= 90 && first > Date.now() - DAY_MS * 0.8) {
-        const wider = await bars(`/api/pulse/ohlcv/${m.address}?timeframe=15m`, true);
-        if (wider.length > 1) got = wider;
-      }
-      return resample(got);
-    } catch {
-      return [];
-    }
-  })();
-  sparkCache.set(m.address, { at: Date.now(), v });
-  v.then((pts) => { if (!pts.length) sparkCache.delete(m.address); });
-  return v;
+/** Lines for the cards, one server call for all of them (api/spark). */
+function useSparks(mints: string[]): Record<string, number[]> {
+  const [lines, setLines] = useState<Record<string, number[]>>({});
+  const key = [...mints].sort().join(",");
+  useEffect(() => {
+    if (!key) return;
+    let alive = true;
+    const load = () => fetch(`/api/spark?mints=${key}`)
+      .then((r) => (r.ok ? r.json() : {}))
+      .then((d) => { if (alive) setLines((old) => ({ ...old, ...d })); })
+      .catch(() => {});
+    load();
+    const id = setInterval(load, 5 * 60_000);
+    return () => { alive = false; clearInterval(id); };
+  }, [key]);
+  return lines;
 }
 
 /** A small line of the day, with a flat faint fill under it. */
-function Spark({ mover }: { mover: Mover }) {
-  const [pts, setPts] = useState<number[] | null>(null);
-  useEffect(() => {
-    let alive = true;
-    sparkline(mover).then((p) => { if (alive) setPts(p); });
-    return () => { alive = false; };
-  }, [mover]);
+function Spark({ pts }: { pts: number[] | undefined }) {
   const W = 120, H = 40;
   if (!pts || pts.length < 2) return <div className="h-10" />;
   // Range from the 2nd to 98th percentile, so one bad tick doesn't flatten the rest.
@@ -150,6 +98,7 @@ export function TopMovers({ majors, dex, isDark }: { majors: MajorQuote[] | null
     return Array.from(out.values()).sort((a, b) => b.change - a.change).slice(0, COUNT);
   }, [majors, dex, newPairs, graduatingPairs, graduatedPairs]);
 
+  const sparks = useSparks(movers.map((m) => m.address));
   if (!movers.length) return null;
   return (
     <section>
@@ -172,7 +121,7 @@ export function TopMovers({ majors, dex, isDark }: { majors: MajorQuote[] | null
                 <div className={`text-[11px] truncate ${isDark ? "text-white/45" : "text-black/45"}`}>{m.name}</div>
               </div>
             </div>
-            <div className="mt-2"><Spark mover={m} /></div>
+            <div className="mt-2"><Spark pts={sparks[m.address]} /></div>
             <div className="mt-2 flex items-baseline justify-between gap-1">
               <span className="text-[13px] font-semibold tabular-nums text-up truncate">{fmtPct(m.change)}</span>
               <span className={`text-xs tabular-nums truncate ${isDark ? "text-white/45" : "text-black/45"}`}>{fmtCap(m.marketCap)}</span>
