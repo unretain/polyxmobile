@@ -7,7 +7,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import Link from "next/link";
-import { Bell, BellOff, Check, Copy, ExternalLink, ImagePlus, X } from "lucide-react";
+import { Bell, BellOff, Check, Copy, ImagePlus, X } from "lucide-react";
 import { useWalletValue } from "@/lib/useWalletValue";
 import { BalanceFigures } from "@/components/landing/WalletBalance";
 import { SolDelta, fmtSol } from "@/components/landing/KolSheet";
@@ -19,7 +19,7 @@ import { useTrackedWallets, shrinkImage } from "@/lib/useTracked";
 
 interface WalletTrade { mint: string; at: number; side: "buy" | "sell"; sol: number; symbol: string | null; logo: string | null }
 
-const EMOJI = ["🐳", "🦈", "🐸", "🦍", "🐂", "🐻", "🚀", "💎", "🔥", "👑", "🎯", "🧠", "⚡", "🤡", "💀", "👀"];
+export const EMOJI = ["🐳", "🦈", "🐸", "🦍", "🐂", "🐻", "🚀", "💎", "🔥", "👑", "🎯", "🧠", "⚡", "🤡", "💀", "👀"];
 
 const ago = (ms: number) => {
   const s = Math.max(0, Math.floor((Date.now() - ms) / 1000));
@@ -122,9 +122,6 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
                 {short}
                 {copied ? <Check className="h-3 w-3 text-up" /> : <Copy className="h-3 w-3" />}
               </button>
-              <a href={`https://solscan.io/account/${wallet}`} target="_blank" rel="noopener noreferrer" aria-label="Solscan" className={`${muted} hover:text-[#D4785A]`}>
-                <ExternalLink className="h-3 w-3" />
-              </a>
             </div>
           </div>
           <button onClick={onClose} aria-label="Close" className={`p-1.5 -m-1.5 rounded-full ${isDark ? "hover:bg-white/10 text-white/60" : "hover:bg-black/10 text-black/50"}`}>

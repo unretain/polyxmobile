@@ -7,6 +7,8 @@ export interface MobileWallet {
   createdAt: number;
   // Encrypted mnemonic for signing transactions (encrypted with device-specific key)
   encryptedMnemonic?: string;
+  /** Set by the user; shown instead of the address. */
+  name?: string;
 }
 
 interface MobileWalletState {
@@ -20,6 +22,7 @@ interface MobileWalletState {
   // Actions
   setWallet: (wallet: MobileWallet) => void;
   switchAccount: (publicKey: string) => void;
+  renameAccount: (publicKey: string, name: string) => void;
   removeAccount: (publicKey: string) => void;
   setPendingMnemonic: (mnemonic: string | null) => void;
   setOnboarding: (isOnboarding: boolean) => void;
@@ -89,6 +92,14 @@ const decryptMnemonic = (encrypted: string): string | null => {
   return null;
 };
 
+/** A wallet's display name: its own, else "Account N" by the order it was added. */
+export function accountName(w: MobileWallet, accounts: MobileWallet[]): string {
+  if (w.name) return w.name;
+  const order = [...accounts].sort((a, b) => (a.createdAt || 0) - (b.createdAt || 0));
+  const i = order.findIndex((a) => a.publicKey === w.publicKey);
+  return `Account ${i >= 0 ? i + 1 : 1}`;
+}
+
 export const useMobileWalletStore = create<MobileWalletState>()(
   persist(
     (set, get) => ({
@@ -100,10 +111,19 @@ export const useMobileWalletStore = create<MobileWalletState>()(
 
       // Setting the active wallet also upserts it into the accounts list, so
       // every wallet ever created/imported on this device stays switchable.
-      setWallet: (wallet) => set((state) => ({
-        wallet,
-        accounts: [wallet, ...state.accounts.filter((a) => a.publicKey !== wallet.publicKey)],
-      })),
+      setWallet: (wallet) => set((state) => {
+        // Keep a name already given to this address.
+        const name = wallet.name ?? state.accounts.find((a) => a.publicKey === wallet.publicKey)?.name;
+        const w = name ? { ...wallet, name } : wallet;
+        return { wallet: w, accounts: [w, ...state.accounts.filter((a) => a.publicKey !== wallet.publicKey)] };
+      }),
+      renameAccount: (publicKey, name) => set((state) => {
+        const n = name.trim().slice(0, 24) || undefined;
+        return {
+          wallet: state.wallet?.publicKey === publicKey ? { ...state.wallet, name: n } : state.wallet,
+          accounts: state.accounts.map((a) => (a.publicKey === publicKey ? { ...a, name: n } : a)),
+        };
+      }),
       switchAccount: (publicKey) => set((state) => {
         const next = state.accounts.find((a) => a.publicKey === publicKey);
         return next ? { wallet: next, pendingMnemonic: null } : {};

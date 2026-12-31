@@ -55,21 +55,21 @@ export function ToastProvider({ children }: { children: ReactNode }) {
       {children}
 
       {/* Toast container - top center */}
-      <div className="fixed top-4 left-1/2 -translate-x-1/2 z-[100] flex flex-col gap-2 pointer-events-none">
+      <div className="fixed top-[calc(var(--sat,0px)+0.75rem)] left-1/2 -translate-x-1/2 z-[140] flex flex-col items-center gap-2 pointer-events-none w-max max-w-[calc(100vw-2rem)]">
         {toasts.map((toast) => (
           <div
             key={toast.id}
-            className="pointer-events-auto flex items-center gap-3 px-4 py-3 shadow-xl border-2 border-[#D4785A] bg-[#1a1a1a] text-white animate-in slide-in-from-top-5 fade-in duration-200"
+            className="pointer-events-auto flex items-center gap-2.5 pl-3.5 pr-2 py-2.5 rounded-full border border-white/15 bg-white/10 backdrop-blur-xl backdrop-saturate-150 shadow-[0_8px_32px_rgba(0,0,0,0.35)] text-white animate-in slide-in-from-top-5 fade-in duration-200"
           >
-            {toast.type === "success" && <Check className="h-5 w-5 flex-shrink-0 text-[#D4785A]" />}
-            {toast.type === "error" && <AlertCircle className="h-5 w-5 flex-shrink-0 text-[#D4785A]" />}
-            {toast.type === "info" && <Info className="h-5 w-5 flex-shrink-0 text-[#D4785A]" />}
+            {toast.type === "success" && <Check className="h-4 w-4 flex-shrink-0 text-up" />}
+            {toast.type === "error" && <AlertCircle className="h-4 w-4 flex-shrink-0 text-down" />}
+            {toast.type === "info" && <Info className="h-4 w-4 flex-shrink-0 text-[#D4785A]" />}
             <span className="text-sm font-medium">{toast.message}</span>
             <button
               onClick={() => dismissToast(toast.id)}
-              className="ml-2 p-1 rounded hover:bg-white/20 transition-colors"
+              className="ml-1 p-1 rounded-full text-white/60 hover:bg-white/15 transition-colors"
             >
-              <X className="h-4 w-4" />
+              <X className="h-3.5 w-3.5" />
             </button>
           </div>
         ))}

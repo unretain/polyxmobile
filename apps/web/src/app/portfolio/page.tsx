@@ -29,7 +29,6 @@ import {
   BarChart3,
   ArrowUpRight,
   ArrowDownRight,
-  ExternalLink,
   Share2,
   X,
   Download,
@@ -1175,15 +1174,6 @@ function PositionCard({ position, isDark }: { position: Position; isDark: boolea
             <span className={`font-semibold text-sm truncate ${isDark ? "text-white" : "text-gray-900"}`}>
               {position.symbol || shortenAddress(position.mint, 4)}
             </span>
-            <a
-              href={`https://solscan.io/token/${position.mint}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={(e) => e.stopPropagation()}
-              className="text-[#D4785A]"
-            >
-              <ExternalLink className="w-3 h-3" />
-            </a>
           </div>
           <div className={`text-xs ${isDark ? "text-white/50" : "text-gray-500"}`}>
             {position.trades} trades

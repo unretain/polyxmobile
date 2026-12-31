@@ -8,11 +8,10 @@ import {
   ArrowDownLeft,
   ArrowUpRight,
   RefreshCw,
-  ExternalLink,
   CreditCard,
   Repeat,
 } from "lucide-react";
-import { useMobileWalletStore } from "@/stores/mobileWalletStore";
+import { useMobileWalletStore, accountName } from "@/stores/mobileWalletStore";
 import { useDemoStore } from "@/stores/demoStore";
 import { useThemeStore } from "@/stores/themeStore";
 import { shortenAddress } from "@/lib/wallet";
@@ -20,7 +19,8 @@ import { executeClientWithdraw } from "@/lib/mobileSwap";
 import { SwapPanel } from "@/components/trading/SwapPanel";
 import { OnrampModal } from "@/components/onramp/OnrampModal";
 import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
-import { Eye, EyeOff, KeyRound, Plus, Users } from "lucide-react";
+import { KeyRound, Plus, User, Pencil } from "lucide-react";
+import { ExportKeySheet } from "@/components/wallet/ExportKeySheet";
 
 const SOL_MINT = "So11111111111111111111111111111111111111112";
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
@@ -59,14 +59,13 @@ const ACTIONS: Array<{ id: Panel; label: string; icon: typeof CreditCard }> = [
 
 export default function WalletPage() {
   const router = useRouter();
-  const { wallet, accounts, switchAccount } = useMobileWalletStore();
+  const { wallet, accounts, switchAccount, renameAccount } = useMobileWalletStore();
   const { isDark } = useThemeStore();
 
   // Account management
   const [exportOpen, setExportOpen] = useState(false);
-  const [revealed, setRevealed] = useState(false);
-  const [phrase, setPhrase] = useState<string | null>(null);
-  const [phraseCopied, setPhraseCopied] = useState(false);
+  const [editing, setEditing] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
   const [onboardOpen, setOnboardOpen] = useState(false);
 
   const [panel, setPanel] = useState<Panel>("deposit");
@@ -225,9 +224,6 @@ export default function WalletPage() {
           <button onClick={copyAddress} className="p-1">
             {copied ? <Check className="h-4 w-4 text-up" /> : <Copy className={`h-4 w-4 ${isDark ? "text-white/40" : "text-black/40"}`} />}
           </button>
-          <a href={`https://solscan.io/account/${wallet.publicKey}`} target="_blank" rel="noopener noreferrer" className="p-1">
-            <ExternalLink className={`h-4 w-4 ${isDark ? "text-white/40" : "text-black/40"}`} />
-          </a>
         </div>
       </div>
 
@@ -362,7 +358,24 @@ export default function WalletPage() {
         {/* Switch between wallets on this device */}
         {accounts.length > 1 && (
           <div className="space-y-1">
-            {accounts.map((a) => (
+            {accounts.map((a) => editing === a.publicKey ? (
+              <form
+                key={a.publicKey}
+                onSubmit={(e) => { e.preventDefault(); renameAccount(a.publicKey, draft); setEditing(null); }}
+                className={`flex items-center gap-2.5 px-3 py-2 rounded-xl border ${isDark ? "border-[#D4785A]/50" : "border-[#D4785A]/60"}`}
+              >
+                <User className={`h-4 w-4 ${isDark ? "text-white/40" : "text-black/40"}`} />
+                <input
+                  autoFocus
+                  value={draft}
+                  maxLength={24}
+                  onChange={(e) => setDraft(e.target.value)}
+                  onBlur={() => { renameAccount(a.publicKey, draft); setEditing(null); }}
+                  placeholder={accountName({ ...a, name: undefined }, accounts)}
+                  className={`flex-1 min-w-0 bg-transparent outline-none text-sm ${isDark ? "text-white placeholder-white/30" : "text-black placeholder-black/30"}`}
+                />
+              </form>
+            ) : (
               <button
                 key={a.publicKey}
                 onClick={() => { if (a.publicKey !== wallet.publicKey) { switchAccount(a.publicKey); setBalance(null); setLoading(true); } }}
@@ -372,9 +385,18 @@ export default function WalletPage() {
                     : isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5"
                 }`}
               >
-                <Users className={`h-4 w-4 ${a.publicKey === wallet.publicKey ? (isDark ? "text-white" : "text-black") : isDark ? "text-white/40" : "text-black/40"}`} />
-                <span className={`flex-1 text-sm font-mono truncate ${isDark ? "text-white/70" : "text-black/70"}`}>
-                  {shortenAddress(a.publicKey, 6)}
+                <User className={`h-4 w-4 shrink-0 ${a.publicKey === wallet.publicKey ? (isDark ? "text-white" : "text-black") : isDark ? "text-white/40" : "text-black/40"}`} />
+                <span className="flex-1 min-w-0 flex items-baseline gap-2">
+                  <span className={`text-sm font-medium truncate ${isDark ? "text-white/85" : "text-black/85"}`}>{accountName(a, accounts)}</span>
+                  <span className={`text-[11px] font-mono shrink-0 ${isDark ? "text-white/35" : "text-black/35"}`}>{shortenAddress(a.publicKey, 4)}</span>
+                </span>
+                <span
+                  role="button"
+                  aria-label="Rename"
+                  onClick={(e) => { e.stopPropagation(); setDraft(a.name || ""); setEditing(a.publicKey); }}
+                  className={`p-1 -m-1 rounded ${isDark ? "text-white/30 hover:text-white/70" : "text-black/30 hover:text-black/70"}`}
+                >
+                  <Pencil className="h-3.5 w-3.5" />
                 </span>
                 {a.publicKey === wallet.publicKey && (
                   <span className="px-1.5 py-px rounded-full text-[10px] font-semibold text-white bg-[#D4785A]">Active</span>
@@ -386,12 +408,12 @@ export default function WalletPage() {
 
         <div className="grid grid-cols-2 gap-2">
           <button
-            onClick={() => { setExportOpen(true); setRevealed(false); setPhrase(null); }}
+            onClick={() => setExportOpen(true)}
             className={`flex items-center justify-center gap-2 py-3 rounded-xl border text-sm font-medium transition-colors ${
               isDark ? "border-white/10 text-white/70 hover:bg-white/5" : "border-black/10 text-black/70 hover:bg-black/5"
             }`}
           >
-            <KeyRound className="h-4 w-4" /> Export phrase
+            <KeyRound className="h-4 w-4" /> Export key
           </button>
           <button
             onClick={() => setOnboardOpen(true)}
@@ -404,62 +426,7 @@ export default function WalletPage() {
         </div>
       </div>
 
-      {/* Export recovery phrase, stays on this device, revealed only on tap */}
-      {exportOpen && (
-        <div className="fixed inset-0 z-[120] flex items-end sm:items-center justify-center sm:p-4">
-          <div className={`absolute inset-0 backdrop-blur-sm ${isDark ? "bg-black/60" : "bg-black/40"}`} onClick={() => setExportOpen(false)} />
-          <div className={`relative w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border shadow-2xl p-5 space-y-4 ${isDark ? "bg-[#111] border-white/10" : "bg-white border-gray-200"}`}>
-            <h2 className={`text-lg font-semibold ${isDark ? "text-white" : "text-gray-900"}`}>Recovery phrase</h2>
-            <button
-              onClick={async () => {
-                if (!revealed) {
-                  const m = await useMobileWalletStore.getState().getMnemonic();
-                  setPhrase(m);
-                  setRevealed(true);
-                } else setRevealed(false);
-              }}
-              className={`w-full rounded-xl border p-4 text-left ${isDark ? "border-white/10 bg-black/30" : "border-gray-200 bg-gray-50"}`}
-            >
-              {revealed && phrase ? (
-                <div className="grid grid-cols-3 gap-1.5">
-                  {phrase.split(" ").map((w, i) => (
-                    <span key={i} className={`text-xs font-mono ${isDark ? "text-white/80" : "text-gray-800"}`}>
-                      <span className={isDark ? "text-white/30" : "text-gray-400"}>{i + 1}.</span> {w}
-                    </span>
-                  ))}
-                </div>
-              ) : revealed && !phrase ? (
-                <span className="text-sm text-down">Wallet locked, re-import your phrase to export it.</span>
-              ) : (
-                <span className={`flex items-center justify-center gap-2 text-sm ${isDark ? "text-white/50" : "text-gray-500"}`}>
-                  <Eye className="h-4 w-4" /> Tap to reveal
-                </span>
-              )}
-            </button>
-            <div className="flex gap-2">
-              <button
-                onClick={async () => {
-                  const m = phrase ?? (await useMobileWalletStore.getState().getMnemonic());
-                  if (m) {
-                    await navigator.clipboard.writeText(m);
-                    setPhraseCopied(true);
-                    setTimeout(() => setPhraseCopied(false), 2000);
-                  }
-                }}
-                className="flex-1 py-3 rounded-xl text-sm font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors"
-              >
-                {phraseCopied ? "Copied!" : "Copy phrase"}
-              </button>
-              <button
-                onClick={() => setExportOpen(false)}
-                className={`px-5 rounded-xl border text-sm ${isDark ? "border-white/10 text-white/60" : "border-gray-200 text-gray-600"}`}
-              >
-                {revealed ? <EyeOff className="h-4 w-4" /> : "Close"}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
+      <ExportKeySheet open={exportOpen} onClose={() => setExportOpen(false)} isDark={isDark} />
 
       {/* Create / import another wallet (reuses onboarding) */}
       <WalletOnboarding isOpen={onboardOpen} onClose={() => { setOnboardOpen(false); fetchBalance(); }} />

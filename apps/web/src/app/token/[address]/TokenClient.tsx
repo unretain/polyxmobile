@@ -11,7 +11,6 @@ import Link from "next/link";
 import dynamic from "next/dynamic";
 import {
   ArrowLeft,
-  ExternalLink,
   Copy,
   Globe,
   Twitter,
@@ -284,8 +283,7 @@ function TradesTable({ trades, isLoading, symbol, isDark = true }: { trades: Tra
             <th className="pb-2 pr-4 font-medium">Amount</th>
             <th className="pb-2 pr-4 font-medium">Price</th>
             <th className="pb-2 pr-4 font-medium">Value</th>
-            <th className="pb-2 pr-4 font-medium">Wallet</th>
-            <th className="pb-2 font-medium">Tx</th>
+            <th className="pb-2 font-medium">Wallet</th>
           </tr>
         </thead>
         <tbody>
@@ -323,16 +321,6 @@ function TradesTable({ trades, isLoading, symbol, isDark = true }: { trades: Tra
                 >
                   {shortenAddress(trade.wallet, 4)}
                 </button>
-              </td>
-              <td className="py-2">
-                <a
-                  href={`https://solscan.io/tx/${trade.txHash}`}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className={isDark ? 'text-white/50 hover:text-white' : 'text-black/50 hover:text-black'}
-                >
-                  <ExternalLink className="h-4 w-4" />
-                </a>
               </td>
             </tr>
           ))}

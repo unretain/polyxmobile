@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import Link from "next/link";
-import { Mail, KeyRound, Users, Sun, Moon, ChevronRight, Fuel, Vibrate, Volume2, Trash2 } from "lucide-react";
+import { Mail, KeyRound, Sun, Moon, ChevronRight, Fuel, Vibrate, Volume2, Trash2 } from "lucide-react";
 import { signOut } from "next-auth/react";
 import { feel, feelPrefs } from "@/lib/feel";
 import { useThemeStore } from "@/stores/themeStore";
-import { useMobileWalletStore } from "@/stores/mobileWalletStore";
+import { useMobileWalletStore, accountName } from "@/stores/mobileWalletStore";
+import { ExportKeySheet } from "@/components/wallet/ExportKeySheet";
 import { EmailAuthModal } from "@/components/auth/EmailAuthModal";
 import { getPriorityFeeSol, setPriorityFeeSol } from "@/lib/mobileSwap";
 import { shortenAddress } from "@/lib/wallet";
@@ -19,6 +19,7 @@ export default function SettingsPage() {
 
   const [email, setEmail] = useState<string | null>(null);
   const [emailAuthOpen, setEmailAuthOpen] = useState(false);
+  const [exportOpen, setExportOpen] = useState(false);
   const [tip, setTip] = useState(0.0001);
   const [haptics, setHaptics] = useState(true);
   const [sounds, setSounds] = useState(true);
@@ -148,24 +149,25 @@ export default function SettingsPage() {
       {/* Wallet */}
       <div className={`${card} p-4 space-y-2`}>
         <p className={label}>Wallet</p>
-        <Link
-          href="/wallet"
-          className={`flex items-center gap-3 px-3 py-3 rounded-xl border transition-colors ${
+        <button
+          onClick={() => { setExportOpen(true); feel("tap"); }}
+          disabled={!wallet}
+          className={`w-full text-left flex items-center gap-3 px-3 py-3 rounded-xl border transition-colors ${
             isDark ? "border-white/10 hover:bg-white/5" : "border-black/10 hover:bg-black/5"
           }`}
         >
           <KeyRound className="h-4 w-4 text-[#D4785A]" />
           <div className="flex-1 min-w-0">
-            <p className={`text-sm ${rowText}`}>Export phrase, add or switch wallets</p>
+            <p className={`text-sm ${rowText}`}>Export private key</p>
             {wallet && (
-              <p className={`text-xs font-mono ${subText}`}>
-                {shortenAddress(wallet.publicKey, 6)}
-                {accounts.length > 1 && ` · ${accounts.length} wallets`}
+              <p className={`text-xs ${subText}`}>
+                {accountName(wallet, accounts)} · <span className="font-mono">{shortenAddress(wallet.publicKey, 4)}</span>
               </p>
             )}
           </div>
           <ChevronRight className={`h-4 w-4 ${subText}`} />
-        </Link>
+        </button>
+        <ExportKeySheet open={exportOpen} onClose={() => setExportOpen(false)} isDark={isDark} />
       </div>
 
       {/* Trading */}

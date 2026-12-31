@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { X, CreditCard, Loader2, CheckCircle2, ExternalLink, Delete } from "lucide-react";
+import { X, CreditCard, Loader2, CheckCircle2, Delete } from "lucide-react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
 import type { OnrampQuote } from "@/app/actions/createOnrampOrder";
@@ -376,16 +376,6 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
                 </p>
               </div>
               {error && <p className="text-sm text-down">{error}</p>}
-              {result?.url && (
-                <a
-                  href={result.url}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="inline-flex items-center gap-1.5 text-sm text-[#D4785A] hover:underline"
-                >
-                  View transaction <ExternalLink className="h-3.5 w-3.5" />
-                </a>
-              )}
               <button
                 onClick={handleClose}
                 className="w-full py-3 rounded-xl text-sm font-semibold bg-[#D4785A] text-white hover:bg-[#DE8A6E] transition-colors"

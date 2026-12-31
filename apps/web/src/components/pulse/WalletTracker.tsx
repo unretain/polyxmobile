@@ -1,14 +1,17 @@
 "use client";
 
-import { useState } from "react";
-import { X, Bell, Trash2, Plus } from "lucide-react";
+import { useRef, useState } from "react";
+import { X, Bell, Trash2, Plus, ImagePlus } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { shortenAddress } from "@/lib/wallet";
 import {
   getTrackedWallets,
   saveTrackedWallets,
+  upsertTrackedWallet,
   type TrackedWallet,
 } from "@/stores/pulseStore";
+import { useTrackedWallets, shrinkImage } from "@/lib/useTracked";
+import { WalletFace, EMOJI } from "@/components/token/TraderSheet";
 
 const SOLANA_ADDR = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -19,13 +22,19 @@ const SOLANA_ADDR = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
  */
 export function WalletTracker({ isDark }: { isDark: boolean }) {
   const [open, setOpen] = useState(false);
-  const [list, setList] = useState<TrackedWallet[]>([]);
+  const list = useTrackedWallets();
+  // Which row's face picker is open.
+  const [picking, setPicking] = useState<string | null>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const pickPhoto = async (f?: File) => {
+    if (!f || !picking) return;
+    try { upsertTrackedWallet({ address: picking, image: await shrinkImage(f), emoji: undefined }); } catch {}
+  };
   const [address, setAddress] = useState("");
   const [label, setLabel] = useState("");
   const [error, setError] = useState("");
 
   const openModal = () => {
-    setList(getTrackedWallets());
     setOpen(true);
     // Ask for browser-notification permission the first time the feature is used.
     try {
@@ -46,7 +55,6 @@ export function WalletTracker({ isDark }: { isDark: boolean }) {
       return;
     }
     const next = [{ address: addr, label: label.trim() || undefined }, ...list].slice(0, 25);
-    setList(next);
     saveTrackedWallets(next);
     setAddress("");
     setLabel("");
@@ -55,7 +63,6 @@ export function WalletTracker({ isDark }: { isDark: boolean }) {
 
   const remove = (addr: string) => {
     const next = list.filter((w) => w.address !== addr);
-    setList(next);
     saveTrackedWallets(next);
   };
 
@@ -116,18 +123,48 @@ export function WalletTracker({ isDark }: { isDark: boolean }) {
                 <p className={`py-6 text-center text-sm ${isDark ? "text-white/30" : "text-gray-400"}`}>No wallets tracked yet</p>
               ) : (
                 list.map((w) => (
-                  <div key={w.address} className={`flex items-center gap-2 px-3 py-2 rounded-xl ${isDark ? "bg-white/5" : "bg-gray-50"}`}>
-                    <div className="flex-1 min-w-0">
-                      {w.label && <span className={`text-sm font-medium mr-2 ${isDark ? "text-white" : "text-gray-900"}`}>{w.label}</span>}
-                      <span className={`text-xs font-mono ${isDark ? "text-white/40" : "text-gray-500"}`}>{shortenAddress(w.address, 6)}</span>
+                  <div key={w.address} className={`rounded-xl ${isDark ? "bg-white/5" : "bg-gray-50"}`}>
+                    <div className="flex items-center gap-2.5 px-2.5 py-2">
+                      <button
+                        onClick={() => setPicking(picking === w.address ? null : w.address)}
+                        aria-label="Pick emoji or photo"
+                        className={`rounded-full ${picking === w.address ? "ring-2 ring-[#D4785A]" : ""}`}
+                      >
+                        <WalletFace image={w.image} emoji={w.emoji} label={w.label || "+"} size={32} isDark={isDark} />
+                      </button>
+                      <div className="flex-1 min-w-0 flex items-baseline gap-2">
+                        {w.label && <span className={`text-sm font-medium truncate ${isDark ? "text-white" : "text-gray-900"}`}>{w.label}</span>}
+                        <span className={`text-xs font-mono shrink-0 ${isDark ? "text-white/40" : "text-gray-500"}`}>{shortenAddress(w.address, 4)}</span>
+                      </div>
+                      <button onClick={() => remove(w.address)} className={`p-1 rounded ${isDark ? "text-white/30 hover:text-down" : "text-gray-400 hover:text-down"}`}>
+                        <Trash2 className="h-3.5 w-3.5" />
+                      </button>
                     </div>
-                    <button onClick={() => remove(w.address)} className={`p-1 rounded ${isDark ? "text-white/30 hover:text-down" : "text-gray-400 hover:text-down"}`}>
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
+                    {picking === w.address && (
+                      <div className="grid grid-cols-9 gap-1 px-2.5 pb-2.5">
+                        {EMOJI.map((e) => (
+                          <button
+                            key={e}
+                            onClick={() => upsertTrackedWallet({ address: w.address, emoji: e, image: undefined })}
+                            className={`aspect-square rounded-lg text-lg leading-none transition-colors ${!w.image && w.emoji === e ? "bg-[#D4785A]/20 ring-1 ring-[#D4785A]/50" : isDark ? "hover:bg-white/10" : "hover:bg-black/5"}`}
+                          >
+                            {e}
+                          </button>
+                        ))}
+                        <button
+                          onClick={() => fileRef.current?.click()}
+                          aria-label="Use a photo"
+                          className={`aspect-square rounded-lg flex items-center justify-center transition-colors ${w.image ? "bg-[#D4785A] text-white" : isDark ? "text-white/40 hover:bg-white/10" : "text-black/40 hover:bg-black/5"}`}
+                        >
+                          <ImagePlus className="h-4 w-4" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 ))
               )}
             </div>
+            <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={(e) => { pickPhoto(e.target.files?.[0]); e.target.value = ""; }} />
           </div>
         </div>
       )}
