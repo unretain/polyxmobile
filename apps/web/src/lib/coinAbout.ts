@@ -188,7 +188,7 @@ async function sourceText(twitter: string): Promise<string | null | undefined> {
 }
 
 /** A public https host, not an IP, localhost or a private network name. */
-function publicHost(u: URL): boolean {
+export function publicHost(u: URL): boolean {
   const h = u.hostname.toLowerCase();
   if (u.protocol !== "https:" || !h.includes(".")) return false;
   if (/^[\d.]+$/.test(h) || h.includes(":") || h === "localhost") return false;

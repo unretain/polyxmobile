@@ -19,7 +19,7 @@ import { buyOut, demoSolUsd, freshCurve, priceSol, shrinkImage, DEMO_SUPPLY } fr
 import { SlideToConfirm } from "@/components/trade/SlideToConfirm";
 import { confirmed, failed } from "@/lib/feel";
 
-const FEE_CHOICES = [0, 0.5, 1, 2, 5];
+const FEE_CHOICES = [0, 0.5, 1, 2];
 const BUY_CHOICES = [0.1, 0.5, 1];
 
 function XLogo({ className }: { className?: string }) {
@@ -46,6 +46,7 @@ export default function LaunchPage() {
   const [website, setWebsite] = useState("");
   const [devBuy, setDevBuy] = useState(String(MIN_DEV_BUY_SOL));
   const [creatorFee, setCreatorFee] = useState("0.5");
+  const [customFee, setCustomFee] = useState(false);
   const [image, setImage] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -306,8 +307,27 @@ export default function LaunchPage() {
             <div className={section}>Creator fee</div>
             <div className="mt-2.5 flex gap-2">
               {FEE_CHOICES.filter((f) => f * 100 <= MAX_CREATOR_FEE_BPS).map((f) => (
-                <button key={f} onClick={() => setCreatorFee(String(f))} className={chip(feeNum === f)}>{f}%</button>
+                <button key={f} onClick={() => { setCustomFee(false); setCreatorFee(String(f)); }} className={chip(!customFee && feeNum === f)}>{f}%</button>
               ))}
+              {customFee ? (
+                <label className={`${chip(true)} flex items-center justify-center`}>
+                  <input
+                    autoFocus
+                    inputMode="decimal"
+                    value={creatorFee}
+                    onChange={(e) => {
+                      const v = e.target.value.replace(",", ".");
+                      if (/^\d{0,2}(\.\d{0,2})?$/.test(v)) setCreatorFee(v);
+                    }}
+                    aria-label="Custom creator fee"
+                    className="w-[3ch] min-w-0 bg-transparent text-right text-white outline-none"
+                    style={{ width: `${Math.max(1, creatorFee.length)}ch` }}
+                  />
+                  <span>%</span>
+                </label>
+              ) : (
+                <button onClick={() => { setCustomFee(true); setCreatorFee(""); }} className={chip(false)}>Custom</button>
+              )}
             </div>
           </div>
 

@@ -3,6 +3,7 @@ import { feedFetch } from "@/lib/feed";
 import { fallbackTokenInfo, dexSocials } from "@/lib/fallback";
 import { gzipped } from "@/lib/gzip";
 import { jupToken } from "@/lib/geckoTrades";
+import { onchainToken } from "@/lib/onchainToken";
 
 /** Fill a missing logo and fix decimals from Jupiter's token list; socials from DexScreener. */
 async function enrich(token: any, address: string) {
@@ -46,11 +47,16 @@ async function getHandler(
         headers: { "Cache-Control": "public, max-age=10" },
       });
     }
-    return NextResponse.json({ error: "Token not found" }, { status: 404 });
   } catch (error) {
     console.error(`[tokens/${address}] Fallback also failed:`, error);
-    return NextResponse.json({ error: "All data sources unavailable" }, { status: 503 });
   }
+
+  // No data source knows it: read it from the chain.
+  const chain = await onchainToken(address);
+  if (chain) {
+    return NextResponse.json(chain, { headers: { "Cache-Control": "public, max-age=10" } });
+  }
+  return NextResponse.json({ error: "Token not found" }, { status: 404 });
 }
 
 export const GET = gzipped(getHandler);

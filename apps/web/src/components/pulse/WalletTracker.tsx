@@ -1,7 +1,7 @@
 "use client";
 
 import { useRef, useState } from "react";
-import { Bell, Trash2, Plus, ImagePlus } from "lucide-react";
+import { Eye, Trash2, Plus, ImagePlus } from "lucide-react";
 import { Sheet } from "@/components/ui/Sheet";
 import { cn } from "@/lib/utils";
 import { shortenAddress } from "@/lib/wallet";
@@ -79,7 +79,7 @@ export function WalletTracker({ isDark }: { isDark: boolean }) {
         className={`press relative flex h-10 w-10 items-center justify-center rounded-full ${isDark ? "bg-white/[0.07] text-white" : "bg-black/[0.05] text-black"}`}
         aria-label="Track wallets"
       >
-        <Bell className="h-[18px] w-[18px]" />
+        <Eye className="h-[18px] w-[18px]" />
         {getTrackedWallets().length > 0 && (
           <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] px-1 rounded-full bg-[#D4785A] text-white text-[10px] font-semibold tabular-nums flex items-center justify-center">
             {getTrackedWallets().length}

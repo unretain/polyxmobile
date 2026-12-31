@@ -1,6 +1,6 @@
 /**
- * Single token, ONLY from the shared API gRPC feed. No Dexscreener / web-side
- * gRPC / internal-API fallback: if the token isn't in the live feed, 404.
+ * Single token from the shared API gRPC feed. A coin the feed doesn't have is read
+ * from the chain (name, logo, supply, price from candles); 404 only if it isn't a mint.
  */
 
 import { NextRequest, NextResponse } from "next/server";
@@ -8,6 +8,7 @@ import { feedFetch } from "@/lib/feed";
 import { MAJORS } from "@/lib/majors";
 import { majorPrices } from "@/lib/majorPrices";
 import { gzipped } from "@/lib/gzip";
+import { onchainToken } from "@/lib/onchainToken";
 
 const SOLANA_ADDRESS_REGEX = /^[1-9A-HJ-NP-Za-km-z]{32,44}$/;
 
@@ -52,7 +53,11 @@ async function getHandler(
     return NextResponse.json(feed, { headers: { "Cache-Control": "public, max-age=2" } });
   }
 
-  return NextResponse.json({ error: "Token not found in feed" }, { status: 404 });
+  const chain = await onchainToken(address);
+  if (chain) {
+    return NextResponse.json(chain, { headers: { "Cache-Control": "public, max-age=5" } });
+  }
+  return NextResponse.json({ error: "Token not found" }, { status: 404 });
 }
 
 export const GET = gzipped(getHandler);

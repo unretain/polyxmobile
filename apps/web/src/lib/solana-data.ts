@@ -67,7 +67,7 @@ export function getMetadataPDA(mint: PublicKey): PublicKey {
 /**
  * Parse Metaplex metadata from account data
  */
-function parseMetaplexMetadata(data: Buffer): { name: string; symbol: string; uri: string } | null {
+export function parseMetaplexMetadata(data: Buffer): { name: string; symbol: string; uri: string } | null {
   try {
     // Metaplex metadata structure (simplified):
     // [0]: key (1 byte)
