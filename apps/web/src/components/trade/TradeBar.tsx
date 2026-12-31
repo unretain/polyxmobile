@@ -28,7 +28,7 @@ const BAR_BOTTOM = "calc(var(--tabbar, var(--sab)) + 6px)";
 
 /**
  * The coin page's one way to trade: a fixed Sell / Buy bar above the tab bar that
- * opens the Buy / Sell sheet. Sell only shows while the wallet holds the coin.
+ * opens the Buy / Sell sheet. Both are always there.
  */
 export function TradeBar(p: TradeBarProps) {
   const { isDark } = useThemeStore();
@@ -38,7 +38,6 @@ export function TradeBar(p: TradeBarProps) {
   const [open, setOpen] = useState(false);
   if (!wallet) return null;
 
-  const holds = (balance?.token ?? 0) > 0;
   const openSide = (s: "buy" | "sell") => { haptic("press"); setSide(s); setOpen(true); };
 
   return (
@@ -49,8 +48,7 @@ export function TradeBar(p: TradeBarProps) {
         style={{ bottom: BAR_BOTTOM }}
       >
         <div className="pointer-events-auto flex w-full max-w-md gap-2.5">
-          {holds && (
-            <button
+          <button
               onClick={() => openSide("sell")}
               className={cn(
                 "press flex-1 h-14 rounded-full text-[16px] font-semibold border",
@@ -62,12 +60,11 @@ export function TradeBar(p: TradeBarProps) {
             >
               Sell
             </button>
-          )}
           <button
             onClick={() => openSide("buy")}
             className="press flex-1 h-14 rounded-full text-[16px] font-semibold bg-[#D4785A] text-white shadow-[0_12px_40px_rgba(0,0,0,0.35)]"
           >
-            Buy
+            <span className="block truncate px-3">Buy {p.outputSymbol}</span>
           </button>
         </div>
       </div>
