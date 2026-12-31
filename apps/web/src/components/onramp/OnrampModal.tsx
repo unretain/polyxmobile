@@ -381,9 +381,20 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
         <div className="p-4">
           {step === "crypto" ? (
             <div className="py-6 space-y-4">
-              <div className={`p-4 rounded-2xl text-center ${isDark ? "bg-white/[0.04]" : "bg-black/[0.03]"}`}>
-                <code className={`text-sm font-mono break-all ${strong}`}>{wallet?.publicKey}</code>
-              </div>
+              <button
+                onClick={async () => {
+                  if (!wallet?.publicKey) return;
+                  try { await navigator.clipboard.writeText(wallet.publicKey); setAddrCopied(true); setTimeout(() => setAddrCopied(false), 1500); } catch {}
+                }}
+                className={`w-full flex items-center justify-center gap-3 py-5 rounded-2xl ${isDark ? "bg-white/[0.04]" : "bg-black/[0.03]"}`}
+              >
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src="/solana-logo.png" alt="" className="h-8 w-8 rounded-full" />
+                <span className={`inline-flex items-center gap-2 text-lg font-semibold tabular-nums ${strong}`}>
+                  {addrCopied ? <Check className="h-4 w-4 text-up" /> : <Copy className={`h-4 w-4 ${muted}`} />}
+                  {wallet?.publicKey ? `${wallet.publicKey.slice(0, 4)}…${wallet.publicKey.slice(-4)}` : ""}
+                </span>
+              </button>
               <button
                 onClick={async () => {
                   if (!wallet?.publicKey) return;
@@ -529,18 +540,20 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
               </div>
 
               {!targetMint && (
-                <div className="mt-2 flex items-center justify-between px-1">
-                  <span className={`text-xs ${muted}`}>Lands as</span>
-                  <div className={cn("flex p-0.5 rounded-full", isDark ? "bg-white/[0.06]" : "bg-black/[0.05]")}>
+                <div className="mt-2 flex items-center justify-center">
+                  <div className={cn("flex gap-1 p-1 rounded-full", isDark ? "bg-white/[0.06]" : "bg-black/[0.05]")}>
                     {(["SOL", "USDC"] as const).map((a) => (
                       <button
                         key={a}
                         onClick={() => setAsset(a)}
+                        aria-label={a}
                         className={cn(
-                          "px-3 py-1 rounded-full text-xs font-semibold transition-colors",
-                          asset === a ? "bg-[#D4785A] text-white" : isDark ? "text-white/55" : "text-black/55"
+                          "flex items-center gap-1.5 pl-1 pr-3 py-1 rounded-full text-[13px] font-semibold transition-all",
+                          asset === a ? (isDark ? "bg-white/15 text-white" : "bg-black/10 text-black") : isDark ? "text-white/40 opacity-60" : "text-black/40 opacity-60"
                         )}
                       >
+                        {/* eslint-disable-next-line @next/next/no-img-element */}
+                        <img src={a === "SOL" ? "/solana-logo.png" : "/usdc-logo.png"} alt="" className="h-6 w-6 rounded-full" />
                         {a}
                       </button>
                     ))}
