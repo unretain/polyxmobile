@@ -31,6 +31,9 @@ export function SlideToConfirm({ label, onConfirm, disabled, pending, isDark, sh
   // A failure shakes the track (restarted cleanly if two land in a row).
   useEffect(() => {
     if (!shake) return;
+    // A failure caught before anything was sent (a missing field) never sets pending:
+    // spring the thumb back here too, or it sits at the end.
+    setPos(0);
     setShaking(false);
     const r = requestAnimationFrame(() => setShaking(true));
     const t = setTimeout(() => setShaking(false), 380);
