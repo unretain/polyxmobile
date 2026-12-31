@@ -209,7 +209,7 @@ export default function PortfolioPage() {
   const { wallet } = useMobileWalletStore();
   const loggedTrades = useTradeLogStore((s) => s.trades);
   const [period, setPeriod] = useState<Period>("30d");
-  const [unit, setUnit] = useState<Unit>(() => (typeof window !== "undefined" && localStorage.getItem("polyx-portfolio-unit") === "usd" ? "usd" : "sol"));
+  const [unit, setUnit] = useState<Unit>(() => (typeof window !== "undefined" && localStorage.getItem("polyx-portfolio-unit") === "sol" ? "sol" : "usd"));
   const pickUnit = (u: Unit) => { setUnit(u); try { localStorage.setItem("polyx-portfolio-unit", u); } catch {} };
   const [solUsd, setSolUsd] = useState(0);
   useEffect(() => {
@@ -642,7 +642,7 @@ export default function PortfolioPage() {
 
       <div className="flex items-center justify-between gap-2">
         <div className={`flex items-center p-0.5 rounded-full border backdrop-blur-md ${isDark ? "bg-white/5 border-white/10" : "bg-black/5 border-black/10"}`}>
-          {(["sol", "usd"] as const).map((u) => (
+          {(["usd", "sol"] as const).map((u) => (
             <button
               key={u}
               onClick={() => pickUnit(u)}
