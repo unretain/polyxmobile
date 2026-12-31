@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
-import { Bell, X } from "lucide-react";
+import { Bell } from "lucide-react";
+import { Sheet } from "@/components/ui/Sheet";
 import { clearNotifs, markNotifsRead, useNotifs, type Notif } from "@/lib/notifications";
 import { getTrackedWallets } from "@/stores/pulseStore";
 import { shortenAddress } from "@/lib/wallet";
@@ -44,29 +44,22 @@ function NotificationsSheet({ open, onClose }: { open: boolean; onClose: () => v
     setTracked(getTrackedWallets());
   }, [open]);
 
-  if (!open || typeof document === "undefined") return null;
-
   const muted = isDark ? "text-white/45" : "text-black/45";
   const go = (n: Notif) => { onClose(); router.push(`/token/${n.mint}?source=pulse`); };
 
-  return createPortal(
-    <div className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center sm:p-4">
-      <div className={`absolute inset-0 backdrop-blur-sm ${isDark ? "bg-black/60" : "bg-black/40"}`} onClick={onClose} />
-      <div className={`relative w-full sm:max-w-md max-h-[75vh] flex flex-col rounded-t-3xl sm:rounded-2xl border shadow-2xl pb-[env(safe-area-inset-bottom)] ${isDark ? "bg-[#111]/90 border-white/10" : "bg-white/90 border-black/10"} backdrop-blur-xl`}>
-        <div className="flex items-center justify-between px-5 pt-5 pb-3">
-          <h2 className={`text-lg font-semibold ${isDark ? "text-white" : "text-black"}`}>Notifications</h2>
-          <div className="flex items-center gap-1">
-            {list.length > 0 && (
-              <button onClick={clearNotifs} className={`px-2.5 py-1 rounded-full text-xs font-medium ${muted} ${isDark ? "hover:bg-white/10" : "hover:bg-black/5"}`}>
-                Clear
-              </button>
-            )}
-            <button onClick={onClose} aria-label="Close" className={`p-1.5 rounded-full ${isDark ? "hover:bg-white/10 text-white/60" : "hover:bg-black/10 text-black/50"}`}>
-              <X className="h-5 w-5" />
-            </button>
-          </div>
-        </div>
-        <div className="flex-1 min-h-0 overflow-y-auto overscroll-contain px-2 pb-3">
+  return (
+    <Sheet
+      open={open}
+      onClose={onClose}
+      title="Notifications"
+      className="px-2 pb-3"
+      headerRight={list.length > 0 ? (
+        <button onClick={clearNotifs} className={`px-2.5 py-1 -mr-1 rounded-full text-xs font-medium ${muted} ${isDark ? "hover:bg-white/10" : "hover:bg-black/5"}`}>
+          Clear
+        </button>
+      ) : undefined}
+    >
+        <div>
           {list.length === 0 ? (
             <div className={`py-14 flex flex-col items-center gap-2 ${muted}`}>
               <Bell className="h-7 w-7 opacity-50" />
@@ -92,8 +85,6 @@ function NotificationsSheet({ open, onClose }: { open: boolean; onClose: () => v
             );
           })}
         </div>
-      </div>
-    </div>,
-    document.body
+    </Sheet>
   );
 }

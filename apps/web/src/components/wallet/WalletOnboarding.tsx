@@ -15,6 +15,8 @@ const DEMO_PK = "CqWUWE5smRkbhASVhozg6BYJ7NirBYoP4xM6P1vrgg4B";
 interface WalletOnboardingProps {
   isOpen: boolean;
   onClose: () => void;
+  /** When adding another account: open straight on create or import. */
+  start?: "create" | "import";
 }
 
 type Step = "signup" | "verify-email" | "skip-warn" | "welcome-back" | "choose" | "create-intro" | "show-phrase" | "verify" | "complete" | "import";
@@ -35,7 +37,7 @@ const emailDecisionMade = () => {
   try { return !!localStorage.getItem(EMAIL_DECISION_KEY); } catch { return true; }
 };
 
-export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
+export function WalletOnboarding({ isOpen, onClose, start }: WalletOnboardingProps) {
   const router = useRouter();
   const { setWallet, setPendingMnemonic, pendingMnemonic, confirmBackup, storeMnemonic } = useMobileWalletStore();
 
@@ -47,9 +49,16 @@ export function WalletOnboarding({ isOpen, onClose }: WalletOnboardingProps) {
     emailDecisionMade() && useMobileWalletStore.getState().accounts.length > 0 ? "choose" : "signup"
   );
   // Mounted once, opened many times (e.g. after a logout): decide again on each open.
+  // Adding an account from the accounts sheet can skip "choose" straight to create or import.
+  const started = useRef(false);
   useEffect(() => {
-    if (!isOpen) return;
-    setStep(emailDecisionMade() && useMobileWalletStore.getState().accounts.length > 0 ? "choose" : "signup");
+    if (!isOpen) { started.current = false; return; }
+    if (started.current) return;
+    started.current = true;
+    const adding = emailDecisionMade() && useMobileWalletStore.getState().accounts.length > 0;
+    if (adding && start === "create") { handleCreateNew(); return; }
+    setStep(adding ? (start === "import" ? "import" : "choose") : "signup");
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isOpen]);
   const [words, setWords] = useState<string[]>([]);
   const [publicKey, setPublicKey] = useState("");

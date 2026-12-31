@@ -1,9 +1,9 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import bs58 from "bs58";
-import { Check, Copy, Eye, EyeOff, X } from "lucide-react";
+import { Check, Copy, Eye, EyeOff } from "lucide-react";
+import { Sheet } from "@/components/ui/Sheet";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { deriveKeypairFromMnemonic } from "@/lib/mobileWallet";
 
@@ -28,8 +28,6 @@ export function ExportKeySheet({ open, onClose, isDark }: { open: boolean; onClo
     return () => { alive = false; };
   }, [open]);
 
-  if (!open || typeof document === "undefined") return null;
-
   let key: string | null = null;
   try { key = phrase ? bs58.encode(deriveKeypairFromMnemonic(phrase).secretKey) : null; } catch { key = null; }
 
@@ -44,7 +42,7 @@ export function ExportKeySheet({ open, onClose, isDark }: { open: boolean; onClo
   };
 
   const muted = isDark ? "text-white/40" : "text-black/40";
-  const box = `rounded-xl border p-3 ${isDark ? "border-white/10 bg-black/30" : "border-black/10 bg-black/[0.03]"}`;
+  const box = `rounded-2xl px-4 py-3.5 ${isDark ? "bg-white/[0.06]" : "bg-black/[0.04]"}`;
 
   const section = (what: "key" | "phrase", title: string, value: string | null) => (
     <div className="space-y-2">
@@ -61,7 +59,7 @@ export function ExportKeySheet({ open, onClose, isDark }: { open: boolean; onClo
           <button
             onClick={() => copy(what)}
             disabled={!value}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold bg-[#D4785A] text-white disabled:opacity-40"
+            className={`press flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold disabled:opacity-40 ${isDark ? "bg-white/10 text-white" : "bg-black/[0.06] text-black"}`}
           >
             {copied === what ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
             {copied === what ? "Copied" : "Copy"}
@@ -86,16 +84,9 @@ export function ExportKeySheet({ open, onClose, isDark }: { open: boolean; onClo
     </div>
   );
 
-  return createPortal(
-    <div className="fixed inset-0 z-[130] flex items-end sm:items-center justify-center sm:p-4">
-      <div className={`absolute inset-0 backdrop-blur-sm ${isDark ? "bg-black/60" : "bg-black/40"}`} onClick={onClose} />
-      <div className={`relative w-full sm:max-w-md rounded-t-3xl sm:rounded-2xl border shadow-2xl p-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))] space-y-4 ${isDark ? "bg-[#111] border-white/10" : "bg-white border-black/10"}`}>
-        <div className="flex items-center justify-between">
-          <h2 className={`text-lg font-semibold ${isDark ? "text-white" : "text-black"}`}>Export wallet</h2>
-          <button onClick={onClose} aria-label="Close" className={`p-1.5 -m-1.5 rounded-full ${isDark ? "hover:bg-white/10 text-white/60" : "hover:bg-black/10 text-black/50"}`}>
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+  return (
+    <Sheet open={open} onClose={onClose} title="Export wallet" className="px-5 pb-5">
+      <div className="space-y-5 pt-1">
         {locked ? (
           <p className="text-sm text-down">Wallet locked, re-import your phrase to export it.</p>
         ) : (
@@ -105,7 +96,6 @@ export function ExportKeySheet({ open, onClose, isDark }: { open: boolean; onClo
           </>
         )}
       </div>
-    </div>,
-    document.body
+    </Sheet>
   );
 }

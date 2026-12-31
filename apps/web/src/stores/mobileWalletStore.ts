@@ -9,6 +9,8 @@ export interface MobileWallet {
   encryptedMnemonic?: string;
   /** Set by the user; shown instead of the address. */
   name?: string;
+  /** Profile photo picked by the user, a small JPEG data URL. Kept on this device only. */
+  avatar?: string;
 }
 
 interface MobileWalletState {
@@ -23,6 +25,7 @@ interface MobileWalletState {
   setWallet: (wallet: MobileWallet) => void;
   switchAccount: (publicKey: string) => void;
   renameAccount: (publicKey: string, name: string) => void;
+  setAccountAvatar: (publicKey: string, dataUrl: string | null) => void;
   removeAccount: (publicKey: string) => void;
   setPendingMnemonic: (mnemonic: string | null) => void;
   setOnboarding: (isOnboarding: boolean) => void;
@@ -113,8 +116,10 @@ export const useMobileWalletStore = create<MobileWalletState>()(
       // every wallet ever created/imported on this device stays switchable.
       setWallet: (wallet) => set((state) => {
         // Keep a name already given to this address.
-        const name = wallet.name ?? state.accounts.find((a) => a.publicKey === wallet.publicKey)?.name;
-        const w = name ? { ...wallet, name } : wallet;
+        const prev = state.accounts.find((a) => a.publicKey === wallet.publicKey);
+        const name = wallet.name ?? prev?.name;
+        const avatar = wallet.avatar ?? prev?.avatar;
+        const w = { ...wallet, ...(name ? { name } : {}), ...(avatar ? { avatar } : {}) };
         return { wallet: w, accounts: [w, ...state.accounts.filter((a) => a.publicKey !== wallet.publicKey)] };
       }),
       renameAccount: (publicKey, name) => set((state) => {
@@ -122,6 +127,13 @@ export const useMobileWalletStore = create<MobileWalletState>()(
         return {
           wallet: state.wallet?.publicKey === publicKey ? { ...state.wallet, name: n } : state.wallet,
           accounts: state.accounts.map((a) => (a.publicKey === publicKey ? { ...a, name: n } : a)),
+        };
+      }),
+      setAccountAvatar: (publicKey, dataUrl) => set((state) => {
+        const avatar = dataUrl || undefined;
+        return {
+          wallet: state.wallet?.publicKey === publicKey ? { ...state.wallet, avatar } : state.wallet,
+          accounts: state.accounts.map((a) => (a.publicKey === publicKey ? { ...a, avatar } : a)),
         };
       }),
       switchAccount: (publicKey) => set((state) => {
