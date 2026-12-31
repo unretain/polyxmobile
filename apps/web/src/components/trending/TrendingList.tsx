@@ -9,6 +9,25 @@ import { usePulseStore, type PulseToken } from "@/stores/pulseStore";
 import { imgSrc } from "@/lib/imgSrc";
 import { formatNumber } from "@/lib/utils";
 import { Sol } from "@/components/ui/Sol";
+import { DEFAULT_FILTERS, applyFilter, type TabKey } from "@/lib/pulseFilters";
+
+/** Home tabs other than Trending: Pulse's default filter for that list, plus a
+ *  stricter bar, at least 5 SOL traded and at least one social. */
+const MIN_VOL_SOL = 5;
+const hasSocial = (t: PulseToken) => !!(t.twitter || t.telegram || t.website);
+/** SOL/USD read off the feed itself: each coin carries its market cap in both. */
+function feedSolUsd(list: PulseToken[]): number {
+  const r = list
+    .filter((t) => (t.marketCapSol || 0) > 0 && (t.marketCap || 0) > 0)
+    .map((t) => t.marketCap / t.marketCapSol!)
+    .sort((a, b) => a - b);
+  return r.length ? r[Math.floor(r.length / 2)] : 0;
+}
+function homeFilter(list: PulseToken[], tab: TabKey, solUsd: number): PulseToken[] {
+  return applyFilter(list, DEFAULT_FILTERS[tab]).filter(
+    (t) => hasSocial(t) && (solUsd <= 0 || (t.volume24h || 0) >= MIN_VOL_SOL * solUsd)
+  );
+}
 
 /**
  * The trending list, shared by the homepage and the Trending page.
@@ -140,7 +159,7 @@ export function TrendingRow({ token, isDark, onOpen }: {
           <span className={`trend-name text-xs leading-tight truncate hidden sm:inline ${muted}`}>{token.name}</span>
         </div>
         <div className={`mt-0.5 text-xs tabular-nums truncate ${muted}`}>
-          {timeAgo(token.createdAt)} · {formatPrice(token.price || 0)}
+          {timeAgo(token.createdAt)} · {formatPrice(token.price || (token.marketCap || 0) / 1e9)}
           <span className="trend-txns hidden md:inline"> · {token.txCount || 0} txns</span>
           {typeof token.feesPaidSol === "number" && token.feesPaidSol > 0 && (
             <span className="trend-fees hidden md:inline"> · {token.feesPaidSol.toFixed(2)} <Sol className="h-3 w-3" /> fees</span>
@@ -250,7 +269,8 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
 
   // The other tabs read the same live feed, just cut differently.
   const rows = useMemo(() => {
-    const visible = (l: PulseToken[]) => l.filter((t) => t.source !== "mayhem");
+    const solUsd = feedSolUsd([...newPairs, ...graduatingPairs, ...graduatedPairs]);
+    const visible = (l: PulseToken[], key: TabKey = "new") => homeFilter(l.filter((t) => t.source !== "mayhem"), key, solUsd);
     const prog = (t: PulseToken) => t.progress ?? 0;
     switch (tab) {
       case "trending": return trending;
@@ -264,8 +284,8 @@ export function TrendingList({ limit = 30, heightClass = "h-[26rem]", fill = fal
           .sort((a, b) => prog(b) - prog(a))
           .slice(0, limit);
       }
-      case "graduating": return visible(graduatingPairs).slice().sort((a, b) => prog(b) - prog(a)).slice(0, limit);
-      case "graduated": return visible(graduatedPairs).slice(0, limit);
+      case "graduating": return visible(graduatingPairs, "final").slice().sort((a, b) => prog(b) - prog(a)).slice(0, limit);
+      case "graduated": return visible(graduatedPairs, "migrated").slice(0, limit);
     }
   }, [tab, trending, dex, newPairs, graduatingPairs, graduatedPairs, limit]);
 

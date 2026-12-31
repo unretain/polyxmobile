@@ -51,6 +51,8 @@
 	</array>
 	<key>NSCameraUsageDescription</key>
 	<string>Polyx uses the camera when a card purchase asks you to verify your identity.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Polyx uses your photos to set your account picture.</string>
 	<key>NFCReaderUsageDescription</key>
 	<string>Polyx uses NFC to read and write your 3x Wallet card.</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
