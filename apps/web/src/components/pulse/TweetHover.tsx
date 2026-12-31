@@ -30,7 +30,7 @@ interface Tweet {
 
 type Preview =
   | ({ kind: "tweet"; quoted?: Tweet } & Tweet)
-  | { kind: "profile"; handle: string; url: string; author?: string; avatar?: string; latest?: Tweet }
+  | { kind: "profile"; handle: string; url: string; author?: string; avatar?: string; banner?: string; bio?: string; followers?: number; following?: number; joined?: string; verified?: boolean; latest?: Tweet }
   | { kind: "link"; url: string };
 
 const CARD_W = 340;
@@ -99,7 +99,7 @@ function TweetBody({ t, quoted, isDark }: { t: Tweet; quoted?: Tweet; isDark: bo
         <div className={`mt-2 grid gap-1 ${t.media.length > 1 ? "grid-cols-2" : "grid-cols-1"}`}>
           {t.media.slice(0, 4).map((m) => (
             // eslint-disable-next-line @next/next/no-img-element
-            <img key={m} src={m} alt="" loading="lazy" className="w-full max-h-40 object-cover border border-white/10" />
+            <img key={m} src={m} alt="" loading="lazy" className="w-full max-h-40 rounded-lg object-cover" />
           ))}
         </div>
       )}
@@ -116,11 +116,53 @@ function TweetBody({ t, quoted, isDark }: { t: Tweet; quoted?: Tweet; isDark: bo
           </p>
           {!!quoted.media?.length && (
             // eslint-disable-next-line @next/next/no-img-element
-            <img src={quoted.media[0]} alt="" loading="lazy" className="mt-1 w-full max-h-28 object-cover border border-white/10" />
+            <img src={quoted.media[0]} alt="" loading="lazy" className="mt-1 w-full max-h-28 rounded-lg object-cover" />
           )}
         </div>
       )}
     </>
+  );
+}
+
+const compact = (n: number) =>
+  n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, "")}M` : n >= 1e3 ? `${(n / 1e3).toFixed(1).replace(/\.0$/, "")}K` : String(n);
+
+/** An X profile: banner, picture, name and handle, bio, follower counts, joined. */
+function ProfileCard({ p, isDark }: { p: Extract<Preview, { kind: "profile" }>; isDark: boolean }) {
+  const muted = isDark ? "text-white/45" : "text-black/45";
+  const joined = p.joined ? new Date(p.joined) : null;
+  return (
+    <div className="-m-3">
+      <div className={`h-20 w-full ${isDark ? "bg-white/[0.06]" : "bg-black/[0.05]"}`}>
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        {p.banner && <img src={p.banner} alt="" className="h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
+      </div>
+      <div className="px-3 pb-3">
+        <div className={`-mt-8 h-16 w-16 overflow-hidden rounded-full ring-4 ${isDark ? "bg-[#1a1a1a] ring-[#141414]" : "bg-gray-100 ring-white"}`}>
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          {p.avatar && <img src={p.avatar.replace("_200x200", "_400x400")} alt="" className="h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
+        </div>
+        <div className="mt-2 flex items-center gap-1 text-[15px] font-bold">
+          <span className="truncate">{p.author || p.handle}</span>
+          {p.verified && (
+            <svg viewBox="0 0 22 22" className="h-4 w-4 shrink-0 text-[#1D9BF0]" fill="currentColor" aria-label="Verified"><path d="M20.4 11c0-1.2-.7-2.3-1.7-2.8.4-1.1.2-2.4-.6-3.3-.9-.8-2.2-1-3.3-.6C14.3 3.3 13.2 2.6 12 2.6s-2.3.7-2.8 1.7c-1.1-.4-2.4-.2-3.3.6-.8.9-1 2.2-.6 3.3C4.3 8.7 3.6 9.8 3.6 11s.7 2.3 1.7 2.8c-.4 1.1-.2 2.4.6 3.3.9.8 2.2 1 3.3.6.5 1 1.6 1.7 2.8 1.7s2.3-.7 2.8-1.7c1.1.4 2.4.2 3.3-.6.8-.9 1-2.2.6-3.3 1-.5 1.7-1.6 1.7-2.8zm-10.5 4.2L6.7 12l1.3-1.3 1.9 1.9 4.4-4.4 1.3 1.3-5.7 5.7z" /></svg>
+          )}
+        </div>
+        <div className={`text-[13px] ${muted}`}>@{p.handle}</div>
+        {/* Server-decoded plain text, never third-party markup. */}
+        {p.bio && <p className="mt-2 text-[13px] leading-snug whitespace-pre-wrap break-words line-clamp-5">{p.bio}</p>}
+        <div className={`mt-2 flex flex-wrap gap-x-3 text-[13px] ${muted}`}>
+          {typeof p.following === "number" && <span><b className={isDark ? "text-white" : "text-black"}>{compact(p.following)}</b> Following</span>}
+          {typeof p.followers === "number" && <span><b className={isDark ? "text-white" : "text-black"}>{compact(p.followers)}</b> Followers</span>}
+          {joined && !isNaN(+joined) && <span>Joined {joined.toLocaleDateString([], { month: "short", year: "numeric" })}</span>}
+        </div>
+        {p.latest && (
+          <div className={`mt-3 rounded-xl p-2.5 ${isDark ? "bg-white/[0.05]" : "bg-black/[0.04]"}`}>
+            <TweetBody t={p.latest} isDark={isDark} />
+          </div>
+        )}
+      </div>
+    </div>
   );
 }
 
@@ -223,21 +265,40 @@ export function TweetHover({ url, isDark }: { url: string; isDark: boolean }) {
     e.stopPropagation();
     window.open(url, "_blank", "noopener,noreferrer");
   };
+  // Phones have no hover: the first tap on the icon opens the card, a tap on the card
+  // opens X, a tap anywhere else closes it.
+  const touch = useRef(false);
+  const tapIcon = (e: React.MouseEvent) => {
+    if (touch.current && !pos) { e.preventDefault(); e.stopPropagation(); open(); return; }
+    openTab(e);
+  };
+  const dismiss = (e: React.MouseEvent | React.PointerEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (closeTimer.current) clearTimeout(closeTimer.current);
+    setPos(null);
+    setCardOpen(null);
+  };
 
   return (
     <>
       <button
         ref={ref}
         type="button"
-        onMouseEnter={open}
-        onMouseLeave={close}
-        onClick={openTab}
-        aria-label="View tweet"
+        onPointerDown={(e) => { touch.current = e.pointerType !== "mouse"; }}
+        onMouseEnter={() => { if (!touch.current) open(); }}
+        onMouseLeave={() => { if (!touch.current) close(); }}
+        onClick={tapIcon}
+        aria-label="View on X"
         className={`transition-colors ${isDark ? "text-white/35 hover:text-[#1D9BF0]" : "text-gray-400 hover:text-[#1D9BF0]"}`}
       >
         <BirdIcon />
       </button>
 
+      {pos && mounted && touch.current && createPortal(
+        <div onClick={dismiss} style={{ position: "fixed", inset: 0, zIndex: 2147482999 }} />,
+        document.body
+      )}
       {pos && mounted && createPortal(
         <div
           onMouseEnter={() => closeTimer.current && clearTimeout(closeTimer.current)}
@@ -252,29 +313,16 @@ export function TweetHover({ url, isDark }: { url: string; isDark: boolean }) {
             overflowY: "auto",
             zIndex: 2147483000, // above the pulse chrome, whatever it stacks at
           }}
-          className={`border p-3 shadow-2xl cursor-pointer text-xs ${
-            isDark ? "bg-[#111] border-white/10 text-white/80" : "bg-white border-gray-200 text-gray-700"
+          className={`overflow-hidden rounded-2xl p-3 shadow-[0_16px_48px_rgba(0,0,0,0.55)] cursor-pointer text-xs ${
+            isDark ? "bg-[#141414] text-white/85" : "bg-white text-gray-800"
           }`}
         >
           {!preview ? (
-            <div className={isDark ? "text-white/30" : "text-gray-400"}>loading tweet…</div>
+            <div className={`py-6 text-center ${isDark ? "text-white/30" : "text-gray-400"}`}>Loading…</div>
           ) : preview.kind === "tweet" ? (
             <TweetBody t={preview} quoted={preview.quoted} isDark={isDark} />
           ) : preview.kind === "profile" ? (
-            preview.latest ? (
-              <>
-                <div className={`mb-1.5 text-[10px] uppercase tracking-wide ${isDark ? "text-white/30" : "text-gray-400"}`}>
-                  latest from @{preview.handle}
-                </div>
-                <TweetBody t={preview.latest} isDark={isDark} />
-              </>
-            ) : (
-              <div className="flex items-center gap-1.5">
-                <span className="text-[#1D9BF0]"><BirdIcon /></span>
-                <span>@{preview.handle}</span>
-                <span className={isDark ? "text-white/30" : "text-gray-400"}>· profile</span>
-              </div>
-            )
+            <ProfileCard p={preview} isDark={isDark} />
           ) : (
             <div className="truncate">{preview.url}</div>
           )}
