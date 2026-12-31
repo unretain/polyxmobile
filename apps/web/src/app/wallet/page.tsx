@@ -16,6 +16,7 @@ import { useThemeStore } from "@/stores/themeStore";
 import { shortenAddress } from "@/lib/wallet";
 import { pickPhoto } from "@/lib/pickPhoto";
 import { SwapPanel } from "@/components/trading/SwapPanel";
+import { useWalletValue } from "@/lib/useWalletValue";
 import { OnrampModal } from "@/components/onramp/OnrampModal";
 import { WalletOnboarding } from "@/components/wallet/WalletOnboarding";
 import { KeyRound, Plus, Pencil, ChevronDown, Download, Trash2 } from "lucide-react";
@@ -24,6 +25,16 @@ import { SendSheet } from "@/components/wallet/SendSheet";
 import { Sheet } from "@/components/ui/Sheet";
 
 const USDC_MINT = "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+
+const SOL_MINT = "So11111111111111111111111111111111111111112";
+const STABLES = new Set([
+  "EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", // USDC
+  "Es9vMFrzaCERmJfrF4H2FYD4KCoNkY11McCe8BenwNYB", // USDT
+]);
+/** Token amount: 2 decimals in the thousands, 4 above 1, 5 below. */
+function fmtAmount(n: number): string {
+  return n.toLocaleString("en-US", { maximumFractionDigits: n >= 1000 ? 2 : n >= 1 ? 4 : 5 });
+}
 
 interface BalanceResponse {
   walletAddress: string;
@@ -85,6 +96,9 @@ export default function WalletPage() {
   const [buyOpen, setBuyOpen] = useState(false);
   const [cryptoOpen, setCryptoOpen] = useState(false);
   const [balance, setBalance] = useState<BalanceResponse | null>(null);
+  // 24h change per coin, for the green/red dollar move under each value.
+  const view = useWalletValue(wallet?.publicKey);
+  const [listTab, setListTab] = useState<"tokens" | "holdings">("tokens");
   const [loading, setLoading] = useState(true);
   const [copied, setCopied] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -156,6 +170,16 @@ export default function WalletPage() {
   if (!wallet) return null;
 
   const totalUsd = balance?.totalValueUsd;
+  const changeByMint = new Map((view?.holdings || []).map((h) => [h.mint, h.changePct] as const));
+  const allRows = [
+    ...(balance ? [{ mint: SOL_MINT, symbol: "SOL", name: "Solana", logo: "/solana-logo.png", amount: balance.sol.uiBalance, valueUsd: balance.sol.valueUsd ?? null }] : []),
+    ...(balance?.tokens || [])
+      .filter((t) => t.uiBalance > 0)
+      .map((t) => ({ mint: t.mint, symbol: t.symbol || shortenAddress(t.mint, 4), name: t.name || t.symbol || shortenAddress(t.mint, 4), logo: t.logoUri || null, amount: t.uiBalance, valueUsd: t.valueUsd ?? null }))
+      .sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0)),
+  ];
+  // Tokens: everything in the wallet. Holdings: the coins you're trading, no SOL or stables.
+  const tokenRows = listTab === "tokens" ? allRows : allRows.filter((t) => t.mint !== SOL_MINT && !STABLES.has(t.mint));
   const muted = isDark ? "text-white/45" : "text-black/45";
   const row = isDark ? "bg-white/[0.06]" : "bg-black/[0.04]";
   const rowActive = isDark ? "bg-white/[0.11]" : "bg-black/[0.08]";
@@ -204,21 +228,6 @@ export default function WalletPage() {
         )}
       </div>
 
-      {/* Cash: SOL */}
-      <div className="mt-6 flex items-center gap-3">
-        <div className={`h-10 w-10 shrink-0 rounded-full overflow-hidden ${isDark ? "bg-white/10" : "bg-black/10"}`}>
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/solana-logo.png" alt="" className="h-full w-full object-cover" />
-        </div>
-        <div className="flex-1 min-w-0">
-          <p className={`text-xs ${isDark ? "text-white/45" : "text-black/45"}`}>SOL</p>
-          <p className="text-base font-semibold tabular-nums">
-            {(balance?.sol.uiBalance ?? 0).toFixed(4)}
-            {balance?.sol.valueUsd != null && <span className={`ml-1.5 text-sm font-normal ${isDark ? "text-white/45" : "text-black/45"}`}>${balance.sol.valueUsd.toFixed(2)}</span>}
-          </p>
-        </div>
-      </div>
-
       {/* Actions: one wide Deposit, then three big tiles */}
       <button
         onClick={() => setBuyOpen(true)}
@@ -255,37 +264,46 @@ export default function WalletPage() {
 
       </div>
 
-      {/* Holdings */}
+      {/* Tokens: SOL first, then holdings by value */}
       <div className="mt-8">
-        <p className="px-1 text-sm font-semibold">Holdings</p>
-        <div className="mt-2 space-y-0.5">
-          {(balance?.tokens || []).filter((t) => t.uiBalance > 0).length === 0 ? (
-            <p className={`py-10 text-center text-sm ${isDark ? "text-white/45" : "text-black/45"}`}>No positions</p>
-          ) : (
-            (balance?.tokens || [])
-              .filter((t) => t.uiBalance > 0)
-              .sort((a, b) => (b.valueUsd ?? 0) - (a.valueUsd ?? 0))
-              .map((t) => (
-                <button
-                  key={t.mint}
-                  onClick={() => router.push(`/token/${t.mint}?source=pulse`)}
-                  className={`press w-full flex items-center gap-3 px-1 py-2.5 rounded-xl text-left ${isDark ? "hover:bg-white/5" : "hover:bg-black/[0.04]"}`}
-                >
-                  <div className={`relative h-9 w-9 shrink-0 overflow-hidden rounded-full flex items-center justify-center text-xs font-bold ${isDark ? "bg-white/10 text-white/50" : "bg-black/10 text-black/50"}`}>
-                    {(t.symbol || "?").charAt(0)}
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    {t.logoUri && <img src={t.logoUri} alt="" className="absolute inset-0 h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <p className="text-sm font-semibold truncate">{t.symbol || shortenAddress(t.mint, 4)}</p>
-                    <p className={`text-xs tabular-nums ${isDark ? "text-white/45" : "text-black/45"}`}>
-                      {t.uiBalance >= 1e6 ? `${(t.uiBalance / 1e6).toFixed(2)}M` : t.uiBalance >= 1e3 ? `${(t.uiBalance / 1e3).toFixed(1)}K` : t.uiBalance.toFixed(2)}
-                    </p>
-                  </div>
-                  <p className="text-sm font-mono tabular-nums">{t.valueUsd != null ? `$${t.valueUsd.toFixed(2)}` : "–"}</p>
-                </button>
-              ))
-          )}
+        <div className="flex items-center gap-4 px-1">
+          {(["tokens", "holdings"] as const).map((k) => (
+            <button key={k} onClick={() => setListTab(k)} className={`text-lg font-semibold transition-colors ${listTab === k ? "" : isDark ? "text-white/35" : "text-black/35"}`}>
+              {k === "tokens" ? "Tokens" : "Holdings"}
+            </button>
+          ))}
+        </div>
+        <div className="mt-3 space-y-2">
+          {tokenRows.length === 0 ? (
+            <p className={`py-10 text-center text-sm ${isDark ? "text-white/45" : "text-black/45"}`}>{listTab === "tokens" ? "No tokens" : "No holdings"}</p>
+          ) : tokenRows.map((t) => {
+            const pct = changeByMint.get(t.mint);
+            const delta = pct != null && t.valueUsd != null ? t.valueUsd - t.valueUsd / (1 + pct / 100) : null;
+            const muted = isDark ? "text-white/45" : "text-black/45";
+            return (
+              <button
+                key={t.mint}
+                onClick={() => { if (t.mint !== SOL_MINT) router.push(`/token/${t.mint}?source=pulse`); }}
+                className={`press w-full flex items-center gap-3 rounded-2xl px-3.5 py-3 text-left ${isDark ? "bg-white/[0.06]" : "bg-black/[0.04]"}`}
+              >
+                <div className={`relative h-11 w-11 shrink-0 overflow-hidden rounded-full flex items-center justify-center text-sm font-bold ${isDark ? "bg-white/10 text-white/50" : "bg-black/10 text-black/50"}`}>
+                  {t.symbol.charAt(0)}
+                  {/* eslint-disable-next-line @next/next/no-img-element */}
+                  {t.logo && <img src={t.logo} alt="" className="absolute inset-0 h-full w-full object-cover" onError={(e) => { e.currentTarget.style.display = "none"; }} />}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <p className="text-[15px] font-semibold truncate">{t.name}</p>
+                  <p className={`text-[13px] tabular-nums truncate ${muted}`}>{fmtAmount(t.amount)} {t.symbol}</p>
+                </div>
+                <div className="shrink-0 text-right">
+                  <p className="text-[15px] font-semibold tabular-nums">{t.valueUsd != null ? `${t.valueUsd.toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}` : "–"}</p>
+                  {delta != null && Math.abs(delta) >= 0.005 && (
+                    <p className={`text-[13px] tabular-nums ${delta >= 0 ? "text-up" : "text-down"}`}>{delta >= 0 ? "+" : "-"}${Math.abs(delta).toFixed(2)}</p>
+                  )}
+                </div>
+              </button>
+            );
+          })}
         </div>
       </div>
 
