@@ -219,32 +219,32 @@ export default function WalletPage() {
         </div>
       </div>
 
-      {/* Actions */}
-      <div className="mt-5 flex gap-5">
+      {/* Actions: one wide Deposit, then three big tiles */}
+      <button
+        onClick={() => setBuyOpen(true)}
+        className="press mt-6 w-full rounded-full bg-[#D4785A] py-4 text-[15px] font-semibold text-white"
+      >
+        Deposit
+      </button>
+      <div className="mt-3 grid grid-cols-3 gap-3">
         {([
-          ["deposit", "Deposit", Plus],
-          ["send", "Send", ArrowUpRight],
           ["swap", "Swap", Repeat],
-          ["export", "Export key", KeyRound],
+          ["send", "Send", ArrowUpRight],
+          ["export", "Export", KeyRound],
         ] as const).map(([id, label, Icon]) => (
           <button
             key={id}
             onClick={() => {
-              if (id === "deposit") setBuyOpen(true);
-              else if (id === "send") setSendOpen(true);
+              if (id === "send") setSendOpen(true);
               else if (id === "export") setExportOpen(true);
               else setPanel(panel === "swap" ? null : "swap");
             }}
-            className="press flex flex-col items-center gap-1.5"
+            className={`press flex flex-col items-center justify-center gap-1.5 rounded-2xl py-4 ${
+              id === "swap" && panel === "swap" ? (isDark ? "bg-white/[0.14] text-white" : "bg-black/[0.1] text-black") : isDark ? "bg-white/[0.07] text-white" : "bg-black/[0.05] text-black"
+            }`}
           >
-            <span
-              className={`h-12 w-12 rounded-full flex items-center justify-center ${
-                id === "deposit" ? "bg-[#D4785A] text-white" : id === "swap" && panel === "swap" ? (isDark ? "bg-white/20 text-white" : "bg-black/[0.12] text-black") : iconCircle
-              }`}
-            >
-              <Icon className="h-5 w-5" />
-            </span>
-            <span className={`text-[11px] font-medium ${isDark ? "text-white/70" : "text-black/65"}`}>{label}</span>
+            <Icon className="h-5 w-5" />
+            <span className="text-sm font-semibold">{label}</span>
           </button>
         ))}
       </div>
