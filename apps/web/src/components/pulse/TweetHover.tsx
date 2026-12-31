@@ -265,12 +265,15 @@ export function TweetHover({ url, isDark }: { url: string; isDark: boolean }) {
     e.stopPropagation();
     window.open(url, "_blank", "noopener,noreferrer");
   };
-  // Phones have no hover: the first tap on the icon opens the card, a tap on the card
-  // opens X, a tap anywhere else closes it.
+  // The icon only ever opens the card in the app: hover or click on desktop, a tap on
+  // phones (tap again or anywhere else to close). X opens only from the card's own
+  // X button.
   const touch = useRef(false);
   const tapIcon = (e: React.MouseEvent) => {
-    if (touch.current && !pos) { e.preventDefault(); e.stopPropagation(); open(); return; }
-    openTab(e);
+    e.preventDefault();
+    e.stopPropagation();
+    if (!pos) open();
+    else if (touch.current) dismiss(e);
   };
   const dismiss = (e: React.MouseEvent | React.PointerEvent) => {
     e.preventDefault();
@@ -303,7 +306,7 @@ export function TweetHover({ url, isDark }: { url: string; isDark: boolean }) {
         <div
           onMouseEnter={() => closeTimer.current && clearTimeout(closeTimer.current)}
           onMouseLeave={close}
-          onClick={openTab}
+          onClick={(e) => e.stopPropagation()}
           style={{
             position: "fixed",
             left: pos.x,
@@ -313,10 +316,20 @@ export function TweetHover({ url, isDark }: { url: string; isDark: boolean }) {
             overflowY: "auto",
             zIndex: 2147483000, // above the pulse chrome, whatever it stacks at
           }}
-          className={`overflow-hidden rounded-2xl p-3 shadow-[0_16px_48px_rgba(0,0,0,0.55)] cursor-pointer text-xs ${
+          className={`overflow-hidden rounded-2xl p-3 shadow-[0_16px_48px_rgba(0,0,0,0.55)] text-xs ${
             isDark ? "bg-[#141414] text-white/85" : "bg-white text-gray-800"
           }`}
         >
+          <button
+            type="button"
+            onClick={openTab}
+            aria-label="Open on X"
+            className={`press absolute right-2 top-2 z-10 flex h-7 w-7 items-center justify-center rounded-full backdrop-blur ${
+              isDark ? "bg-black/50 text-white/80" : "bg-white/80 text-gray-700"
+            }`}
+          >
+            <BirdIcon />
+          </button>
           {!preview ? (
             <div className={`py-6 text-center ${isDark ? "text-white/30" : "text-gray-400"}`}>Loading…</div>
           ) : preview.kind === "tweet" ? (
