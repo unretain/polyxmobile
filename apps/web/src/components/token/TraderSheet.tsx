@@ -124,13 +124,20 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
             <WalletFace image={tracked.image} emoji={tracked.emoji} label={label} isDark={isDark} />
           )}
           <div className="flex-1 min-w-0">
-            <h2 className="text-lg font-semibold leading-tight break-words">{label}</h2>
-            <div className="mt-0.5 flex items-center gap-2">
-              <button onClick={copy} className={`inline-flex items-center gap-1 text-xs tabular-nums ${muted} hover:text-[#D4785A]`}>
+            {tracked?.label ? (
+              <>
+                <h2 className="text-lg font-semibold leading-tight break-words">{tracked.label}</h2>
+                <button onClick={copy} className={`mt-0.5 inline-flex items-center gap-1 text-xs tabular-nums ${muted}`}>
+                  {copied ? <Check className="h-3 w-3 text-up" /> : <Copy className="h-3 w-3" />}
+                  {short}
+                </button>
+              </>
+            ) : (
+              <button onClick={copy} className="inline-flex items-center gap-1.5 text-lg font-semibold leading-tight tabular-nums">
+                {copied ? <Check className="h-4 w-4 text-up" /> : <Copy className={`h-4 w-4 ${muted}`} />}
                 {short}
-                {copied ? <Check className="h-3 w-3 text-up" /> : <Copy className="h-3 w-3" />}
               </button>
-            </div>
+            )}
           </div>
           <button onClick={onClose} aria-label="Close" className={`p-1.5 -m-1.5 rounded-full ${isDark ? "hover:bg-white/10 text-white/60" : "hover:bg-black/10 text-black/50"}`}>
             <X className="h-5 w-5" />
@@ -146,7 +153,7 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
           <button
             onClick={track}
             data-feel="press"
-            className="mt-4 w-full rounded-xl bg-[#D4785A] py-3 text-sm font-semibold text-white transition hover:brightness-110"
+            className="mt-4 w-full rounded-xl bg-[#F2F0EB] py-3 text-sm font-semibold text-black transition hover:brightness-95"
           >
             Track wallet
           </button>
@@ -165,7 +172,7 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
               <button
                 onClick={() => { upsertTrackedWallet({ address: wallet, notify: tracked.notify === false }); feel("tap"); }}
                 aria-label={tracked.notify === false ? "Turn on notifications" : "Turn off notifications"}
-                className={`rounded-lg border p-2 ${tracked.notify === false ? `${muted} ${isDark ? "border-white/10" : "border-black/10"}` : "border-[#D4785A] bg-[#D4785A] text-white"}`}
+                className={`rounded-lg border p-2 ${tracked.notify === false ? `${muted} ${isDark ? "border-white/10" : "border-black/10"}` : isDark ? "border-white/15 bg-white/10 text-white" : "border-black/15 bg-black/10 text-black"}`}
               >
                 {tracked.notify === false ? <BellOff className="h-4 w-4" /> : <Bell className="h-4 w-4" />}
               </button>
@@ -175,7 +182,7 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
                 <button
                   key={e}
                   onClick={() => { upsertTrackedWallet({ address: wallet, emoji: e, image: undefined }); }}
-                  className={`aspect-square rounded-lg text-lg leading-none transition-colors ${!tracked.image && tracked.emoji === e ? "bg-[#D4785A]/20 ring-1 ring-[#D4785A]/50" : isDark ? "hover:bg-white/10" : "hover:bg-black/5"}`}
+                  className={`aspect-square rounded-lg text-lg leading-none transition-colors ${!tracked.image && tracked.emoji === e ? (isDark ? "bg-white/15 ring-1 ring-white/30" : "bg-black/10 ring-1 ring-black/20") : isDark ? "hover:bg-white/10" : "hover:bg-black/5"}`}
                 >
                   {e}
                 </button>
@@ -183,7 +190,7 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
               <button
                 onClick={() => fileRef.current?.click()}
                 aria-label="Use a photo"
-                className={`aspect-square rounded-lg flex items-center justify-center transition-colors ${tracked.image ? "bg-[#D4785A] ring-1 ring-[#D4785A]/50 text-white" : `${muted} ${isDark ? "hover:bg-white/10" : "hover:bg-black/5"}`}`}
+                className={`aspect-square rounded-lg flex items-center justify-center transition-colors ${tracked.image ? (isDark ? "bg-white/15 ring-1 ring-white/30 text-white" : "bg-black/10 ring-1 ring-black/20 text-black") : `${muted} ${isDark ? "hover:bg-white/10" : "hover:bg-black/5"}`}`}
               >
                 <ImagePlus className="h-4 w-4" />
               </button>

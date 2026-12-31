@@ -2,7 +2,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
-import { CreditCard, Loader2, CheckCircle2, Delete, ChevronDown, ChevronRight, QrCode, Copy, Check } from "lucide-react";
+import { CreditCard, Loader2, CheckCircle2, Delete, ChevronDown, ChevronRight, Copy, Check } from "lucide-react";
 import { useMobileWalletStore } from "@/stores/mobileWalletStore";
 import { useThemeStore } from "@/stores/themeStore";
 import type { OnrampQuote } from "@/app/actions/createOnrampOrder";
@@ -390,7 +390,7 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
                   try { await navigator.clipboard.writeText(wallet.publicKey); setAddrCopied(true); setTimeout(() => setAddrCopied(false), 1500); } catch {}
                 }}
                 className={`w-full py-4 rounded-full text-[15px] font-semibold flex items-center justify-center gap-2 transition-transform active:scale-[0.98] ${
-                  addrCopied ? "bg-up/15 text-up" : isDark ? "bg-[#F2F0EB] text-black" : "bg-black text-white"
+                  addrCopied ? "bg-up/15 text-up" : "bg-[#D4785A] text-white"
                 }`}
               >
                 {addrCopied ? <><Check className="h-4 w-4" />Copied</> : <><Copy className="h-4 w-4" />Copy address</>}
@@ -501,7 +501,7 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
                     className={cn(
                       "py-2.5 rounded-xl text-sm font-semibold transition-colors",
                       amount === p
-                        ? "bg-[#D4785A]/15 text-[#D4785A] ring-1 ring-[#D4785A]/40"
+                        ? "bg-[#D4785A] text-white"
                         : isDark ? "bg-white/[0.06] text-white/85 hover:bg-white/10" : "bg-black/[0.05] text-black/75 hover:bg-black/10"
                     )}
                   >
@@ -590,9 +590,8 @@ export function OnrampModal({ isOpen, onClose, targetMint, targetSymbol }: Onram
                     onClick={() => setStep("crypto")}
                     className={`press w-full flex items-center gap-3 px-3 py-3 rounded-2xl text-left ${isDark ? "bg-white/[0.05] hover:bg-white/[0.08]" : "bg-black/[0.04] hover:bg-black/[0.06]"}`}
                   >
-                    <span className={`h-9 w-9 rounded-xl flex items-center justify-center ${isDark ? "bg-white/[0.08] text-white/80" : "bg-black/[0.06] text-black/70"}`}>
-                      <QrCode className="h-4 w-4" />
-                    </span>
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src="/solana-logo.png" alt="" className="h-9 w-9 rounded-full object-cover" />
                     <span className={`flex-1 text-sm font-semibold ${strong}`}>Deposit another way</span>
                     <ChevronRight className={`h-4 w-4 ${isDark ? "text-white/30" : "text-black/30"}`} />
                   </button>

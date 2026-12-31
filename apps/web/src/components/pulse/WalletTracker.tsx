@@ -128,7 +128,7 @@ export function WalletTracker({ isDark }: { isDark: boolean }) {
                       <button
                         onClick={() => setPicking(picking === w.address ? null : w.address)}
                         aria-label="Pick emoji or photo"
-                        className={`rounded-full ${picking === w.address ? "ring-2 ring-[#D4785A]" : ""}`}
+                        className={`rounded-full ${picking === w.address ? (isDark ? "ring-2 ring-white/40" : "ring-2 ring-black/30") : ""}`}
                       >
                         <WalletFace image={w.image} emoji={w.emoji} label={w.label || "+"} size={32} isDark={isDark} />
                       </button>
@@ -146,7 +146,7 @@ export function WalletTracker({ isDark }: { isDark: boolean }) {
                           <button
                             key={e}
                             onClick={() => upsertTrackedWallet({ address: w.address, emoji: e, image: undefined })}
-                            className={`aspect-square rounded-lg text-lg leading-none transition-colors ${!w.image && w.emoji === e ? "bg-[#D4785A]/20 ring-1 ring-[#D4785A]/50" : isDark ? "hover:bg-white/10" : "hover:bg-black/5"}`}
+                            className={`aspect-square rounded-lg text-lg leading-none transition-colors ${!w.image && w.emoji === e ? (isDark ? "bg-white/15 ring-1 ring-white/30" : "bg-black/10 ring-1 ring-black/20") : isDark ? "hover:bg-white/10" : "hover:bg-black/5"}`}
                           >
                             {e}
                           </button>
@@ -154,7 +154,7 @@ export function WalletTracker({ isDark }: { isDark: boolean }) {
                         <button
                           onClick={() => fileRef.current?.click()}
                           aria-label="Use a photo"
-                          className={`aspect-square rounded-lg flex items-center justify-center transition-colors ${w.image ? "bg-[#D4785A] text-white" : isDark ? "text-white/40 hover:bg-white/10" : "text-black/40 hover:bg-black/5"}`}
+                          className={`aspect-square rounded-lg flex items-center justify-center transition-colors ${w.image ? (isDark ? "bg-white/15 text-white" : "bg-black/10 text-black") : isDark ? "text-white/40 hover:bg-white/10" : "text-black/40 hover:bg-black/5"}`}
                         >
                           <ImagePlus className="h-4 w-4" />
                         </button>
