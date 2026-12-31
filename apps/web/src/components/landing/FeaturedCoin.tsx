@@ -8,8 +8,12 @@ import { OnrampModal } from "@/components/onramp/OnrampModal";
 import { applePayAvailable } from "@/lib/polyxPay";
 
 /** The coin pinned to the top of the homepage, bought straight from a card or Apple Pay. */
-export const FEATURED_MINT =
-  process.env.NEXT_PUBLIC_FEATURED_MINT || "BxEhk1Sm4TgBFAz4coXTxc7uwfQxbcttnsgwCAZy8r93";
+// Nothing is featured unless the env names a coin. (UCR was the hardcoded default
+// until its pool was drained on 2026-12-30 and the card kept selling a dead coin.)
+export const FEATURED_MINT = process.env.NEXT_PUBLIC_FEATURED_MINT || "";
+// A featured coin that collapses hides itself instead of advertising a buy.
+const MIN_FEATURED_MCAP = 10_000;
+const MAX_FEATURED_DROP = -90;
 
 const CARD_ON = !!process.env.NEXT_PUBLIC_CROSSMINT_CLIENT_API_KEY;
 
@@ -34,6 +38,7 @@ export function FeaturedCoin({ isDark, onNeedWallet }: { isDark: boolean; onNeed
 
   useEffect(() => {
     setApple(applePayAvailable());
+    if (!FEATURED_MINT) return;
     let alive = true;
     const load = () =>
       fetch(`/api/tokens/${FEATURED_MINT}`)
@@ -46,6 +51,7 @@ export function FeaturedCoin({ isDark, onNeedWallet }: { isDark: boolean; onNeed
   }, []);
 
   if (!info) return null;
+  if ((info.marketCap || 0) < MIN_FEATURED_MCAP || (info.priceChange24h || 0) <= MAX_FEATURED_DROP) return null;
   const up = (info.priceChange24h || 0) >= 0;
   const open = () => {
     if (onNeedWallet?.()) return;
