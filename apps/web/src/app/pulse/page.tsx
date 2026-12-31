@@ -629,10 +629,10 @@ export default function PulsePage() {
           )}
         </button>
 
-        {/* Search Button - icon only on mobile */}
+        {/* Search: desktop keeps it in the toolbar; phones get the full-width bar below */}
         <button
           onClick={openSearch}
-          className={`flex items-center gap-2 rounded-xl border px-2 md:px-3 py-2 text-sm transition-colors ${
+          className={`hidden md:flex items-center gap-2 rounded-xl border px-2 md:px-3 py-2 text-sm transition-colors ${
             isDark
               ? 'bg-white/5 border-white/10 text-white/50 hover:bg-white/10'
               : 'bg-black/5 border-black/10 text-gray-500 hover:bg-black/10'
@@ -643,6 +643,16 @@ export default function PulsePage() {
           <kbd className={`hidden [@media(hover:hover)_and_(pointer:fine)]:inline ml-2 px-1.5 py-0.5 rounded text-xs ${isDark ? 'bg-white/10 text-white/40' : 'bg-black/10 text-gray-400'}`}>Esc</kbd>
         </button>
         </div>
+
+        <button
+          onClick={openSearch}
+          className={`press md:hidden w-full flex items-center gap-2.5 rounded-full px-4 py-3 text-[15px] ${
+            isDark ? 'bg-white/[0.07] text-white/45' : 'bg-black/[0.05] text-black/45'
+          }`}
+        >
+          <Search className="h-[18px] w-[18px]" />
+          Search...
+        </button>
       </div>
 
       {/* Error */}
