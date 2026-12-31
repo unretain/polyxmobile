@@ -31,12 +31,14 @@ export function TabBar() {
   const pathname = usePathname();
   const { isDark } = useThemeStore();
   const wallet = useMobileWalletStore((s) => s.wallet);
+  // Coin pages are full screen: their Sell / Buy bar takes the bottom instead.
+  const hidden = !wallet || pathname.startsWith("/token/");
   // Lists that run under the bar pad their end by this, so the last row can scroll clear of it.
   useEffect(() => {
-    if (!wallet) return;
+    if (hidden) return;
     document.documentElement.style.setProperty("--tabbar", "calc(var(--sab) + 84px)");
     return () => { document.documentElement.style.removeProperty("--tabbar"); };
-  }, [wallet]);
+  }, [hidden]);
   const active = TABS.findIndex((t) =>
     t.href === "/" ? pathname === "/" : pathname === t.href || pathname.startsWith(t.href + "/")
   );
@@ -48,7 +50,7 @@ export function TabBar() {
     let id = requestAnimationFrame(() => { id = requestAnimationFrame(() => setShown(active)); });
     return () => cancelAnimationFrame(id);
   }, [active]);
-  if (!wallet) return null;
+  if (hidden) return null;
 
   return (
     <nav
