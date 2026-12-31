@@ -122,7 +122,7 @@ export function WalletPanel({ address, isDark, children }: { address: string; is
               <button
                 key={h.mint}
                 onClick={() => openHolding(h)}
-                className={`w-full flex items-center gap-3 px-2.5 py-2.5 rounded-xl text-left transition-colors ${h.mint === SOL_MINT ? "cursor-default" : rowHover}`}
+                className={`press w-full flex items-center gap-3 px-2.5 py-2.5 rounded-xl text-left transition-colors ${h.mint === SOL_MINT ? "cursor-default" : rowHover}`}
               >
                 <div className={`relative h-8 w-8 shrink-0 overflow-hidden rounded-full ${isDark ? "bg-white/10" : "bg-black/10"}`}>
                   {h.logo && (

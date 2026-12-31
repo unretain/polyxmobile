@@ -328,6 +328,17 @@
   }
 }
 
+/* Coin rows: pressed down, the row dims and sinks a little, then springs back. */
+.press.press {
+  transition: transform 220ms cubic-bezier(0.2, 0.8, 0.2, 1), filter 220ms ease, background-color 150ms ease;
+  -webkit-tap-highlight-color: transparent;
+}
+.press.press:active {
+  transform: scale(0.965);
+  filter: brightness(0.7);
+  transition-duration: 90ms;
+}
+
 /* Boost.gg button press effect */
 .btn-press {
   transition: transform 0.1s ease, box-shadow 0.1s ease;

@@ -114,7 +114,7 @@ function TokenRow({ token, showProgress = false, isDark, buyAmount = 0, kols }: 
     <Link
       href={`/token/${token.address}?source=pulse`}
       className={cn(
-        "group flex items-center gap-2 rounded-xl px-3 py-2.5 transition-colors cursor-pointer",
+        "press group flex items-center gap-2 rounded-xl px-3 py-2.5 transition-colors cursor-pointer",
         isDark ? "hover:bg-white/5" : "hover:bg-black/[0.04]"
       )}
     >

@@ -61,15 +61,23 @@ export function TraderSheet({ wallet, isDark, onClose }: { wallet: string; isDar
     let alive = true;
     setPoints(null);
     setTrades(null);
-    fetch(`/api/pulse/wallet-pnl/${wallet}?days=30`, { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j) => { if (alive) setPoints(Array.isArray(j?.points) ? j.points : []); })
-      .catch(() => { if (alive) setPoints([]); });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const load = (n: number) =>
+      fetch(`/api/pulse/wallet-pnl/${wallet}?days=30`, { cache: "no-store" })
+        .then((r) => r.json())
+        .then((j) => {
+          if (!alive) return;
+          const pts = Array.isArray(j?.points) ? j.points : [];
+          if (pts.length || !j?.partial) setPoints(pts);
+          if (j?.partial && n < 120) timer = setTimeout(() => load(n + 1), n < 3 ? 1500 : 3000);
+        })
+        .catch(() => { if (alive) setPoints((p) => p ?? []); });
+    load(0);
     fetch(`/api/pulse/wallet-trades/${wallet}`, { cache: "no-store" })
       .then((r) => r.json())
       .then((j) => { if (alive) setTrades(Array.isArray(j?.trades) ? j.trades : []); })
       .catch(() => { if (alive) setTrades([]); });
-    return () => { alive = false; };
+    return () => { alive = false; if (timer) clearTimeout(timer); };
   }, [wallet]);
 
   useEffect(() => {

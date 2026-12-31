@@ -151,7 +151,7 @@ function MajorsPanel({ isDark, onOpen }: { isDark: boolean; onOpen: (address: st
                 onOpen(m.address);
               }}
               style={{ WebkitTouchCallout: "none" }}
-              className={`w-full flex items-center gap-3 px-3 py-3 rounded-xl text-left select-none transition-colors ${
+              className={`press w-full flex items-center gap-3 px-3 py-3 rounded-xl text-left select-none transition-colors ${
                 active
                   ? isDark ? 'bg-white/[0.06]' : 'bg-black/[0.04]'
                   : isDark ? 'hover:bg-white/5' : 'hover:bg-black/[0.04]'

@@ -146,15 +146,22 @@ export function KolSheet({ kol, spans, solPrice, isDark, onClose }: {
     let alive = true;
     setPnl(null);
     setPoints([]);
-    fetch(`/api/pulse/wallet-pnl/${kol.wallet}?days=90`, { cache: "no-store" })
-      .then((r) => r.json())
-      .then((j) => {
-        if (!alive) return;
-        setPnl(Array.isArray(j?.days) ? j.days : []);
-        setPoints(Array.isArray(j?.points) ? j.points : []);
-      })
-      .catch(() => { if (alive) setPnl([]); });
-    return () => { alive = false; };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // The on-chain history builds newest-first on the server; while it's partial,
+    // re-ask every few seconds and the chart extends back as days arrive.
+    const load = (n: number) =>
+      fetch(`/api/pulse/wallet-pnl/${kol.wallet}?days=90`, { cache: "no-store" })
+        .then((r) => r.json())
+        .then((j) => {
+          if (!alive) return;
+          const days = Array.isArray(j?.days) ? j.days : [];
+          if (days.length || !j?.partial) setPnl(days);
+          setPoints(Array.isArray(j?.points) ? j.points : []);
+          if (j?.partial && n < 120) timer = setTimeout(() => load(n + 1), n < 3 ? 1500 : 3000);
+        })
+        .catch(() => { if (alive) setPnl((p) => p ?? []); });
+    load(0);
+    return () => { alive = false; if (timer) clearTimeout(timer); };
   }, [kol.wallet]);
 
   useEffect(() => {

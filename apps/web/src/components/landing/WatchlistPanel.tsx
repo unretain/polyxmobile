@@ -54,7 +54,7 @@ function SavedRow({ meta, mint, isDark, onOpen }: { meta?: WatchMeta; mint: stri
   return (
     <button
       onClick={onOpen}
-      className={`w-full flex items-center gap-2.5 px-2.5 md:px-4 py-3 rounded-xl text-left transition-colors ${isDark ? "hover:bg-white/5" : "hover:bg-black/[0.04]"}`}
+      className={`press w-full flex items-center gap-2.5 px-2.5 md:px-4 py-3 rounded-xl text-left transition-colors ${isDark ? "hover:bg-white/5" : "hover:bg-black/[0.04]"}`}
     >
       <div className={`relative h-9 w-9 shrink-0 overflow-hidden rounded-full flex items-center justify-center text-sm font-bold ${isDark ? "bg-white/10 text-white/40" : "bg-black/10 text-black/40"}`}>
         {(meta?.symbol || mint).charAt(0)}

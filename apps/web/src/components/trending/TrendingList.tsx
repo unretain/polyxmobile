@@ -82,7 +82,7 @@ export function TrendingRow({ token, isDark, onOpen }: {
   return (
     <button
       onClick={onOpen}
-      className={`w-full flex items-center gap-2.5 px-2.5 md:px-4 py-3 rounded-xl text-left transition-colors ${
+      className={`press w-full flex items-center gap-2.5 px-2.5 md:px-4 py-3 rounded-xl text-left transition-colors ${
         isDark ? 'hover:bg-white/5' : 'hover:bg-black/[0.04]'
       }`}
     >

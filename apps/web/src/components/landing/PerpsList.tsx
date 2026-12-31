@@ -32,7 +32,7 @@ export function PerpsList({ markets, selected, onSelect, isDark, count = 12 }: {
           <button
             key={m.coin}
             onClick={() => { feel("select"); onSelect(m.coin); }}
-            className={`w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-left transition-colors ${
+            className={`press w-full flex items-center gap-2 px-2.5 py-2 rounded-xl text-left transition-colors ${
               active ? (isDark ? "bg-white/[0.07]" : "bg-black/[0.05]") : isDark ? "hover:bg-white/5" : "hover:bg-black/[0.04]"
             }`}
           >

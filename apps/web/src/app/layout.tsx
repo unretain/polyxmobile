@@ -55,6 +55,9 @@ export default function RootLayout({
                   // Double-tap zoom, which touch-action alone misses on older iOS.
                   // Never on controls: cancelling a fast second tap there swallowed
                   // its click (keypad digits, quick-buy, steppers).
+                  // iOS only applies :active styles (the coin-row press) when the
+                  // page listens for touchstart.
+                  document.addEventListener('touchstart', function() {}, { passive: true });
                   var lastTouch = 0;
                   document.addEventListener('touchend', function(e) {
                     var now = Date.now();
