@@ -359,11 +359,20 @@ export const usePulseStore = create<PulseStore>()(
       // empty" meant the migrated list could never clear after an API restart, because
       // graduatedTokens is empty for up to 30 min after boot and the socket pushed
       // `graduated: []` every second. Non-authoritative snapshots still can't wipe us.
-      const trust = snap.authoritative !== false;
+      //
+      // Migrated coins stay until newer migrations push them out: the live list only
+      // holds what migrated since the API last started, so replacing wiped the list
+      // (and the ClickHouse page loaded on open) after every restart. Live rows update
+      // the coins they carry; the rest are kept, newest migration first.
+      const live = new Set(nd.map((t: PulseToken) => t.address));
+      const migrated = [...nd, ...st.graduatedPairs.filter((t) => !live.has(t.address))]
+        .sort((a: any, b: any) => (b.graduatedAt || b.createdAt || 0) - (a.graduatedAt || a.createdAt || 0))
+        .slice(0, MAX_PAIRS);
       set({
-        newPairs: nn.length || trust ? nn : st.newPairs,
-        graduatingPairs: ng.length || trust ? ng : st.graduatingPairs,
-        graduatedPairs: nd.length || trust ? nd : st.graduatedPairs,
+        // An empty list is a restarting feed, never a real empty board.
+        newPairs: nn.length ? nn : st.newPairs,
+        graduatingPairs: ng.length ? ng : st.graduatingPairs,
+        graduatedPairs: migrated,
         lastUpdate: Date.now(),
       });
     };
