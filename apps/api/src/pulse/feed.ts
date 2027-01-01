@@ -691,6 +691,32 @@ export function tagPolyxLaunch(mint: string): void {
 
 /** Oldest entry that may be evicted. Polyx coins never are: there are few of them,
  *  and the Polyx filter and their pages rely on them staying in memory. */
+/**
+ * Which coin leaves a full New list. Coins past the New window go first (quiet ones
+ * before pumpers), then the oldest quiet coin, never the one just created.
+ *
+ * It used to evict the oldest coin under NOTABLE_MCAP_USD, anywhere. After a few
+ * hours every slot held a coin that had once pumped past $10K, so the only quiet coin
+ * left was the one just launched: each new coin evicted itself and New showed only
+ * the pinned Polyx coins.
+ */
+function newPairVictim(justAdded: string): string | undefined {
+  const cutoff = Date.now() - NEW_PAIRS_MAX_AGE_MS;
+  let staleQuiet: PulseToken | undefined, stale: PulseToken | undefined, quiet: PulseToken | undefined, any: PulseToken | undefined;
+  const older = (a: PulseToken | undefined, b: PulseToken) => !a || b.createdAt < a.createdAt;
+  for (const [m, t] of state.newTokens) {
+    if (m === justAdded || t.launchpad) continue;
+    const isQuiet = (t.peakMcapUsd || 0) < NOTABLE_MCAP_USD;
+    if (t.createdAt < cutoff) {
+      if (isQuiet && older(staleQuiet, t)) staleQuiet = t;
+      if (older(stale, t)) stale = t;
+    }
+    if (isQuiet && older(quiet, t)) quiet = t;
+    if (older(any, t)) any = t;
+  }
+  return (staleQuiet || stale || quiet || any)?.address;
+}
+
 function oldestEvictable(map: Map<string, PulseToken>): string | undefined {
   for (const [m, t] of map) if (!t.launchpad) return m;
   return undefined;
@@ -1051,12 +1077,7 @@ function handleTransaction(update: any) {
         recordToken({ mint, name: name.trim(), symbol: symbol.trim(), uri: uri.trim(), image: "", creator: devOf.get(mint) || "", created_at: chDateTime(Date.now()), created_slot: slot || 0 });
         if (uri.trim()) resolveImage(mint, uri.trim());
         if (state.newTokens.size > MAX_NEW_TOKENS) {
-          // Evict the oldest coin that never got notable; keep the pumpers around.
-          let victim: string | undefined;
-          for (const [m, t] of state.newTokens) {
-            if ((t.peakMcapUsd || 0) < NOTABLE_MCAP_USD && !t.launchpad) { victim = m; break; }
-          }
-          if (!victim) victim = oldestEvictable(state.newTokens);
+          const victim = newPairVictim(mint);
           if (victim) { state.newTokens.delete(victim); dropCandles(victim); }
         }
         state.stats.creates++;
