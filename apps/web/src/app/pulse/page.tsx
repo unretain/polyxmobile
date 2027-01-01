@@ -356,7 +356,9 @@ export default function PulsePage() {
     try {
       // Nothing live yet (socket still connecting, or the feed just restarted): page
       // from now, so New fills from the database instead of waiting on the socket.
-      let oldest = Math.min(...[...newPairs, ...olderNew].map((t) => t.createdAt || Infinity));
+      // Polyx coins are pinned into New whatever their age (BILLY is days old), so
+      // they can't set the cursor or paging would jump straight past today.
+      let oldest = Math.min(...[...newPairs, ...olderNew].filter((t) => t.source !== "polyx").map((t) => t.createdAt || Infinity));
       if (!Number.isFinite(oldest)) oldest = Date.now();
       const got: PulseToken[] = [];
       // Most launches are Mayhem (hidden by default), so a page can come back with
