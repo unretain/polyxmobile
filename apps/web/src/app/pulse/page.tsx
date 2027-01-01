@@ -354,7 +354,10 @@ export default function PulsePage() {
     olderBusy.current = true;
     setLoadingOlder(true);
     try {
+      // Nothing live yet (socket still connecting, or the feed just restarted): page
+      // from now, so New fills from the database instead of waiting on the socket.
       let oldest = Math.min(...[...newPairs, ...olderNew].map((t) => t.createdAt || Infinity));
+      if (!Number.isFinite(oldest)) oldest = Date.now();
       const got: PulseToken[] = [];
       // Most launches are Mayhem (hidden by default), so a page can come back with
       // little to show: keep paging until a screenful passes the filter. Each page
@@ -524,7 +527,7 @@ export default function PulsePage() {
   const liveNew = applyFilter(bySource(allNew), filters.new);
   // A short column cannot be scrolled, so it would never ask for more: fill it.
   // Keeps going (after each load finishes) until there's a screenful or history runs out.
-  const newShort = liveNew.length < 25 && newPairs.length > 0;
+  const newShort = liveNew.length < 25;
   useEffect(() => { if (newShort && !loadingOlder) loadOlderNew(true); }, [newShort, loadingOlder]); // eslint-disable-line react-hooks/exhaustive-deps
   const liveFinal = applyFilter(bySource(graduatingPairs), filters.final);
   const liveMigrated = applyFilter(bySource(graduatedPairs), filters.migrated);

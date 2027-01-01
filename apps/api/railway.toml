@@ -1,6 +1,9 @@
 [build]
 builder = "nixpacks"
 buildCommand = "npm ci --include=dev"
+# Only API changes redeploy it: every restart empties the live feed held in memory,
+# so a web-only push used to blank Pulse for a minute.
+watchPatterns = ["apps/api/**", "packages/shared/**", "package.json", "package-lock.json"]
 
 [deploy]
 startCommand = "cd apps/api && npx tsx src/index.ts"

@@ -20,7 +20,9 @@ import bs58 from "bs58";
 const LAUNCHPAD_PROGRAM_ID = new PublicKey(
   process.env.POLYX_LAUNCHPAD_PROGRAM || "CCkwT5o6ieiyxuJvMJNtmrVe1tBwKU7sK47QLCnfTgL4"
 );
-const RPC_URL = process.env.POLYX_LAUNCHPAD_RPC || "https://api.devnet.solana.com";
+// getProgramAccounts is an "indexed" call publicnode refuses without a personal
+// token, so the crank prefers the indexing RPC when one is set.
+const RPC_URL = process.env.POLYX_INDEX_RPC_URL || process.env.POLYX_LAUNCHPAD_RPC || "https://api.devnet.solana.com";
 
 const INTERVAL_MS = Number(process.env.POLYX_CRANK_INTERVAL_MS || 60_000);
 
@@ -284,7 +286,7 @@ export function startLaunchpadCrank() {
     return;
   }
   if (timer) return;
-  console.log(`⚙️  Launchpad graduation crank every ${INTERVAL_MS / 1000}s on ${RPC_URL}`);
+  console.log(`⚙️  Launchpad graduation crank every ${INTERVAL_MS / 1000}s on ${new URL(RPC_URL).host}`);
   void tick();
   timer = setInterval(tick, INTERVAL_MS);
 }

@@ -1785,7 +1785,9 @@ function polyxCurvePda(mint: string): PublicKey {
 }
 
 function polyxConn(): Connection {
-  return new Connection(process.env.SOLANA_RPC_URL || process.env.POLYX_LAUNCHPAD_RPC || "https://solana-rpc.publicnode.com", "confirmed");
+  // Rebuilding a Polyx coin needs getProgramAccounts / getSignaturesForAddress, which
+  // publicnode refuses without a personal token: use the indexing RPC when set.
+  return new Connection(process.env.POLYX_INDEX_RPC_URL || process.env.SOLANA_RPC_URL || process.env.POLYX_LAUNCHPAD_RPC || "https://solana-rpc.publicnode.com", "confirmed");
 }
 
 /** Our program's events in one RPC-fetched transaction, in execution order. */
